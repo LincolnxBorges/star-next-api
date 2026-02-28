@@ -1,0 +1,13 @@
+package br.com.starprotecaoai.starprotecaoapi.domain.repository;
+
+import br.com.starprotecaoai.starprotecaoapi.domain.entity.Unit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface UnitRepository extends JpaRepository<Unit, UUID> {
+    Optional<Unit> findByIdAndTenantId(UUID id, UUID tenantId);
+    Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
+}

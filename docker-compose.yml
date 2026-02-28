@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: star-protecao-db
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: star_protecao_db
+      POSTGRES_USER: star_protecao
+      POSTGRES_PASSWORD: star_protecao
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
