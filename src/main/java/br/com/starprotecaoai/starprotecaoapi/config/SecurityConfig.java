@@ -1,6 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.config;
 
-import br.com.starprotecaoai.starprotecaoapi.infrastructure.security.JwtAuthenticationFilter;
+import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtAuthenticationFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;

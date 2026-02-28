@@ -1,0 +1,116 @@
+package br.com.starprotecaoai.starprotecaoapi.tenant.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.tenant.application.dto.CreateTenantRequest;
+import br.com.starprotecaoai.starprotecaoapi.tenant.application.dto.TenantResponse;
+import br.com.starprotecaoai.starprotecaoapi.tenant.application.dto.UpdateTenantRequest;
+import br.com.starprotecaoai.starprotecaoapi.tenant.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.tenant.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.entity.UserTenantRole;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.enums.TenantRole;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.repository.UserTenantRoleRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.text.Normalizer;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class TenantService {
+
+    private final TenantRepository tenantRepository;
+    private final UserRepository userRepository;
+    private final UserTenantRoleRepository userTenantRoleRepository;
+
+    @Transactional
+    public TenantResponse create(CreateTenantRequest request, UUID ownerId) {
+        var user = userRepository.findById(ownerId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+
+        String slug = generateSlug(request.name());
+        if (tenantRepository.existsBySlug(slug)) {
+            slug = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
+        }
+
+        Tenant tenant = Tenant.builder()
+                .slug(slug)
+                .name(request.name())
+                .logoUrl(request.logoUrl())
+                .primaryColor(request.primaryColor())
+                .ownerId(ownerId)
+                .active(true)
+                .build();
+        tenant = tenantRepository.save(tenant);
+
+        UserTenantRole ownerRole = UserTenantRole.builder()
+                .user(user)
+                .tenant(tenant)
+                .role(TenantRole.OWNER)
+                .active(true)
+                .build();
+        userTenantRoleRepository.save(ownerRole);
+
+        return toResponse(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public TenantResponse getById(UUID tenantId) {
+        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        return toResponse(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TenantResponse> getMyTenants(UUID userId) {
+        return userTenantRoleRepository.findAllByUserId(userId).stream()
+                .filter(UserTenantRole::isActive)
+                .map(UserTenantRole::getTenant)
+                .filter(Tenant::isActive)
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public TenantResponse update(UUID tenantId, UpdateTenantRequest request) {
+        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+
+        if (request.name() != null) tenant.setName(request.name());
+        if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
+        if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
+
+        tenant = tenantRepository.save(tenant);
+        return toResponse(tenant);
+    }
+
+    @Transactional
+    public void delete(UUID tenantId) {
+        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        tenant.setActive(false);
+        tenantRepository.save(tenant);
+    }
+
+    private TenantResponse toResponse(Tenant tenant) {
+        return new TenantResponse(
+                tenant.getId(), tenant.getSlug(), tenant.getName(),
+                tenant.getLogoUrl(), tenant.getPrimaryColor(),
+                tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt()
+        );
+    }
+
+    private String generateSlug(String name) {
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFD);
+        return normalized
+                .replaceAll("[\\p{InCombiningDiacriticalMarks}]", "")
+                .toLowerCase()
+                .replaceAll("[^a-z0-9\\s-]", "")
+                .replaceAll("[\\s]+", "-")
+                .replaceAll("-+", "-")
+                .replaceAll("^-|-$", "");
+    }
+}

@@ -1,0 +1,84 @@
+package br.com.starprotecaoai.starprotecaoapi.membership.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.unit.application.dto.UnitResponse;
+import br.com.starprotecaoai.starprotecaoapi.unit.domain.entity.Unit;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
+import br.com.starprotecaoai.starprotecaoapi.unit.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.entity.UserUnitAssignment;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.membership.domain.repository.UserUnitAssignmentRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class UserUnitService {
+
+    private final UserUnitAssignmentRepository assignmentRepository;
+    private final UserRepository userRepository;
+    private final UnitRepository unitRepository;
+    private final UserTenantRoleRepository userTenantRoleRepository;
+
+    @Transactional
+    public UnitResponse assign(UUID tenantId, UUID userId, UUID unitId) {
+        // Verify user belongs to tenant
+        if (!userTenantRoleRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+            throw new IllegalArgumentException("User is not a member of this tenant");
+        }
+
+        // Verify unit belongs to tenant
+        Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found in this tenant"));
+
+        // Check for duplicate
+        if (assignmentRepository.existsByUserIdAndUnitId(userId, unitId)) {
+            throw new IllegalArgumentException("User is already assigned to this unit");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+
+        UserUnitAssignment assignment = UserUnitAssignment.builder()
+                .user(user)
+                .unit(unit)
+                .tenantId(tenantId)
+                .build();
+        assignmentRepository.save(assignment);
+
+        return toResponse(unit);
+    }
+
+    @Transactional
+    public void remove(UUID tenantId, UUID userId, UUID unitId) {
+        UserUnitAssignment assignment = assignmentRepository.findByUserIdAndUnitId(userId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Assignment not found"));
+
+        if (!assignment.getTenantId().equals(tenantId)) {
+            throw new IllegalArgumentException("Assignment does not belong to this tenant");
+        }
+
+        assignmentRepository.delete(assignment);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UnitResponse> getAssignments(UUID tenantId, UUID userId) {
+        return assignmentRepository.findAllByUserIdAndTenantId(userId, tenantId).stream()
+                .map(UserUnitAssignment::getUnit)
+                .map(this::toResponse)
+                .toList();
+    }
+
+    private UnitResponse toResponse(Unit unit) {
+        return new UnitResponse(
+                unit.getId(), unit.getName(), unit.getAddress(),
+                unit.getCity(), unit.getState(), unit.isActive(),
+                unit.getCreatedAt()
+        );
+    }
+}
