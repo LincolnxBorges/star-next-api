@@ -4,14 +4,18 @@ import br.com.starprotecaoai.starprotecaoapi.audit.application.dto.AuditLogRespo
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.entity.AuditLog;
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.enums.AuditEntityType;
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.repository.AuditLogRepository;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -44,8 +48,34 @@ public class AuditLogService {
     public Page<AuditLogResponse> findByFilters(UUID tenantId, AuditEntityType entityType, UUID entityId,
                                                  UUID userId, OffsetDateTime startDate, OffsetDateTime endDate,
                                                  Pageable pageable) {
-        return auditLogRepository.findByFilters(tenantId, entityType, entityId, userId, startDate, endDate, pageable)
-                .map(this::toResponse);
+        Specification<AuditLog> spec = buildSpecification(tenantId, entityType, entityId, userId, startDate, endDate);
+        return auditLogRepository.findAll(spec, pageable).map(this::toResponse);
+    }
+
+    private Specification<AuditLog> buildSpecification(UUID tenantId, AuditEntityType entityType, UUID entityId,
+                                                        UUID userId, OffsetDateTime startDate, OffsetDateTime endDate) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("tenantId"), tenantId));
+
+            if (entityType != null) {
+                predicates.add(cb.equal(root.get("entityType"), entityType));
+            }
+            if (entityId != null) {
+                predicates.add(cb.equal(root.get("entityId"), entityId));
+            }
+            if (userId != null) {
+                predicates.add(cb.equal(root.get("userId"), userId));
+            }
+            if (startDate != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), startDate));
+            }
+            if (endDate != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), endDate));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
     }
 
     private AuditLogResponse toResponse(AuditLog auditLog) {
