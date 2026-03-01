@@ -1,7 +1,10 @@
 package br.com.starprotecaoai.starprotecaoapi.customer.infrastructure;
 
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CepResponse;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -12,9 +15,13 @@ public class CepLookupService {
 
     private final RestClient restClient;
 
-    public CepLookupService(RestClient.Builder restClientBuilder) {
-        this.restClient = restClientBuilder
+    public CepLookupService(ObjectMapper objectMapper) {
+        this.restClient = RestClient.builder()
                 .baseUrl("https://viacep.com.br")
+                .messageConverters(converters -> {
+                    converters.clear();
+                    converters.add(new MappingJackson2HttpMessageConverter(objectMapper));
+                })
                 .build();
     }
 
@@ -42,7 +49,8 @@ public class CepLookupService {
         );
     }
 
-    private record ViaCepResponse(
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ViaCepResponse(
             String cep,
             String logradouro,
             String bairro,
