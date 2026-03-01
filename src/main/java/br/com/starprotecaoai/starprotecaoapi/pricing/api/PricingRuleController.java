@@ -5,6 +5,8 @@ import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingRule
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.UpdatePricingRuleRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.service.PricingRuleService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/pricing-rules")
 @RequiredArgsConstructor
+@Tag(name = "Regras de Preço", description = "Gerenciamento de regras de precificação")
 public class PricingRuleController {
 
     private final PricingRuleService pricingRuleService;
@@ -25,6 +28,7 @@ public class PricingRuleController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Listar regras de preço")
     public ResponseEntity<List<PricingRuleResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
@@ -34,6 +38,7 @@ public class PricingRuleController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Criar regra de preço")
     public ResponseEntity<PricingRuleResponse> create(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -45,6 +50,7 @@ public class PricingRuleController {
 
     @PutMapping("/{ruleId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Atualizar regra de preço")
     public ResponseEntity<PricingRuleResponse> update(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -56,6 +62,7 @@ public class PricingRuleController {
 
     @DeleteMapping("/{ruleId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Excluir regra de preço")
     public ResponseEntity<Void> delete(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

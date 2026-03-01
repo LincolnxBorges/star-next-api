@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerWithGo
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SetSellerGoalRequest;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerGoalService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/sellers/goals")
 @RequiredArgsConstructor
+@Tag(name = "Metas de Vendedores", description = "Gerenciamento de metas de vendedores")
 public class SellerGoalController {
 
     private final SellerGoalService sellerGoalService;
@@ -23,6 +26,7 @@ public class SellerGoalController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Listar vendedores com metas por mês e ano")
     public ResponseEntity<List<SellerWithGoalResponse>> listSellersWithGoals(
             @PathVariable UUID tenantId,
             @RequestParam int month,
@@ -33,6 +37,7 @@ public class SellerGoalController {
 
     @PutMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Definir meta de vendedor")
     public ResponseEntity<SellerWithGoalResponse> setGoal(
             @PathVariable UUID tenantId,
             @Valid @RequestBody SetSellerGoalRequest request) {
@@ -42,6 +47,7 @@ public class SellerGoalController {
 
     @DeleteMapping("/{goalId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Excluir meta de vendedor")
     public ResponseEntity<Void> deleteGoal(
             @PathVariable UUID tenantId,
             @PathVariable UUID goalId) {

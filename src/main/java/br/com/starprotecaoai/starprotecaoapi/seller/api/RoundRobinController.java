@@ -5,6 +5,8 @@ import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.RoundRobinCo
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.UpdateRoundRobinConfigRequest;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.RoundRobinService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/round-robin")
 @RequiredArgsConstructor
+@Tag(name = "Round Robin", description = "Gerenciamento de distribuição round robin")
 public class RoundRobinController {
 
     private final RoundRobinService roundRobinService;
@@ -23,6 +26,7 @@ public class RoundRobinController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Obter configuração e fila do round robin")
     public ResponseEntity<RoundRobinConfigResponse> getConfigWithQueue(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
@@ -32,6 +36,7 @@ public class RoundRobinController {
 
     @PutMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Atualizar configuração do round robin")
     public ResponseEntity<RoundRobinConfigResponse> updateConfig(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -42,6 +47,7 @@ public class RoundRobinController {
 
     @PutMapping("/queue")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Reordenar fila do round robin")
     public ResponseEntity<RoundRobinConfigResponse> reorderQueue(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -52,6 +58,7 @@ public class RoundRobinController {
 
     @PostMapping("/queue/reset")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Resetar fila do round robin")
     public ResponseEntity<RoundRobinConfigResponse> resetQueue(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {

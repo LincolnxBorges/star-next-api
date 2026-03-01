@@ -5,6 +5,8 @@ import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerIn
 import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerInteractionService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -22,6 +24,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/customers/{customerId}/interactions")
 @RequiredArgsConstructor
+@Tag(name = "Clientes - Interações", description = "Gerenciamento de interações com clientes")
 public class CustomerInteractionController {
 
     private final CustomerInteractionService interactionService;
@@ -29,6 +32,7 @@ public class CustomerInteractionController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Criar interação com cliente")
     public ResponseEntity<CustomerInteractionResponse> create(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -42,6 +46,7 @@ public class CustomerInteractionController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar interações do cliente")
     public ResponseEntity<Page<CustomerInteractionResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

@@ -7,6 +7,8 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.Quota
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -24,6 +26,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/quotations")
 @RequiredArgsConstructor
+@Tag(name = "Cotações", description = "Gerenciamento de cotações")
 public class QuotationController {
 
     private final QuotationService quotationService;
@@ -31,6 +34,7 @@ public class QuotationController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Criar cotação")
     public ResponseEntity<QuotationResponse> create(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -43,6 +47,7 @@ public class QuotationController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar cotações")
     public ResponseEntity<Page<QuotationResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -55,6 +60,7 @@ public class QuotationController {
 
     @GetMapping("/{quotationId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Buscar cotação por ID")
     public ResponseEntity<QuotationResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -65,6 +71,7 @@ public class QuotationController {
 
     @PutMapping("/{quotationId}/status")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Atualizar status da cotação")
     public ResponseEntity<QuotationResponse> updateStatus(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

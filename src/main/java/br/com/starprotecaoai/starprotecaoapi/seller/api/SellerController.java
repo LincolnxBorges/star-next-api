@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerService;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -18,6 +20,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/sellers")
 @RequiredArgsConstructor
+@Tag(name = "Vendedores", description = "Gerenciamento de vendedores")
 public class SellerController {
 
     private final SellerService sellerService;
@@ -25,6 +28,7 @@ public class SellerController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Criar vendedor")
     public ResponseEntity<SellerResponse> create(
             @PathVariable UUID tenantId,
             @Valid @RequestBody CreateSellerRequest request) {
@@ -35,6 +39,7 @@ public class SellerController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Listar vendedores")
     public ResponseEntity<Page<SellerResponse>> list(
             @PathVariable UUID tenantId,
             @RequestParam(required = false) String search,
@@ -46,6 +51,7 @@ public class SellerController {
 
     @GetMapping("/{sellerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Buscar vendedor por ID")
     public ResponseEntity<SellerResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID sellerId) {
@@ -55,6 +61,7 @@ public class SellerController {
 
     @PutMapping("/{sellerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Atualizar vendedor")
     public ResponseEntity<SellerResponse> update(
             @PathVariable UUID tenantId,
             @PathVariable UUID sellerId,
@@ -65,6 +72,7 @@ public class SellerController {
 
     @PatchMapping("/{sellerId}/status")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Alterar status do vendedor")
     public ResponseEntity<SellerResponse> changeStatus(
             @PathVariable UUID tenantId,
             @PathVariable UUID sellerId,
@@ -75,6 +83,7 @@ public class SellerController {
 
     @PutMapping("/{sellerId}/units")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Atualizar unidades do vendedor")
     public ResponseEntity<SellerResponse> updateUnits(
             @PathVariable UUID tenantId,
             @PathVariable UUID sellerId,

@@ -6,6 +6,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserRespons
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.UserService;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -20,11 +22,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/users")
 @RequiredArgsConstructor
+@Tag(name = "Usuários", description = "Gerenciamento de usuários")
 public class UserController {
 
     private final UserService userService;
     private final TenantAccessValidator tenantAccessValidator;
 
+    @Operation(summary = "Criar usuário")
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<UserResponse> create(
@@ -35,6 +39,7 @@ public class UserController {
                 .body(userService.create(tenantId, request));
     }
 
+    @Operation(summary = "Listar usuários")
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Page<UserResponse>> list(
@@ -43,6 +48,7 @@ public class UserController {
         return ResponseEntity.ok(userService.listByTenant(tenantId, pageable));
     }
 
+    @Operation(summary = "Buscar usuário por ID")
     @GetMapping("/{userId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
     public ResponseEntity<UserResponse> getById(
@@ -51,6 +57,7 @@ public class UserController {
         return ResponseEntity.ok(userService.getById(tenantId, userId));
     }
 
+    @Operation(summary = "Atualizar usuário")
     @PutMapping("/{userId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<UserResponse> update(
@@ -60,6 +67,7 @@ public class UserController {
         return ResponseEntity.ok(userService.update(tenantId, userId, request));
     }
 
+    @Operation(summary = "Remover usuário")
     @DeleteMapping("/{userId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Void> remove(
@@ -69,6 +77,7 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "Alterar papel do usuário")
     @PatchMapping("/{userId}/role")
     @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<UserResponse> changeRole(

@@ -8,6 +8,8 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.application.service.Sinist
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocument;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -29,6 +31,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/sinistros")
 @RequiredArgsConstructor
+@Tag(name = "Sinistros", description = "Gerenciamento de sinistros")
 public class SinistroController {
 
     private final SinistroService sinistroService;
@@ -36,6 +39,7 @@ public class SinistroController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Criar sinistro")
     public ResponseEntity<SinistroResponse> create(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -51,6 +55,7 @@ public class SinistroController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar sinistros")
     public ResponseEntity<Page<SinistroResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -64,6 +69,7 @@ public class SinistroController {
 
     @GetMapping("/{sinistroId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Buscar sinistro por ID")
     public ResponseEntity<SinistroResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -74,6 +80,7 @@ public class SinistroController {
 
     @PutMapping("/{sinistroId}/status")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Atualizar status do sinistro")
     public ResponseEntity<SinistroResponse> updateStatus(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -85,6 +92,7 @@ public class SinistroController {
 
     @PostMapping("/{sinistroId}/documents")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Enviar documento do sinistro")
     public ResponseEntity<SinistroResponse> uploadDocument(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -97,6 +105,7 @@ public class SinistroController {
 
     @GetMapping("/{sinistroId}/documents/{docId}/download")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Baixar documento do sinistro")
     public ResponseEntity<Resource> downloadDocument(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -116,6 +125,7 @@ public class SinistroController {
 
     @DeleteMapping("/{sinistroId}/documents/{docId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Excluir documento do sinistro")
     public ResponseEntity<Void> deleteDocument(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

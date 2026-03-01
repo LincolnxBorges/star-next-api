@@ -6,6 +6,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateTenan
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.TenantService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -20,11 +22,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants")
 @RequiredArgsConstructor
+@Tag(name = "Tenants", description = "Gerenciamento de tenants")
 public class TenantController {
 
     private final TenantService tenantService;
     private final TenantAccessValidator tenantAccessValidator;
 
+    @Operation(summary = "Criar tenant")
     @PostMapping
     public ResponseEntity<TenantResponse> create(
             @Valid @RequestBody CreateTenantRequest request,
@@ -33,12 +37,14 @@ public class TenantController {
                 .body(tenantService.create(request, userDetails.getUserId()));
     }
 
+    @Operation(summary = "Listar meus tenants")
     @GetMapping("/me")
     public ResponseEntity<List<TenantResponse>> getMyTenants(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(tenantService.getMyTenants(userDetails.getUserId()));
     }
 
+    @Operation(summary = "Buscar tenant por ID")
     @GetMapping("/{tenantId}")
     public ResponseEntity<TenantResponse> getById(
             @PathVariable UUID tenantId,
@@ -47,6 +53,7 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.getById(tenantId));
     }
 
+    @Operation(summary = "Atualizar tenant")
     @PutMapping("/{tenantId}")
     @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<TenantResponse> update(
@@ -56,6 +63,7 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.update(tenantId, request));
     }
 
+    @Operation(summary = "Excluir tenant")
     @DeleteMapping("/{tenantId}")
     @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<Void> delete(@PathVariable UUID tenantId) {

@@ -5,6 +5,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UnitRespons
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateUnitRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.UnitService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -19,11 +21,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units")
 @RequiredArgsConstructor
+@Tag(name = "Unidades", description = "Gerenciamento de unidades")
 public class UnitController {
 
     private final UnitService unitService;
     private final TenantAccessValidator tenantAccessValidator;
 
+    @Operation(summary = "Criar unidade")
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<UnitResponse> create(
@@ -34,6 +38,7 @@ public class UnitController {
                 .body(unitService.create(tenantId, request));
     }
 
+    @Operation(summary = "Listar unidades")
     @GetMapping
     public ResponseEntity<Page<UnitResponse>> list(
             @PathVariable UUID tenantId, Pageable pageable) {
@@ -41,6 +46,7 @@ public class UnitController {
         return ResponseEntity.ok(unitService.listByTenant(tenantId, pageable));
     }
 
+    @Operation(summary = "Buscar unidade por ID")
     @GetMapping("/{unitId}")
     public ResponseEntity<UnitResponse> getById(
             @PathVariable UUID tenantId, @PathVariable UUID unitId) {
@@ -48,6 +54,7 @@ public class UnitController {
         return ResponseEntity.ok(unitService.getById(tenantId, unitId));
     }
 
+    @Operation(summary = "Atualizar unidade")
     @PutMapping("/{unitId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<UnitResponse> update(
@@ -57,6 +64,7 @@ public class UnitController {
         return ResponseEntity.ok(unitService.update(tenantId, unitId, request));
     }
 
+    @Operation(summary = "Desativar unidade")
     @DeleteMapping("/{unitId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Void> deactivate(

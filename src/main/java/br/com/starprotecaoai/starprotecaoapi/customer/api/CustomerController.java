@@ -3,6 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.customer.api;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -18,6 +20,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/customers")
 @RequiredArgsConstructor
+@Tag(name = "Clientes", description = "Gerenciamento de clientes")
 public class CustomerController {
 
     private final CustomerService customerService;
@@ -25,6 +28,7 @@ public class CustomerController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @Operation(summary = "Criar cliente")
     public ResponseEntity<CustomerResponse> create(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -36,6 +40,7 @@ public class CustomerController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar clientes")
     public ResponseEntity<Page<CustomerResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -47,6 +52,7 @@ public class CustomerController {
 
     @GetMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Buscar cliente por ID")
     public ResponseEntity<CustomerResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -57,6 +63,7 @@ public class CustomerController {
 
     @PutMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @Operation(summary = "Atualizar cliente")
     public ResponseEntity<CustomerResponse> update(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -68,6 +75,7 @@ public class CustomerController {
 
     @DeleteMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Excluir cliente")
     public ResponseEntity<Void> delete(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -81,6 +89,7 @@ public class CustomerController {
 
     @PostMapping("/{customerId}/addresses")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @Operation(summary = "Adicionar endereço ao cliente")
     public ResponseEntity<CustomerAddressResponse> addAddress(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -93,6 +102,7 @@ public class CustomerController {
 
     @GetMapping("/{customerId}/addresses")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar endereços do cliente")
     public ResponseEntity<List<CustomerAddressResponse>> listAddresses(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -103,6 +113,7 @@ public class CustomerController {
 
     @PutMapping("/{customerId}/addresses/{addressId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @Operation(summary = "Atualizar endereço do cliente")
     public ResponseEntity<CustomerAddressResponse> updateAddress(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -115,6 +126,7 @@ public class CustomerController {
 
     @DeleteMapping("/{customerId}/addresses/{addressId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Excluir endereço do cliente")
     public ResponseEntity<Void> deleteAddress(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

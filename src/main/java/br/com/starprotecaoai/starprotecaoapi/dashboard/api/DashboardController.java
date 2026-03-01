@@ -3,6 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.dashboard.api;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.DashboardResponse;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.service.DashboardService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,6 +16,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/dashboard")
 @RequiredArgsConstructor
+@Tag(name = "Dashboard", description = "Indicadores e métricas do dashboard")
 public class DashboardController {
 
     private final DashboardService dashboardService;
@@ -21,6 +24,7 @@ public class DashboardController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Obter indicadores do dashboard")
     public ResponseEntity<DashboardResponse> getDashboard(
             @PathVariable UUID tenantId,
             @RequestParam(required = false) Integer month,

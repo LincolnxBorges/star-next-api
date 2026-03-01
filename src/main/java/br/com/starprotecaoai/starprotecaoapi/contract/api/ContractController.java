@@ -5,6 +5,8 @@ import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateCont
 import br.com.starprotecaoai.starprotecaoapi.contract.application.service.ContractService;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -20,6 +22,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/contracts")
 @RequiredArgsConstructor
+@Tag(name = "Contratos", description = "Gerenciamento de contratos")
 public class ContractController {
 
     private final ContractService contractService;
@@ -27,6 +30,7 @@ public class ContractController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Listar contratos")
     public ResponseEntity<Page<ContractResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -39,6 +43,7 @@ public class ContractController {
 
     @GetMapping("/{contractId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Buscar contrato por ID")
     public ResponseEntity<ContractResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
@@ -49,6 +54,7 @@ public class ContractController {
 
     @PutMapping("/{contractId}/status")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @Operation(summary = "Atualizar status do contrato")
     public ResponseEntity<ContractResponse> updateStatus(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

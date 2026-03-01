@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.audit.application.dto.AuditLogRespo
 import br.com.starprotecaoai.starprotecaoapi.audit.application.service.AuditLogService;
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.enums.AuditEntityType;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +21,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/audit-logs")
 @RequiredArgsConstructor
+@Tag(name = "Auditoria", description = "Consulta de logs de auditoria")
 public class AuditLogController {
 
     private final AuditLogService auditLogService;
@@ -26,6 +29,7 @@ public class AuditLogController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @Operation(summary = "Listar logs de auditoria")
     public ResponseEntity<Page<AuditLogResponse>> getAuditLogs(
             @PathVariable UUID tenantId,
             @RequestParam(required = false) AuditEntityType entityType,
