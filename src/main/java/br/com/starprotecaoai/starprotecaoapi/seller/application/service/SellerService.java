@@ -1,0 +1,168 @@
+package br.com.starprotecaoai.starprotecaoapi.seller.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.*;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.*;
+
+@Service
+@RequiredArgsConstructor
+public class SellerService {
+
+    private final SellerRepository sellerRepository;
+    private final UserRepository userRepository;
+    private final UserTenantRoleRepository userTenantRoleRepository;
+    private final TenantRepository tenantRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    @Transactional
+    public SellerResponse create(UUID tenantId, CreateSellerRequest request) {
+        Tenant tenant = findTenantOrThrow(tenantId);
+        String email = normalizeEmail(request.email());
+
+        User user = userRepository.findByEmail(email).orElse(null);
+
+        if (user != null) {
+            sellerRepository.findByUserIdAndTenantId(user.getId(), tenantId)
+                    .ifPresent(s -> {
+                        throw new IllegalArgumentException("A seller with this email already exists in this tenant");
+                    });
+        } else {
+            user = User.builder()
+                    .email(email)
+                    .passwordHash(passwordEncoder.encode(request.password()))
+                    .fullName(request.name().trim())
+                    .phone(request.phone() != null ? digitsOnly(request.phone()) : null)
+                    .build();
+            user = userRepository.save(user);
+        }
+
+        if (!userTenantRoleRepository.existsByUserIdAndTenantId(user.getId(), tenantId)) {
+            UserTenantRole role = UserTenantRole.builder()
+                    .user(user)
+                    .tenant(tenant)
+                    .role(TenantRole.SELLER)
+                    .build();
+            userTenantRoleRepository.save(role);
+        }
+
+        int nextPosition = sellerRepository.findMaxRoundRobinPosition(tenantId) + 1;
+
+        Seller seller = Seller.builder()
+                .user(user)
+                .tenant(tenant)
+                .cargo(blankToNull(request.cargo()))
+                .roundRobinPosition(nextPosition)
+                .build();
+        seller = sellerRepository.saveAndFlush(seller);
+
+        return toResponse(seller);
+    }
+
+    @Transactional(readOnly = true)
+    public SellerResponse getById(UUID tenantId, UUID sellerId) {
+        Seller seller = findSellerOrThrow(sellerId, tenantId);
+        return toResponse(seller);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SellerResponse> list(UUID tenantId, String search, SellerStatus status, Pageable pageable) {
+        Page<Seller> sellers;
+
+        if (search != null && !search.isBlank()) {
+            sellers = status != null
+                    ? sellerRepository.searchByTenantIdAndStatus(tenantId, status, search.trim(), pageable)
+                    : sellerRepository.searchByTenantId(tenantId, search.trim(), pageable);
+        } else {
+            sellers = status != null
+                    ? sellerRepository.findAllByTenantIdAndStatus(tenantId, status, pageable)
+                    : sellerRepository.findAllByTenantId(tenantId, pageable);
+        }
+
+        return sellers.map(this::toResponse);
+    }
+
+    @Transactional
+    public SellerResponse update(UUID tenantId, UUID sellerId, UpdateSellerRequest request) {
+        Seller seller = findSellerOrThrow(sellerId, tenantId);
+
+        if (request.cargo() != null) seller.setCargo(blankToNull(request.cargo()));
+        if (request.notifyEmail() != null) seller.setNotifyEmail(request.notifyEmail());
+        if (request.notifyWhatsapp() != null) seller.setNotifyWhatsapp(request.notifyWhatsapp());
+
+        seller = sellerRepository.save(seller);
+        return toResponse(seller);
+    }
+
+    @Transactional
+    public SellerResponse changeStatus(UUID tenantId, UUID sellerId, ChangeSellerStatusRequest request) {
+        Seller seller = findSellerOrThrow(sellerId, tenantId);
+
+        if (request.status() == SellerStatus.INACTIVE || request.status() == SellerStatus.VACATION) {
+            seller.setRoundRobinPosition(null);
+            seller.setDeactivatedAt(OffsetDateTime.now());
+            seller.setDeactivationReason(request.reason());
+        } else if (request.status() == SellerStatus.ACTIVE) {
+            int nextPosition = sellerRepository.findMaxRoundRobinPosition(tenantId) + 1;
+            seller.setRoundRobinPosition(nextPosition);
+            seller.setDeactivatedAt(null);
+            seller.setDeactivationReason(null);
+        }
+
+        seller.setStatus(request.status());
+        seller = sellerRepository.save(seller);
+        return toResponse(seller);
+    }
+
+    // --- Private helpers ---
+
+    private Tenant findTenantOrThrow(UUID tenantId) {
+        return tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+    }
+
+    private Seller findSellerOrThrow(UUID sellerId, UUID tenantId) {
+        return sellerRepository.findByIdAndTenantId(sellerId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Seller not found"));
+    }
+
+    private SellerResponse toResponse(Seller seller) {
+        User user = seller.getUser();
+        return new SellerResponse(
+                seller.getId(),
+                user.getId(),
+                user.getFullName(),
+                user.getEmail(),
+                user.getPhone(),
+                seller.getStatus(),
+                seller.getCargo(),
+                seller.getRoundRobinPosition(),
+                seller.isNotifyEmail(),
+                seller.isNotifyWhatsapp(),
+                seller.getLastAssignmentAt(),
+                seller.getAssignmentCount(),
+                seller.getDeactivationReason(),
+                seller.getDeactivatedAt(),
+                seller.getCreatedAt()
+        );
+    }
+}
