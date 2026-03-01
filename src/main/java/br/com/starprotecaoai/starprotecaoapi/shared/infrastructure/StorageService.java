@@ -3,17 +3,21 @@ package br.com.starprotecaoai.starprotecaoapi.shared.infrastructure;
 import br.com.starprotecaoai.starprotecaoapi.shared.config.StorageConfig;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.IOException;
-import java.net.MalformedURLException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.net.URI;
 import java.util.UUID;
 
 @Service
@@ -21,66 +25,57 @@ import java.util.UUID;
 public class StorageService {
 
     private final StorageConfig storageConfig;
-    private Path rootLocation;
+    private S3Client s3Client;
 
     @PostConstruct
     public void init() {
-        rootLocation = Paths.get(storageConfig.getPath()).toAbsolutePath().normalize();
-        try {
-            Files.createDirectories(rootLocation);
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not create storage directory: " + rootLocation, e);
+        var builder = S3Client.builder()
+                .region(Region.of(storageConfig.getRegion()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(
+                                storageConfig.getAccessKey(),
+                                storageConfig.getSecretKey())));
+
+        if (storageConfig.getEndpoint() != null && !storageConfig.getEndpoint().isBlank()) {
+            builder.endpointOverride(URI.create(storageConfig.getEndpoint()));
         }
+
+        s3Client = builder.build();
     }
 
     public String store(MultipartFile file, String subPath) {
         String filename = UUID.randomUUID() + "_" + file.getOriginalFilename();
-        Path targetDir = rootLocation.resolve(subPath).normalize();
+        String key = subPath + "/" + filename;
 
         try {
-            Files.createDirectories(targetDir);
-            Path targetFile = targetDir.resolve(filename).normalize();
+            PutObjectRequest putRequest = PutObjectRequest.builder()
+                    .bucket(storageConfig.getBucket())
+                    .key(key)
+                    .contentType(file.getContentType())
+                    .build();
 
-            if (!targetFile.startsWith(rootLocation)) {
-                throw new IllegalArgumentException("Cannot store file outside storage directory");
-            }
-
-            Files.copy(file.getInputStream(), targetFile, StandardCopyOption.REPLACE_EXISTING);
-            return subPath + "/" + filename;
+            s3Client.putObject(putRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+            return key;
         } catch (IOException e) {
             throw new IllegalStateException("Failed to store file: " + filename, e);
         }
     }
 
     public Resource load(String relativePath) {
-        try {
-            Path file = rootLocation.resolve(relativePath).normalize();
+        GetObjectRequest getRequest = GetObjectRequest.builder()
+                .bucket(storageConfig.getBucket())
+                .key(relativePath)
+                .build();
 
-            if (!file.startsWith(rootLocation)) {
-                throw new IllegalArgumentException("Cannot access file outside storage directory");
-            }
-
-            Resource resource = new UrlResource(file.toUri());
-            if (!resource.exists() || !resource.isReadable()) {
-                throw new IllegalStateException("File not found: " + relativePath);
-            }
-            return resource;
-        } catch (MalformedURLException e) {
-            throw new IllegalStateException("File not found: " + relativePath, e);
-        }
+        return new InputStreamResource(s3Client.getObject(getRequest));
     }
 
     public void delete(String relativePath) {
-        try {
-            Path file = rootLocation.resolve(relativePath).normalize();
+        DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
+                .bucket(storageConfig.getBucket())
+                .key(relativePath)
+                .build();
 
-            if (!file.startsWith(rootLocation)) {
-                throw new IllegalArgumentException("Cannot delete file outside storage directory");
-            }
-
-            Files.deleteIfExists(file);
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to delete file: " + relativePath, e);
-        }
+        s3Client.deleteObject(deleteRequest);
     }
 }

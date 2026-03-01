@@ -27,8 +27,11 @@ repositories {
 
 extra["snippetsDir"] = file("build/generated-snippets")
 extra["sentryVersion"] = "8.27.0"
+extra["awsSdkVersion"] = "2.31.9"
 
 dependencies {
+    implementation(platform("software.amazon.awssdk:bom:${property("awsSdkVersion")}"))
+    implementation("software.amazon.awssdk:s3")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-rest")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
