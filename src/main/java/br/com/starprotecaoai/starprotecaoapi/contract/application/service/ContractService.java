@@ -1,0 +1,172 @@
+package br.com.starprotecaoai.starprotecaoapi.contract.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractResponse;
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractResponse.*;
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.time.Year;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ContractService {
+
+    private final ContractRepository contractRepository;
+
+    @Transactional
+    public Contract createFromQuotation(Quotation quotation) {
+        if (contractRepository.existsByQuotationId(quotation.getId())) {
+            throw new IllegalStateException("Contract already exists for this quotation");
+        }
+
+        String contractNumber = generateContractNumber(quotation.getTenant().getId());
+
+        Contract contract = Contract.builder()
+                .tenant(quotation.getTenant())
+                .unit(quotation.getUnit())
+                .quotation(quotation)
+                .customer(quotation.getCustomer())
+                .vehicle(quotation.getVehicle())
+                .seller(quotation.getSeller())
+                .contractNumber(contractNumber)
+                .startedAt(OffsetDateTime.now())
+                .build();
+
+        return contractRepository.save(contract);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ContractResponse> list(UUID unitId, ContractStatus status, UUID customerId, Pageable pageable) {
+        Page<Contract> contracts;
+
+        if (status != null) {
+            contracts = contractRepository.findAllByUnitIdAndStatus(unitId, status, pageable);
+        } else if (customerId != null) {
+            contracts = contractRepository.findAllByUnitIdAndCustomerId(unitId, customerId, pageable);
+        } else {
+            contracts = contractRepository.findAllByUnitId(unitId, pageable);
+        }
+
+        return contracts.map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public ContractResponse getById(UUID unitId, UUID contractId) {
+        Contract contract = findContractOrThrow(contractId, unitId);
+        return toResponse(contract);
+    }
+
+    @Transactional
+    public ContractResponse updateStatus(UUID unitId, UUID contractId, UpdateContractStatusRequest request) {
+        Contract contract = findContractOrThrow(contractId, unitId);
+
+        validateStatusTransition(contract.getStatus(), request.status());
+
+        switch (request.status()) {
+            case SUSPENDED -> {
+                if (request.reason() == null || request.reason().isBlank()) {
+                    throw new IllegalArgumentException("Reason is required when suspending a contract");
+                }
+                contract.setSuspendedAt(OffsetDateTime.now());
+                contract.setSuspensionReason(request.reason());
+            }
+            case CANCELLED -> {
+                if (request.reason() == null || request.reason().isBlank()) {
+                    throw new IllegalArgumentException("Reason is required when cancelling a contract");
+                }
+                contract.setCancelledAt(OffsetDateTime.now());
+                contract.setCancellationReason(request.reason());
+            }
+            case ACTIVE -> {
+                contract.setSuspendedAt(null);
+                contract.setSuspensionReason(null);
+            }
+        }
+
+        contract.setStatus(request.status());
+        contract = contractRepository.save(contract);
+
+        return toResponse(contract);
+    }
+
+    // --- Private helpers ---
+
+    private String generateContractNumber(UUID tenantId) {
+        String year = String.valueOf(Year.now().getValue());
+        String yearPrefix = year + "-%";
+        int maxSequence = contractRepository.findMaxSequenceForTenantAndYear(tenantId, yearPrefix);
+        return String.format("%s-%04d", year, maxSequence + 1);
+    }
+
+    private void validateStatusTransition(ContractStatus current, ContractStatus target) {
+        boolean valid = switch (current) {
+            case ACTIVE -> target == ContractStatus.SUSPENDED || target == ContractStatus.CANCELLED;
+            case SUSPENDED -> target == ContractStatus.ACTIVE || target == ContractStatus.CANCELLED;
+            default -> false;
+        };
+
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    "Invalid status transition from " + current + " to " + target);
+        }
+    }
+
+    private Contract findContractOrThrow(UUID contractId, UUID unitId) {
+        return contractRepository.findByIdAndUnitId(contractId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Contract not found"));
+    }
+
+    private ContractResponse toResponse(Contract c) {
+        Quotation q = c.getQuotation();
+
+        return new ContractResponse(
+                c.getId(),
+                c.getContractNumber(),
+                c.getStatus(),
+                new CustomerSummary(
+                        c.getCustomer().getId(),
+                        c.getCustomer().getName(),
+                        c.getCustomer().getEmail(),
+                        c.getCustomer().getPhone(),
+                        c.getCustomer().getCpf()
+                ),
+                new VehicleSummary(
+                        c.getVehicle().getPlate(),
+                        c.getVehicle().getBrand(),
+                        c.getVehicle().getModel(),
+                        c.getVehicle().getYear(),
+                        c.getVehicle().getFipeValue(),
+                        c.getVehicle().getFipeCode(),
+                        c.getVehicle().getCategory()
+                ),
+                new PricingSummary(
+                        q.getMonthlyFee(),
+                        q.getParticipationQuota(),
+                        q.getAdesao(),
+                        q.getAdesaoComDesconto()
+                ),
+                new SellerSummary(
+                        c.getSeller().getId(),
+                        c.getSeller().getUser().getFullName()
+                ),
+                q.getId(),
+                c.getStartedAt(),
+                c.getSuspendedAt(),
+                c.getSuspensionReason(),
+                c.getCancelledAt(),
+                c.getCancellationReason(),
+                c.getCreatedAt()
+        );
+    }
+}

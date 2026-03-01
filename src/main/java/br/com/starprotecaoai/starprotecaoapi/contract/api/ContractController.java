@@ -1,0 +1,60 @@
+package br.com.starprotecaoai.starprotecaoapi.contract.api;
+
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractResponse;
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.contract.application.service.ContractService;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/contracts")
+@RequiredArgsConstructor
+public class ContractController {
+
+    private final ContractService contractService;
+    private final TenantAccessValidator tenantAccessValidator;
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<Page<ContractResponse>> list(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @RequestParam(required = false) ContractStatus status,
+            @RequestParam(required = false) UUID customerId,
+            @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(contractService.list(unitId, status, customerId, pageable));
+    }
+
+    @GetMapping("/{contractId}")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<ContractResponse> getById(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID contractId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(contractService.getById(unitId, contractId));
+    }
+
+    @PutMapping("/{contractId}/status")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<ContractResponse> updateStatus(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID contractId,
+            @Valid @RequestBody UpdateContractStatusRequest request) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(contractService.updateStatus(unitId, contractId, request));
+    }
+}
