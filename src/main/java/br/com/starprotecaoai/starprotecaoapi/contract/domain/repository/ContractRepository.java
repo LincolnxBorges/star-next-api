@@ -23,6 +23,10 @@ public interface ContractRepository extends JpaRepository<Contract, UUID> {
 
     boolean existsByQuotationId(UUID quotationId);
 
+    long countByTenantIdAndStatus(UUID tenantId, ContractStatus status);
+
+    long countByUnitIdAndStatus(UUID unitId, ContractStatus status);
+
     @Query("SELECT COALESCE(MAX(CAST(SUBSTRING(c.contractNumber, 6) AS integer)), 0) " +
            "FROM Contract c WHERE c.tenant.id = :tenantId AND c.contractNumber LIKE :yearPrefix")
     int findMaxSequenceForTenantAndYear(@Param("tenantId") UUID tenantId, @Param("yearPrefix") String yearPrefix);

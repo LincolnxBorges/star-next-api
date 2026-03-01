@@ -24,6 +24,10 @@ public interface SinistroRepository extends JpaRepository<Sinistro, UUID> {
 
     Optional<Sinistro> findByIdAndUnitId(UUID id, UUID unitId);
 
+    long countByTenantIdAndStatus(UUID tenantId, SinistroStatus status);
+
+    long countByUnitIdAndStatus(UUID unitId, SinistroStatus status);
+
     @Query("SELECT COALESCE(MAX(CAST(SUBSTRING(s.claimNumber, 10) AS integer)), 0) " +
            "FROM Sinistro s WHERE s.tenant.id = :tenantId AND s.claimNumber LIKE :yearPrefix")
     int findMaxSequenceForTenantAndYear(@Param("tenantId") UUID tenantId, @Param("yearPrefix") String yearPrefix);

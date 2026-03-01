@@ -29,4 +29,8 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
                  OR c.cpf LIKE concat('%', :search, '%'))
             """)
     Page<Customer> searchByUnitId(UUID unitId, String search, Pageable pageable);
+
+    long countByTenantId(UUID tenantId);
+
+    long countByUnitId(UUID unitId);
 }
