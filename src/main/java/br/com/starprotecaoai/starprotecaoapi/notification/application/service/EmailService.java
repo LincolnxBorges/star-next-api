@@ -5,6 +5,7 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -38,8 +39,8 @@ public class EmailService {
 
             mailSender.send(message);
             log.info("Email sent to {} with subject: {}", to, subject);
-        } catch (MessagingException | UnsupportedEncodingException e) {
-            log.error("Failed to send email to {}: {}", to, e.getMessage(), e);
+        } catch (MessagingException | UnsupportedEncodingException | MailException e) {
+            log.error("Failed to send email to {}: {}", to, e.getMessage());
         }
     }
 }
