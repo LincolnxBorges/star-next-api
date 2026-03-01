@@ -1,6 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.account.application.dto;
 
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.enums.TenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

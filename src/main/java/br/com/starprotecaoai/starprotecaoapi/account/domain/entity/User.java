@@ -1,6 +1,5 @@
 package br.com.starprotecaoai.starprotecaoapi.account.domain.entity;
 
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.entity.UserTenantRole;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;

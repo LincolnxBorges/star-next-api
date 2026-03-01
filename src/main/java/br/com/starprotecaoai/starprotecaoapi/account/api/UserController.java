@@ -4,7 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateUserR
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateUserRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.UserService;
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.enums.TenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

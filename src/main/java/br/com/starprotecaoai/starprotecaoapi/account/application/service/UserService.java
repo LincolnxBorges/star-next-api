@@ -5,11 +5,11 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateUserR
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.entity.UserTenantRole;
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.enums.TenantRole;
-import br.com.starprotecaoai.starprotecaoapi.membership.domain.repository.UserTenantRoleRepository;
-import br.com.starprotecaoai.starprotecaoapi.tenant.domain.entity.Tenant;
-import br.com.starprotecaoai.starprotecaoapi.tenant.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
