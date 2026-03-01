@@ -29,10 +29,13 @@ import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.Vehicle
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.entity.Vehicle;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -54,6 +57,7 @@ public class QuotationService {
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final ContractService contractService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public QuotationResponse create(UUID tenantId, UUID unitId, UUID authorId, CreateQuotationRequest request) {
@@ -153,8 +157,21 @@ public class QuotationService {
             quotation.setRejectionReason(request.rejectionReason());
         }
 
+        QuotationStatus oldStatus = quotation.getStatus();
         quotation.setStatus(request.status());
         quotation = quotationRepository.save(quotation);
+
+        eventPublisher.publishEvent(new QuotationStatusChangedEvent(
+                quotation.getId(),
+                null,
+                quotation.getCustomer().getId(),
+                quotation.getCustomer().getName(),
+                quotation.getCustomer().getEmail(),
+                quotation.getCustomer().getPhone(),
+                oldStatus,
+                request.status(),
+                quotation.getTenant().getId(),
+                quotation.getUnit().getId()));
 
         if (request.status() == QuotationStatus.CONVERTED) {
             contractService.createFromQuotation(quotation);
