@@ -5,6 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatu
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse.*;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
@@ -16,6 +17,7 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.Sinistro
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -41,6 +43,7 @@ public class SinistroService {
     private final SinistroDocumentRepository sinistroDocumentRepository;
     private final ContractRepository contractRepository;
     private final StorageService storageService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public SinistroResponse create(UUID tenantId, UUID unitId, CreateSinistroRequest request) {
@@ -102,6 +105,7 @@ public class SinistroService {
     @Transactional
     public SinistroResponse updateStatus(UUID unitId, UUID sinistroId, UpdateSinistroStatusRequest request) {
         Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+        SinistroStatus oldStatus = sinistro.getStatus();
 
         validateStatusTransition(sinistro.getStatus(), request.status());
 
@@ -124,6 +128,18 @@ public class SinistroService {
 
         sinistro.setStatus(request.status());
         sinistro = sinistroRepository.save(sinistro);
+
+        eventPublisher.publishEvent(new SinistroStatusChangedEvent(
+                sinistro.getId(),
+                sinistro.getClaimNumber(),
+                sinistro.getCustomer().getId(),
+                sinistro.getCustomer().getName(),
+                sinistro.getCustomer().getEmail(),
+                sinistro.getCustomer().getPhone(),
+                oldStatus,
+                request.status(),
+                sinistro.getTenant().getId(),
+                sinistro.getUnit().getId()));
 
         List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
         return toResponse(sinistro, docs);

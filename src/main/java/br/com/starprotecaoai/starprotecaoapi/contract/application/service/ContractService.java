@@ -5,10 +5,12 @@ import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractRe
 import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ import java.util.UUID;
 public class ContractService {
 
     private final ContractRepository contractRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public Contract createFromQuotation(Quotation quotation) {
@@ -70,6 +73,7 @@ public class ContractService {
     @Transactional
     public ContractResponse updateStatus(UUID unitId, UUID contractId, UpdateContractStatusRequest request) {
         Contract contract = findContractOrThrow(contractId, unitId);
+        ContractStatus oldStatus = contract.getStatus();
 
         validateStatusTransition(contract.getStatus(), request.status());
 
@@ -96,6 +100,18 @@ public class ContractService {
 
         contract.setStatus(request.status());
         contract = contractRepository.save(contract);
+
+        eventPublisher.publishEvent(new ContractStatusChangedEvent(
+                contract.getId(),
+                contract.getContractNumber(),
+                contract.getCustomer().getId(),
+                contract.getCustomer().getName(),
+                contract.getCustomer().getEmail(),
+                contract.getCustomer().getPhone(),
+                oldStatus,
+                request.status(),
+                contract.getTenant().getId(),
+                contract.getUnit().getId()));
 
         return toResponse(contract);
     }
