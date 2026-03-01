@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/tenants/{tenantId}/customers/{customerId}/interactions")
+@RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/customers/{customerId}/interactions")
 @RequiredArgsConstructor
 public class CustomerInteractionController {
 
@@ -31,21 +31,23 @@ public class CustomerInteractionController {
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<CustomerInteractionResponse> create(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody CreateCustomerInteractionRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(interactionService.create(tenantId, customerId, userDetails.getUserId(), request));
+                .body(interactionService.create(unitId, customerId, userDetails.getUserId(), request));
     }
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<Page<CustomerInteractionResponse>> list(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(interactionService.list(tenantId, customerId, pageable));
+        return ResponseEntity.ok(interactionService.list(unitId, customerId, pageable));
     }
 }

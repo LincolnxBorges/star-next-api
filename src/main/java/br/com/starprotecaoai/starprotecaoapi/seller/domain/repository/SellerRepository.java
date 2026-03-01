@@ -39,22 +39,5 @@ public interface SellerRepository extends JpaRepository<Seller, UUID> {
             """)
     Page<Seller> searchByTenantIdAndStatus(UUID tenantId, SellerStatus status, String search, Pageable pageable);
 
-    @Query("SELECT COALESCE(MAX(s.roundRobinPosition), 0) FROM Seller s WHERE s.tenant.id = :tenantId")
-    int findMaxRoundRobinPosition(UUID tenantId);
-
-    @Query("""
-            SELECT s FROM Seller s
-            WHERE s.tenant.id = :tenantId AND s.status = 'ACTIVE' AND s.roundRobinPosition IS NOT NULL
-            ORDER BY s.lastAssignmentAt ASC NULLS FIRST, s.roundRobinPosition ASC, s.createdAt ASC
-            """)
-    List<Seller> findActiveInRoundRobinOrder(UUID tenantId);
-
     List<Seller> findAllByTenantIdAndStatus(UUID tenantId, SellerStatus status);
-
-    @Query("""
-            SELECT s FROM Seller s
-            WHERE s.tenant.id = :tenantId AND s.status = 'ACTIVE' AND s.roundRobinPosition IS NOT NULL
-            ORDER BY s.roundRobinPosition ASC
-            """)
-    List<Seller> findActiveWithPositionOrdered(UUID tenantId);
 }

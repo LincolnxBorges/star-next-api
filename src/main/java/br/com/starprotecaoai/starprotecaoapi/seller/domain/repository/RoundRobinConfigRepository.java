@@ -8,5 +8,5 @@ import java.util.UUID;
 
 public interface RoundRobinConfigRepository extends JpaRepository<RoundRobinConfig, UUID> {
 
-    Optional<RoundRobinConfig> findByTenantId(UUID tenantId);
+    Optional<RoundRobinConfig> findByUnitId(UUID unitId);
 }

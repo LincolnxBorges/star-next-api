@@ -1,0 +1,124 @@
+package br.com.starprotecaoai.starprotecaoapi.pricing.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.*;
+import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
+import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class PricingRuleService {
+
+    private final PricingRuleRepository pricingRuleRepository;
+    private final TenantRepository tenantRepository;
+    private final UnitRepository unitRepository;
+    private final PricingDefaults pricingDefaults;
+
+    @Transactional(readOnly = true)
+    public List<PricingRuleResponse> listActive(UUID unitId) {
+        return pricingRuleRepository.findAllByUnitIdAndActiveTrue(unitId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public PricingRuleResponse create(UUID tenantId, UUID unitId, CreatePricingRuleRequest request) {
+        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+
+        if (request.rangeMin().compareTo(request.rangeMax()) >= 0) {
+            throw new IllegalArgumentException("rangeMin must be less than rangeMax");
+        }
+
+        PricingRule rule = PricingRule.builder()
+                .tenant(tenant)
+                .unit(unit)
+                .category(request.category())
+                .rangeMin(request.rangeMin())
+                .rangeMax(request.rangeMax())
+                .monthlyFee(request.monthlyFee())
+                .participationQuota(request.participationQuota())
+                .build();
+        rule = pricingRuleRepository.save(rule);
+
+        return toResponse(rule);
+    }
+
+    @Transactional
+    public PricingRuleResponse update(UUID unitId, UUID ruleId, UpdatePricingRuleRequest request) {
+        PricingRule rule = pricingRuleRepository.findByIdAndUnitId(ruleId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Pricing rule not found"));
+
+        if (request.category() != null) rule.setCategory(request.category());
+        if (request.rangeMin() != null) rule.setRangeMin(request.rangeMin());
+        if (request.rangeMax() != null) rule.setRangeMax(request.rangeMax());
+        if (request.monthlyFee() != null) rule.setMonthlyFee(request.monthlyFee());
+        if (request.participationQuota() != null) rule.setParticipationQuota(request.participationQuota());
+
+        if (rule.getRangeMin().compareTo(rule.getRangeMax()) >= 0) {
+            throw new IllegalArgumentException("rangeMin must be less than rangeMax");
+        }
+
+        rule = pricingRuleRepository.save(rule);
+        return toResponse(rule);
+    }
+
+    @Transactional
+    public void delete(UUID unitId, UUID ruleId) {
+        PricingRule rule = pricingRuleRepository.findByIdAndUnitId(ruleId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Pricing rule not found"));
+        rule.setActive(false);
+        pricingRuleRepository.save(rule);
+    }
+
+    public Optional<PricingRule> findMatchingRule(UUID unitId, VehicleCategory category, BigDecimal fipeValue) {
+        return pricingRuleRepository.findMatchingRule(unitId, category, fipeValue);
+    }
+
+    public PricingCalculationResult calculatePricing(UUID tenantId, PricingRule rule, BigDecimal fipeValue) {
+        BigDecimal taxaAdesao = pricingDefaults.getTaxaAdesao(tenantId);
+        BigDecimal desconto = pricingDefaults.getDesconto(tenantId);
+
+        BigDecimal adesao = fipeValue.multiply(taxaAdesao).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal adesaoComDesconto = adesao.multiply(
+                BigDecimal.ONE.subtract(desconto.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP))
+        ).setScale(2, RoundingMode.HALF_UP);
+
+        return new PricingCalculationResult(
+                rule.getMonthlyFee(),
+                rule.getParticipationQuota(),
+                adesao,
+                adesaoComDesconto
+        );
+    }
+
+    private PricingRuleResponse toResponse(PricingRule rule) {
+        return new PricingRuleResponse(
+                rule.getId(),
+                rule.getCategory(),
+                rule.getRangeMin(),
+                rule.getRangeMax(),
+                rule.getMonthlyFee(),
+                rule.getParticipationQuota(),
+                rule.isActive(),
+                rule.getCreatedAt()
+        );
+    }
+}

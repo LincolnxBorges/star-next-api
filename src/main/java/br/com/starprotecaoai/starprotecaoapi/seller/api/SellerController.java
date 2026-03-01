@@ -72,4 +72,14 @@ public class SellerController {
         tenantAccessValidator.validateAccess(tenantId);
         return ResponseEntity.ok(sellerService.changeStatus(tenantId, sellerId, request));
     }
+
+    @PutMapping("/{sellerId}/units")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<SellerResponse> updateUnits(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID sellerId,
+            @Valid @RequestBody UpdateSellerUnitsRequest request) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sellerService.updateUnits(tenantId, sellerId, request));
+    }
 }

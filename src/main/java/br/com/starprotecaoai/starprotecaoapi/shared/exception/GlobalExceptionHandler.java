@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.shared.exception;
 
 import br.com.starprotecaoai.starprotecaoapi.shared.dto.ErrorResponse;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure.ExternalApiException;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ErrorResponse.of(403, "Forbidden", "Access denied"));
+    }
+
+    @ExceptionHandler(ExternalApiException.class)
+    public ResponseEntity<ErrorResponse> handleExternalApi(ExternalApiException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(ErrorResponse.of(502, "Bad Gateway", ex.getMessage()));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

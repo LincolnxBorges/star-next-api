@@ -8,6 +8,8 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "sellers")
@@ -33,9 +35,6 @@ public class Seller extends BaseEntity {
     @Column(length = 100)
     private String cargo;
 
-    @Column(name = "round_robin_position")
-    private Integer roundRobinPosition;
-
     @Column(name = "notify_email", nullable = false)
     @Builder.Default
     private boolean notifyEmail = true;
@@ -56,4 +55,8 @@ public class Seller extends BaseEntity {
 
     @Column(name = "deactivated_at")
     private OffsetDateTime deactivatedAt;
+
+    @OneToMany(mappedBy = "seller", fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<SellerUnitAssignment> unitAssignments = new ArrayList<>();
 }

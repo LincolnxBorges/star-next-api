@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/tenants/{tenantId}/round-robin")
+@RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/round-robin")
 @RequiredArgsConstructor
 public class RoundRobinController {
 
@@ -24,34 +24,38 @@ public class RoundRobinController {
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<RoundRobinConfigResponse> getConfigWithQueue(
-            @PathVariable UUID tenantId) {
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(roundRobinService.getConfigWithQueue(tenantId));
+        return ResponseEntity.ok(roundRobinService.getConfigWithQueue(tenantId, unitId));
     }
 
     @PutMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<RoundRobinConfigResponse> updateConfig(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @Valid @RequestBody UpdateRoundRobinConfigRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(roundRobinService.updateConfig(tenantId, request));
+        return ResponseEntity.ok(roundRobinService.updateConfig(tenantId, unitId, request));
     }
 
     @PutMapping("/queue")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<RoundRobinConfigResponse> reorderQueue(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @Valid @RequestBody ReorderQueueRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(roundRobinService.reorderQueue(tenantId, request));
+        return ResponseEntity.ok(roundRobinService.reorderQueue(tenantId, unitId, request));
     }
 
     @PostMapping("/queue/reset")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<RoundRobinConfigResponse> resetQueue(
-            @PathVariable UUID tenantId) {
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(roundRobinService.resetQueue(tenantId));
+        return ResponseEntity.ok(roundRobinService.resetQueue(tenantId, unitId));
     }
 }

@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/tenants/{tenantId}/customers")
+@RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/customers")
 @RequiredArgsConstructor
 public class CustomerController {
 
@@ -27,48 +27,53 @@ public class CustomerController {
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
     public ResponseEntity<CustomerResponse> create(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @Valid @RequestBody CreateCustomerRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(customerService.create(tenantId, request));
+                .body(customerService.create(tenantId, unitId, request));
     }
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<Page<CustomerResponse>> list(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @RequestParam(required = false) String search,
             Pageable pageable) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(customerService.list(tenantId, search, pageable));
+        return ResponseEntity.ok(customerService.list(unitId, search, pageable));
     }
 
     @GetMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<CustomerResponse> getById(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(customerService.getById(tenantId, customerId));
+        return ResponseEntity.ok(customerService.getById(unitId, customerId));
     }
 
     @PutMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
     public ResponseEntity<CustomerResponse> update(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @Valid @RequestBody UpdateCustomerRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(customerService.update(tenantId, customerId, request));
+        return ResponseEntity.ok(customerService.update(unitId, customerId, request));
     }
 
     @DeleteMapping("/{customerId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Void> delete(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
         tenantAccessValidator.validateAccess(tenantId);
-        customerService.delete(tenantId, customerId);
+        customerService.delete(unitId, customerId);
         return ResponseEntity.noContent().build();
     }
 
@@ -78,41 +83,45 @@ public class CustomerController {
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
     public ResponseEntity<CustomerAddressResponse> addAddress(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @Valid @RequestBody CreateCustomerAddressRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(customerService.addAddress(tenantId, customerId, request));
+                .body(customerService.addAddress(unitId, customerId, request));
     }
 
     @GetMapping("/{customerId}/addresses")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<List<CustomerAddressResponse>> listAddresses(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(customerService.listAddresses(tenantId, customerId));
+        return ResponseEntity.ok(customerService.listAddresses(unitId, customerId));
     }
 
     @PutMapping("/{customerId}/addresses/{addressId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
     public ResponseEntity<CustomerAddressResponse> updateAddress(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @PathVariable UUID addressId,
             @Valid @RequestBody UpdateCustomerAddressRequest request) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(customerService.updateAddress(tenantId, customerId, addressId, request));
+        return ResponseEntity.ok(customerService.updateAddress(unitId, customerId, addressId, request));
     }
 
     @DeleteMapping("/{customerId}/addresses/{addressId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Void> deleteAddress(
             @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @PathVariable UUID addressId) {
         tenantAccessValidator.validateAccess(tenantId);
-        customerService.deleteAddress(tenantId, customerId, addressId);
+        customerService.deleteAddress(unitId, customerId, addressId);
         return ResponseEntity.noContent().build();
     }
 }

@@ -23,13 +23,13 @@ public class CustomerInteractionService {
     private final CustomerRepository customerRepository;
 
     @Transactional
-    public CustomerInteractionResponse create(UUID tenantId, UUID customerId, UUID authorId,
+    public CustomerInteractionResponse create(UUID unitId, UUID customerId, UUID authorId,
                                                CreateCustomerInteractionRequest request) {
-        Customer customer = findCustomerOrThrow(customerId, tenantId);
+        Customer customer = findCustomerOrThrow(customerId, unitId);
 
         CustomerInteraction interaction = CustomerInteraction.builder()
                 .customer(customer)
-                .tenantId(tenantId)
+                .tenantId(customer.getTenant().getId())
                 .authorId(authorId)
                 .type(request.type())
                 .result(request.result())
@@ -42,14 +42,14 @@ public class CustomerInteractionService {
     }
 
     @Transactional(readOnly = true)
-    public Page<CustomerInteractionResponse> list(UUID tenantId, UUID customerId, Pageable pageable) {
-        findCustomerOrThrow(customerId, tenantId);
-        return interactionRepository.findAllByCustomerIdAndTenantId(customerId, tenantId, pageable)
+    public Page<CustomerInteractionResponse> list(UUID unitId, UUID customerId, Pageable pageable) {
+        Customer customer = findCustomerOrThrow(customerId, unitId);
+        return interactionRepository.findAllByCustomerIdAndTenantId(customerId, customer.getTenant().getId(), pageable)
                 .map(this::toResponse);
     }
 
-    private Customer findCustomerOrThrow(UUID customerId, UUID tenantId) {
-        return customerRepository.findByIdAndTenantId(customerId, tenantId)
+    private Customer findCustomerOrThrow(UUID customerId, UUID unitId) {
+        return customerRepository.findByIdAndUnitId(customerId, unitId)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
     }
 

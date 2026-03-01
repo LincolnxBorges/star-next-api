@@ -1,16 +1,20 @@
 package br.com.starprotecaoai.starprotecaoapi.seller.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -20,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.*;
@@ -29,9 +34,11 @@ import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.*;
 public class SellerService {
 
     private final SellerRepository sellerRepository;
+    private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
     private final UserRepository userRepository;
     private final UserTenantRoleRepository userTenantRoleRepository;
     private final TenantRepository tenantRepository;
+    private final UnitRepository unitRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
@@ -65,13 +72,10 @@ public class SellerService {
             userTenantRoleRepository.save(role);
         }
 
-        int nextPosition = sellerRepository.findMaxRoundRobinPosition(tenantId) + 1;
-
         Seller seller = Seller.builder()
                 .user(user)
                 .tenant(tenant)
                 .cargo(blankToNull(request.cargo()))
-                .roundRobinPosition(nextPosition)
                 .build();
         seller = sellerRepository.saveAndFlush(seller);
 
@@ -118,18 +122,58 @@ public class SellerService {
         Seller seller = findSellerOrThrow(sellerId, tenantId);
 
         if (request.status() == SellerStatus.INACTIVE || request.status() == SellerStatus.VACATION) {
-            seller.setRoundRobinPosition(null);
+            // Remove from round-robin in all units
+            List<SellerUnitAssignment> assignments = sellerUnitAssignmentRepository.findAllBySellerId(sellerId);
+            for (SellerUnitAssignment assignment : assignments) {
+                assignment.setRoundRobinPosition(null);
+                sellerUnitAssignmentRepository.save(assignment);
+            }
             seller.setDeactivatedAt(OffsetDateTime.now());
             seller.setDeactivationReason(request.reason());
         } else if (request.status() == SellerStatus.ACTIVE) {
-            int nextPosition = sellerRepository.findMaxRoundRobinPosition(tenantId) + 1;
-            seller.setRoundRobinPosition(nextPosition);
+            // Re-add to round-robin in all units
+            List<SellerUnitAssignment> assignments = sellerUnitAssignmentRepository.findAllBySellerId(sellerId);
+            for (SellerUnitAssignment assignment : assignments) {
+                int nextPosition = sellerUnitAssignmentRepository.findMaxRoundRobinPositionByUnitId(assignment.getUnit().getId()) + 1;
+                assignment.setRoundRobinPosition(nextPosition);
+                sellerUnitAssignmentRepository.save(assignment);
+            }
             seller.setDeactivatedAt(null);
             seller.setDeactivationReason(null);
         }
 
         seller.setStatus(request.status());
         seller = sellerRepository.save(seller);
+        return toResponse(seller);
+    }
+
+    @Transactional
+    public SellerResponse updateUnits(UUID tenantId, UUID sellerId, UpdateSellerUnitsRequest request) {
+        Seller seller = findSellerOrThrow(sellerId, tenantId);
+
+        // Validate all units belong to the tenant
+        List<Unit> units = request.unitIds().stream()
+                .map(unitId -> unitRepository.findByIdAndTenantId(unitId, tenantId)
+                        .orElseThrow(() -> new EntityNotFoundException("Unit not found: " + unitId)))
+                .toList();
+
+        // Remove existing assignments
+        sellerUnitAssignmentRepository.deleteAllBySellerId(sellerId);
+
+        // Create new assignments
+        for (Unit unit : units) {
+            int nextPosition = seller.getStatus() == SellerStatus.ACTIVE
+                    ? sellerUnitAssignmentRepository.findMaxRoundRobinPositionByUnitId(unit.getId()) + 1
+                    : 0;
+
+            SellerUnitAssignment assignment = SellerUnitAssignment.builder()
+                    .seller(seller)
+                    .unit(unit)
+                    .roundRobinPosition(seller.getStatus() == SellerStatus.ACTIVE ? nextPosition : null)
+                    .build();
+            sellerUnitAssignmentRepository.save(assignment);
+        }
+
         return toResponse(seller);
     }
 
@@ -147,6 +191,10 @@ public class SellerService {
 
     private SellerResponse toResponse(Seller seller) {
         User user = seller.getUser();
+        List<UUID> unitIds = sellerUnitAssignmentRepository.findAllBySellerId(seller.getId())
+                .stream()
+                .map(a -> a.getUnit().getId())
+                .toList();
         return new SellerResponse(
                 seller.getId(),
                 user.getId(),
@@ -155,7 +203,7 @@ public class SellerService {
                 user.getPhone(),
                 seller.getStatus(),
                 seller.getCargo(),
-                seller.getRoundRobinPosition(),
+                unitIds,
                 seller.isNotifyEmail(),
                 seller.isNotifyWhatsapp(),
                 seller.getLastAssignmentAt(),

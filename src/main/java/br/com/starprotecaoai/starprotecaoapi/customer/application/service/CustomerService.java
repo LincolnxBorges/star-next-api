@@ -1,7 +1,9 @@
 package br.com.starprotecaoai.starprotecaoapi.customer.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.CustomerAddress;
@@ -30,13 +32,16 @@ public class CustomerService {
     private final CustomerRepository customerRepository;
     private final CustomerAddressRepository customerAddressRepository;
     private final TenantRepository tenantRepository;
+    private final UnitRepository unitRepository;
 
     @Transactional
-    public CustomerResponse create(UUID tenantId, CreateCustomerRequest request) {
+    public CustomerResponse create(UUID tenantId, UUID unitId, CreateCustomerRequest request) {
         Tenant tenant = findTenantOrThrow(tenantId);
+        Unit unit = findUnitOrThrow(unitId, tenantId);
 
         Customer customer = Customer.builder()
                 .tenant(tenant)
+                .unit(unit)
                 .name(request.name().trim())
                 .email(normalizeEmail(request.email()))
                 .phone(digitsOnly(request.phone()))
@@ -51,10 +56,10 @@ public class CustomerService {
     }
 
     @Transactional
-    public CustomerResponse findOrCreateByEmail(UUID tenantId, CreateCustomerRequest request) {
+    public CustomerResponse findOrCreateByEmail(UUID tenantId, UUID unitId, CreateCustomerRequest request) {
         String email = normalizeEmail(request.email());
 
-        return customerRepository.findByEmailAndTenantId(email, tenantId)
+        return customerRepository.findByEmailAndUnitId(email, unitId)
                 .map(existing -> {
                     existing.setName(request.name().trim());
                     existing.setPhone(digitsOnly(request.phone()));
@@ -62,20 +67,20 @@ public class CustomerService {
                     existing = customerRepository.save(existing);
                     return toResponse(existing, findMainAddress(existing.getId()));
                 })
-                .orElseGet(() -> create(tenantId, request));
+                .orElseGet(() -> create(tenantId, unitId, request));
     }
 
     @Transactional(readOnly = true)
-    public CustomerResponse getById(UUID tenantId, UUID customerId) {
-        Customer customer = findCustomerOrThrow(customerId, tenantId);
+    public CustomerResponse getById(UUID unitId, UUID customerId) {
+        Customer customer = findCustomerOrThrow(customerId, unitId);
         return toResponse(customer, findMainAddress(customer.getId()));
     }
 
     @Transactional(readOnly = true)
-    public Page<CustomerResponse> list(UUID tenantId, String search, Pageable pageable) {
+    public Page<CustomerResponse> list(UUID unitId, String search, Pageable pageable) {
         Page<Customer> customers = (search != null && !search.isBlank())
-                ? customerRepository.searchByTenantId(tenantId, search.trim(), pageable)
-                : customerRepository.findAllByTenantId(tenantId, pageable);
+                ? customerRepository.searchByUnitId(unitId, search.trim(), pageable)
+                : customerRepository.findAllByUnitId(unitId, pageable);
 
         List<UUID> customerIds = customers.getContent().stream()
                 .map(Customer::getId)
@@ -90,8 +95,8 @@ public class CustomerService {
     }
 
     @Transactional
-    public CustomerResponse update(UUID tenantId, UUID customerId, UpdateCustomerRequest request) {
-        Customer customer = findCustomerOrThrow(customerId, tenantId);
+    public CustomerResponse update(UUID unitId, UUID customerId, UpdateCustomerRequest request) {
+        Customer customer = findCustomerOrThrow(customerId, unitId);
 
         if (request.name() != null) customer.setName(request.name().trim());
         if (request.email() != null) customer.setEmail(normalizeEmail(request.email()));
@@ -103,8 +108,8 @@ public class CustomerService {
     }
 
     @Transactional
-    public void delete(UUID tenantId, UUID customerId) {
-        Customer customer = findCustomerOrThrow(customerId, tenantId);
+    public void delete(UUID unitId, UUID customerId) {
+        Customer customer = findCustomerOrThrow(customerId, unitId);
         customer.setDeletedAt(OffsetDateTime.now());
         customerRepository.save(customer);
     }
@@ -112,15 +117,15 @@ public class CustomerService {
     // --- Address management ---
 
     @Transactional
-    public CustomerAddressResponse addAddress(UUID tenantId, UUID customerId, CreateCustomerAddressRequest request) {
-        Customer customer = findCustomerOrThrow(customerId, tenantId);
+    public CustomerAddressResponse addAddress(UUID unitId, UUID customerId, CreateCustomerAddressRequest request) {
+        Customer customer = findCustomerOrThrow(customerId, unitId);
         CustomerAddress address = buildAddress(customer, request, false);
         return toAddressResponse(customerAddressRepository.save(address));
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerAddressResponse> listAddresses(UUID tenantId, UUID customerId) {
-        findCustomerOrThrow(customerId, tenantId);
+    public List<CustomerAddressResponse> listAddresses(UUID unitId, UUID customerId) {
+        findCustomerOrThrow(customerId, unitId);
         return customerAddressRepository.findAllByCustomerId(customerId)
                 .stream()
                 .map(this::toAddressResponse)
@@ -128,9 +133,9 @@ public class CustomerService {
     }
 
     @Transactional
-    public CustomerAddressResponse updateAddress(UUID tenantId, UUID customerId, UUID addressId,
+    public CustomerAddressResponse updateAddress(UUID unitId, UUID customerId, UUID addressId,
                                                   UpdateCustomerAddressRequest request) {
-        findCustomerOrThrow(customerId, tenantId);
+        findCustomerOrThrow(customerId, unitId);
         CustomerAddress address = customerAddressRepository.findByIdAndCustomerId(addressId, customerId)
                 .orElseThrow(() -> new EntityNotFoundException("Address not found"));
 
@@ -146,8 +151,8 @@ public class CustomerService {
     }
 
     @Transactional
-    public void deleteAddress(UUID tenantId, UUID customerId, UUID addressId) {
-        findCustomerOrThrow(customerId, tenantId);
+    public void deleteAddress(UUID unitId, UUID customerId, UUID addressId) {
+        findCustomerOrThrow(customerId, unitId);
         CustomerAddress address = customerAddressRepository.findByIdAndCustomerId(addressId, customerId)
                 .orElseThrow(() -> new EntityNotFoundException("Address not found"));
         customerAddressRepository.delete(address);
@@ -160,8 +165,13 @@ public class CustomerService {
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
     }
 
-    private Customer findCustomerOrThrow(UUID customerId, UUID tenantId) {
-        return customerRepository.findByIdAndTenantId(customerId, tenantId)
+    private Unit findUnitOrThrow(UUID unitId, UUID tenantId) {
+        return unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+    }
+
+    private Customer findCustomerOrThrow(UUID customerId, UUID unitId) {
+        return customerRepository.findByIdAndUnitId(customerId, unitId)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
     }
 

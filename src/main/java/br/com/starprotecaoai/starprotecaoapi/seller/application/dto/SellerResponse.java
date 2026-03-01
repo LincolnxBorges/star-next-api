@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.seller.application.dto;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public record SellerResponse(
@@ -13,7 +14,7 @@ public record SellerResponse(
         String phone,
         SellerStatus status,
         String cargo,
-        Integer roundRobinPosition,
+        List<UUID> unitIds,
         boolean notifyEmail,
         boolean notifyWhatsapp,
         OffsetDateTime lastAssignmentAt,

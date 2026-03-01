@@ -1,0 +1,61 @@
+package br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+
+@Component
+public class WdApiFipeClient {
+
+    private final RestClient restClient;
+    private final String token;
+
+    public WdApiFipeClient(
+            @Value("${app.wdapi.base-url:https://wdapi2.com.br}") String baseUrl,
+            @Value("${app.wdapi.token:}") String token) {
+        this.restClient = RestClient.builder()
+                .baseUrl(baseUrl)
+                .build();
+        this.token = token;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record WdApiResponse(
+            String marca,
+            String modelo,
+            String anoModelo,
+            String cor,
+            String combustivel,
+            FipeData fipe,
+            String mensagemRetorno
+    ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record FipeData(
+            List<FipeEntry> dados
+    ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record FipeEntry(
+            @JsonProperty("codigo_fipe") String codigoFipe,
+            @JsonProperty("texto_valor") String textoValor,
+            @JsonProperty("texto_modelo") String textoModelo,
+            String combustivel,
+            int score
+    ) {}
+
+    public WdApiResponse lookupPlate(String plate) {
+        try {
+            return restClient.get()
+                    .uri("/consulta/{plate}/{token}", plate, token)
+                    .retrieve()
+                    .body(WdApiResponse.class);
+        } catch (Exception e) {
+            throw new ExternalApiException("WDAPI FIPE error: " + e.getMessage(), e);
+        }
+    }
+}

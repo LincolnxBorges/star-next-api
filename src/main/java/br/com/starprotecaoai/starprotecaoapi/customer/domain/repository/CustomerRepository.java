@@ -11,22 +11,22 @@ import java.util.UUID;
 
 public interface CustomerRepository extends JpaRepository<Customer, UUID> {
 
-    Optional<Customer> findByIdAndTenantId(UUID id, UUID tenantId);
+    Optional<Customer> findByIdAndUnitId(UUID id, UUID unitId);
 
-    @Query("SELECT c FROM Customer c WHERE c.tenant.id = :tenantId AND lower(c.email) = lower(:email)")
-    Optional<Customer> findByEmailAndTenantId(String email, UUID tenantId);
+    @Query("SELECT c FROM Customer c WHERE c.unit.id = :unitId AND lower(c.email) = lower(:email)")
+    Optional<Customer> findByEmailAndUnitId(String email, UUID unitId);
 
-    Optional<Customer> findByCpfAndTenantId(String cpf, UUID tenantId);
+    Optional<Customer> findByCpfAndUnitId(String cpf, UUID unitId);
 
-    Page<Customer> findAllByTenantId(UUID tenantId, Pageable pageable);
+    Page<Customer> findAllByUnitId(UUID unitId, Pageable pageable);
 
     @Query("""
             SELECT c FROM Customer c
-            WHERE c.tenant.id = :tenantId
+            WHERE c.unit.id = :unitId
             AND (lower(c.name) LIKE lower(concat('%', :search, '%'))
                  OR lower(c.email) LIKE lower(concat('%', :search, '%'))
                  OR c.phone LIKE concat('%', :search, '%')
                  OR c.cpf LIKE concat('%', :search, '%'))
             """)
-    Page<Customer> searchByTenantId(UUID tenantId, String search, Pageable pageable);
+    Page<Customer> searchByUnitId(UUID unitId, String search, Pageable pageable);
 }
