@@ -1,0 +1,260 @@
+package br.com.starprotecaoai.starprotecaoapi.sinistro.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse.*;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocument;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroDocumentRepository;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.OffsetDateTime;
+import java.time.Year;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class SinistroService {
+
+    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"
+    );
+
+    private final SinistroRepository sinistroRepository;
+    private final SinistroDocumentRepository sinistroDocumentRepository;
+    private final ContractRepository contractRepository;
+    private final StorageService storageService;
+
+    @Transactional
+    public SinistroResponse create(UUID tenantId, UUID unitId, CreateSinistroRequest request) {
+        Contract contract = contractRepository.findByIdAndUnitId(request.contractId(), unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Contract not found"));
+
+        if (contract.getStatus() != ContractStatus.ACTIVE) {
+            throw new IllegalArgumentException("Cannot open a claim on a non-active contract");
+        }
+
+        String claimNumber = generateClaimNumber(tenantId);
+
+        Sinistro sinistro = Sinistro.builder()
+                .tenant(contract.getTenant())
+                .unit(contract.getUnit())
+                .contract(contract)
+                .customer(contract.getCustomer())
+                .vehicle(contract.getVehicle())
+                .claimNumber(claimNumber)
+                .type(request.type())
+                .description(request.description())
+                .occurredAt(request.occurredAt())
+                .policeReportNumber(request.policeReportNumber())
+                .estimatedAmount(request.estimatedAmount())
+                .build();
+
+        sinistro = sinistroRepository.save(sinistro);
+        return toResponse(sinistro, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SinistroResponse> list(UUID unitId, SinistroStatus status, UUID contractId,
+                                        SinistroType type, Pageable pageable) {
+        Page<Sinistro> sinistros;
+
+        if (status != null) {
+            sinistros = sinistroRepository.findAllByUnitIdAndStatus(unitId, status, pageable);
+        } else if (contractId != null) {
+            sinistros = sinistroRepository.findAllByUnitIdAndContractId(unitId, contractId, pageable);
+        } else if (type != null) {
+            sinistros = sinistroRepository.findAllByUnitIdAndType(unitId, type, pageable);
+        } else {
+            sinistros = sinistroRepository.findAllByUnitId(unitId, pageable);
+        }
+
+        return sinistros.map(s -> {
+            List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(s.getId());
+            return toResponse(s, docs);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public SinistroResponse getById(UUID unitId, UUID sinistroId) {
+        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+        List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
+        return toResponse(sinistro, docs);
+    }
+
+    @Transactional
+    public SinistroResponse updateStatus(UUID unitId, UUID sinistroId, UpdateSinistroStatusRequest request) {
+        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+
+        validateStatusTransition(sinistro.getStatus(), request.status());
+
+        switch (request.status()) {
+            case APROVADO -> {
+                if (request.approvedAmount() == null) {
+                    throw new IllegalArgumentException("Approved amount is required when approving a claim");
+                }
+                sinistro.setApprovedAmount(request.approvedAmount());
+            }
+            case NEGADO -> {
+                if (request.denialReason() == null || request.denialReason().isBlank()) {
+                    throw new IllegalArgumentException("Denial reason is required when denying a claim");
+                }
+                sinistro.setDenialReason(request.denialReason());
+            }
+            case PAGO -> sinistro.setPaidAt(OffsetDateTime.now());
+            default -> { }
+        }
+
+        sinistro.setStatus(request.status());
+        sinistro = sinistroRepository.save(sinistro);
+
+        List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
+        return toResponse(sinistro, docs);
+    }
+
+    @Transactional
+    public SinistroResponse addDocument(UUID unitId, UUID sinistroId, MultipartFile file, String description) {
+        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+
+        if (sinistro.getStatus() == SinistroStatus.PAGO || sinistro.getStatus() == SinistroStatus.NEGADO) {
+            throw new IllegalArgumentException("Cannot add documents to a closed claim");
+        }
+
+        String contentType = file.getContentType();
+        if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType)) {
+            throw new IllegalArgumentException("File type not allowed. Accepted: images (JPEG, PNG, GIF, WebP) and PDF");
+        }
+
+        String subPath = "sinistros/" + sinistroId;
+        String storedPath = storageService.store(file, subPath);
+
+        SinistroDocument document = SinistroDocument.builder()
+                .sinistro(sinistro)
+                .originalFilename(file.getOriginalFilename())
+                .storedPath(storedPath)
+                .contentType(contentType)
+                .fileSize(file.getSize())
+                .description(description)
+                .build();
+
+        sinistroDocumentRepository.save(document);
+
+        List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
+        return toResponse(sinistro, docs);
+    }
+
+    @Transactional
+    public void deleteDocument(UUID unitId, UUID sinistroId, UUID documentId) {
+        findSinistroOrThrow(sinistroId, unitId);
+
+        SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
+                .orElseThrow(() -> new EntityNotFoundException("Document not found"));
+
+        storageService.delete(document.getStoredPath());
+        sinistroDocumentRepository.delete(document);
+    }
+
+    @Transactional(readOnly = true)
+    public Resource downloadDocument(UUID unitId, UUID sinistroId, UUID documentId) {
+        findSinistroOrThrow(sinistroId, unitId);
+
+        SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
+                .orElseThrow(() -> new EntityNotFoundException("Document not found"));
+
+        return storageService.load(document.getStoredPath());
+    }
+
+    public SinistroDocument findDocumentOrThrow(UUID sinistroId, UUID documentId) {
+        return sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
+                .orElseThrow(() -> new EntityNotFoundException("Document not found"));
+    }
+
+    // --- Private helpers ---
+
+    private String generateClaimNumber(UUID tenantId) {
+        String year = String.valueOf(Year.now().getValue());
+        String yearPrefix = "SIN-" + year + "-%";
+        int maxSequence = sinistroRepository.findMaxSequenceForTenantAndYear(tenantId, yearPrefix);
+        return String.format("SIN-%s-%04d", year, maxSequence + 1);
+    }
+
+    private void validateStatusTransition(SinistroStatus current, SinistroStatus target) {
+        boolean valid = switch (current) {
+            case ABERTO -> target == SinistroStatus.EM_ANALISE;
+            case EM_ANALISE -> target == SinistroStatus.APROVADO || target == SinistroStatus.NEGADO;
+            case APROVADO -> target == SinistroStatus.PAGO;
+            default -> false;
+        };
+
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    "Invalid status transition from " + current + " to " + target);
+        }
+    }
+
+    private Sinistro findSinistroOrThrow(UUID sinistroId, UUID unitId) {
+        return sinistroRepository.findByIdAndUnitId(sinistroId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Sinistro not found"));
+    }
+
+    private SinistroResponse toResponse(Sinistro s, List<SinistroDocument> documents) {
+        List<DocumentSummary> docSummaries = documents.stream()
+                .map(d -> new DocumentSummary(
+                        d.getId(),
+                        d.getOriginalFilename(),
+                        d.getContentType(),
+                        d.getFileSize(),
+                        d.getDescription(),
+                        d.getCreatedAt()
+                ))
+                .toList();
+
+        return new SinistroResponse(
+                s.getId(),
+                s.getClaimNumber(),
+                s.getType(),
+                s.getStatus(),
+                new ContractSummary(
+                        s.getContract().getId(),
+                        s.getContract().getContractNumber()
+                ),
+                new CustomerSummary(
+                        s.getCustomer().getId(),
+                        s.getCustomer().getName(),
+                        s.getCustomer().getCpf()
+                ),
+                new VehicleSummary(
+                        s.getVehicle().getPlate(),
+                        s.getVehicle().getBrand(),
+                        s.getVehicle().getModel(),
+                        s.getVehicle().getYear()
+                ),
+                s.getDescription(),
+                s.getOccurredAt(),
+                s.getPoliceReportNumber(),
+                s.getEstimatedAmount(),
+                s.getApprovedAmount(),
+                s.getDenialReason(),
+                s.getPaidAt(),
+                docSummaries,
+                s.getCreatedAt()
+        );
+    }
+}

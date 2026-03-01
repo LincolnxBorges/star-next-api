@@ -1,0 +1,128 @@
+package br.com.starprotecaoai.starprotecaoapi.sinistro.api;
+
+import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.service.SinistroService;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocument;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/sinistros")
+@RequiredArgsConstructor
+public class SinistroController {
+
+    private final SinistroService sinistroService;
+    private final TenantAccessValidator tenantAccessValidator;
+
+    @PostMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<SinistroResponse> create(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @Valid @RequestBody CreateSinistroRequest request) {
+        tenantAccessValidator.validateAccess(tenantId);
+        SinistroResponse response = sinistroService.create(tenantId, unitId, request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(response.id())
+                .toUri();
+        return ResponseEntity.created(location).body(response);
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<Page<SinistroResponse>> list(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @RequestParam(required = false) SinistroStatus status,
+            @RequestParam(required = false) UUID contractId,
+            @RequestParam(required = false) SinistroType type,
+            @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sinistroService.list(unitId, status, contractId, type, pageable));
+    }
+
+    @GetMapping("/{sinistroId}")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<SinistroResponse> getById(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID sinistroId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sinistroService.getById(unitId, sinistroId));
+    }
+
+    @PutMapping("/{sinistroId}/status")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<SinistroResponse> updateStatus(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID sinistroId,
+            @Valid @RequestBody UpdateSinistroStatusRequest request) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sinistroService.updateStatus(unitId, sinistroId, request));
+    }
+
+    @PostMapping("/{sinistroId}/documents")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<SinistroResponse> uploadDocument(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID sinistroId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "description", required = false) String description) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sinistroService.addDocument(unitId, sinistroId, file, description));
+    }
+
+    @GetMapping("/{sinistroId}/documents/{docId}/download")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    public ResponseEntity<Resource> downloadDocument(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID sinistroId,
+            @PathVariable UUID docId) {
+        tenantAccessValidator.validateAccess(tenantId);
+
+        SinistroDocument document = sinistroService.findDocumentOrThrow(sinistroId, docId);
+        Resource resource = sinistroService.downloadDocument(unitId, sinistroId, docId);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(document.getContentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + document.getOriginalFilename() + "\"")
+                .body(resource);
+    }
+
+    @DeleteMapping("/{sinistroId}/documents/{docId}")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<Void> deleteDocument(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @PathVariable UUID sinistroId,
+            @PathVariable UUID docId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        sinistroService.deleteDocument(unitId, sinistroId, docId);
+        return ResponseEntity.noContent().build();
+    }
+}
