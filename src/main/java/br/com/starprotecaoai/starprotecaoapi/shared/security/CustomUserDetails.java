@@ -21,9 +21,13 @@ public class CustomUserDetails implements UserDetails {
     private final String role;
     private final List<UUID> unitIds;
     private final boolean active;
+    private final boolean platformAdmin;
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
+        if (platformAdmin) {
+            return List.of(new SimpleGrantedAuthority("ROLE_PLATFORM_ADMIN"));
+        }
         return List.of(new SimpleGrantedAuthority("ROLE_" + role));
     }
 

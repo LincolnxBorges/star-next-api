@@ -31,6 +31,9 @@ public class User extends BaseEntity {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 
+    @Column(name = "platform_admin", nullable = false)
+    private boolean platformAdmin = false;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<UserTenantRole> tenantRoles = new ArrayList<>();

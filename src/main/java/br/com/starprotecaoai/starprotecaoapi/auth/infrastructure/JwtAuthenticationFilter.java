@@ -41,9 +41,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UUID tenantId = jwtTokenProvider.extractTenantId(claims);
                 String role = jwtTokenProvider.extractRole(claims);
                 List<UUID> unitIds = jwtTokenProvider.extractUnitIds(claims);
+                boolean platformAdmin = jwtTokenProvider.extractPlatformAdmin(claims);
 
                 CustomUserDetails userDetails = new CustomUserDetails(
-                        userId, email, "", tenantId, role, unitIds, true
+                        userId, email, "", tenantId, role, unitIds, true, platformAdmin
                 );
 
                 UsernamePasswordAuthenticationToken authentication =
@@ -53,7 +54,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
-                TenantContextHolder.setCurrentTenant(tenantId);
+                if (tenantId != null) {
+                    TenantContextHolder.setCurrentTenant(tenantId);
+                }
             }
 
             filterChain.doFilter(request, response);

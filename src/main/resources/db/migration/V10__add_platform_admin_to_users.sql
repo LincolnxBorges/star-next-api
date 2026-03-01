@@ -1,0 +1,3 @@
+ALTER TABLE users ADD COLUMN platform_admin BOOLEAN NOT NULL DEFAULT false;
+
+UPDATE users SET platform_admin = true WHERE id = 'a0000000-0000-0000-0000-000000000001';

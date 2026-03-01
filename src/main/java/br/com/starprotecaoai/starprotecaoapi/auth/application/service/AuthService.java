@@ -13,6 +13,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRol
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -52,8 +53,33 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid email or password");
         }
 
+        if (user.isPlatformAdmin()) {
+            return loginAsPlatformAdmin(user);
+        }
+
+        return loginAsTenantUser(user, request.tenantId());
+    }
+
+    private AuthResponse loginAsPlatformAdmin(User user) {
+        String accessToken = jwtTokenProvider.generateAccessToken(
+                user.getId(), user.getEmail(), null,
+                "PLATFORM_ADMIN", null, true
+        );
+
+        String rawRefreshToken = jwtTokenProvider.generateRefreshToken();
+        saveRefreshToken(rawRefreshToken, user.getId(), null);
+
+        return new AuthResponse(accessToken, rawRefreshToken,
+                user.getId(), null, "PLATFORM_ADMIN");
+    }
+
+    private AuthResponse loginAsTenantUser(User user, UUID tenantId) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("tenantId is required for non-platform users");
+        }
+
         UserTenantRole membership = userTenantRoleRepository
-                .findByUserIdAndTenantId(user.getId(), request.tenantId())
+                .findByUserIdAndTenantId(user.getId(), tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("User is not a member of this tenant"));
 
         if (!membership.isActive()) {
@@ -61,25 +87,22 @@ public class AuthService {
         }
 
         var unitIds = userUnitAssignmentRepository
-                .findAllByUserIdAndTenantId(user.getId(), request.tenantId())
+                .findAllByUserIdAndTenantId(user.getId(), tenantId)
                 .stream()
                 .map(UserUnitAssignment::getUnit)
-                .map(unit -> unit.getId())
+                .map(BaseEntity::getId)
                 .toList();
 
         String accessToken = jwtTokenProvider.generateAccessToken(
-                user.getId(), user.getEmail(), request.tenantId(),
-                membership.getRole().name(), unitIds
+                user.getId(), user.getEmail(), tenantId,
+                membership.getRole().name(), unitIds, false
         );
 
         String rawRefreshToken = jwtTokenProvider.generateRefreshToken();
-        saveRefreshToken(rawRefreshToken, user.getId(), request.tenantId());
+        saveRefreshToken(rawRefreshToken, user.getId(), tenantId);
 
-        return new AuthResponse(
-                accessToken, rawRefreshToken,
-                user.getId(), request.tenantId(),
-                membership.getRole().name()
-        );
+        return new AuthResponse(accessToken, rawRefreshToken,
+                user.getId(), tenantId, membership.getRole().name());
     }
 
     @Transactional
@@ -97,37 +120,17 @@ public class AuthService {
             throw new IllegalArgumentException("Refresh token has expired");
         }
 
-        // Revoke old token (rotation)
         storedToken.setRevoked(true);
         refreshTokenRepository.save(storedToken);
 
         User user = userRepository.findById(storedToken.getUserId())
                 .orElseThrow(() -> new EntityNotFoundException("User not found"));
 
-        UserTenantRole membership = userTenantRoleRepository
-                .findByUserIdAndTenantId(user.getId(), storedToken.getTenantId())
-                .orElseThrow(() -> new IllegalArgumentException("User is no longer a member of this tenant"));
+        if (storedToken.getTenantId() == null && user.isPlatformAdmin()) {
+            return loginAsPlatformAdmin(user);
+        }
 
-        var unitIds = userUnitAssignmentRepository
-                .findAllByUserIdAndTenantId(user.getId(), storedToken.getTenantId())
-                .stream()
-                .map(UserUnitAssignment::getUnit)
-                .map(unit -> unit.getId())
-                .toList();
-
-        String newAccessToken = jwtTokenProvider.generateAccessToken(
-                user.getId(), user.getEmail(), storedToken.getTenantId(),
-                membership.getRole().name(), unitIds
-        );
-
-        String newRawRefreshToken = jwtTokenProvider.generateRefreshToken();
-        saveRefreshToken(newRawRefreshToken, user.getId(), storedToken.getTenantId());
-
-        return new AuthResponse(
-                newAccessToken, newRawRefreshToken,
-                user.getId(), storedToken.getTenantId(),
-                membership.getRole().name()
-        );
+        return loginAsTenantUser(user, storedToken.getTenantId());
     }
 
     @Transactional

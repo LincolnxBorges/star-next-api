@@ -20,13 +20,23 @@ public class JwtTokenProvider {
     }
 
     public String generateAccessToken(UUID userId, String email, UUID tenantId,
-                                       String role, List<UUID> unitIds) {
-        return Jwts.builder()
+                                       String role, List<UUID> unitIds,
+                                       boolean platformAdmin) {
+        var builder = Jwts.builder()
                 .subject(userId.toString())
                 .claim("email", email)
-                .claim("tenant_id", tenantId.toString())
                 .claim("role", role)
-                .claim("unit_ids", unitIds.stream().map(UUID::toString).toList())
+                .claim("platform_admin", platformAdmin);
+
+        if (tenantId != null) {
+            builder.claim("tenant_id", tenantId.toString());
+        }
+
+        if (unitIds != null) {
+            builder.claim("unit_ids", unitIds.stream().map(UUID::toString).toList());
+        }
+
+        return builder
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + jwtConfig.getAccessTokenExpiration()))
                 .signWith(getSigningKey())
@@ -59,7 +69,13 @@ public class JwtTokenProvider {
     }
 
     public UUID extractTenantId(Claims claims) {
-        return UUID.fromString(claims.get("tenant_id", String.class));
+        String tenantId = claims.get("tenant_id", String.class);
+        return tenantId != null ? UUID.fromString(tenantId) : null;
+    }
+
+    public boolean extractPlatformAdmin(Claims claims) {
+        Boolean value = claims.get("platform_admin", Boolean.class);
+        return value != null && value;
     }
 
     public String extractRole(Claims claims) {
