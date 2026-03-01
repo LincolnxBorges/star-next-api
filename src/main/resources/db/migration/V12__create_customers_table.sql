@@ -14,3 +14,5 @@ CREATE UNIQUE INDEX idx_customers_tenant_email
     ON customers(tenant_id, lower(email)) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX idx_customers_tenant_cpf
     ON customers(tenant_id, cpf) WHERE deleted_at IS NULL AND cpf IS NOT NULL;
+CREATE INDEX idx_customers_tenant_id
+    ON customers(tenant_id) WHERE deleted_at IS NULL;

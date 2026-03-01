@@ -38,7 +38,7 @@ public class Customer extends BaseEntity {
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
 
-    @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(mappedBy = "customer", fetch = FetchType.LAZY)
     @Builder.Default
     private List<CustomerAddress> addresses = new ArrayList<>();
 }

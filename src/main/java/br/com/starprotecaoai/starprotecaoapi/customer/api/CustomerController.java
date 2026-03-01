@@ -86,6 +86,7 @@ public class CustomerController {
     }
 
     @GetMapping("/{customerId}/addresses")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<List<CustomerAddressResponse>> listAddresses(
             @PathVariable UUID tenantId,
             @PathVariable UUID customerId) {

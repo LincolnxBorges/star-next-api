@@ -7,7 +7,8 @@ CREATE TABLE customer_interactions (
     result VARCHAR(20),
     description TEXT,
     scheduled_follow_up TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX idx_customer_interactions_customer ON customer_interactions(customer_id);

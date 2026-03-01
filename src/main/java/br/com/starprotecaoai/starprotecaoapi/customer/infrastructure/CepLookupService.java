@@ -2,25 +2,30 @@ package br.com.starprotecaoai.starprotecaoapi.customer.infrastructure;
 
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CepResponse;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.digitsOnly;
+
 @Service
-@RequiredArgsConstructor
 public class CepLookupService {
 
-    private final RestClient.Builder restClientBuilder;
+    private final RestClient restClient;
+
+    public CepLookupService(RestClient.Builder restClientBuilder) {
+        this.restClient = restClientBuilder
+                .baseUrl("https://viacep.com.br")
+                .build();
+    }
 
     public CepResponse lookup(String cep) {
-        String cleanCep = cep.replaceAll("\\D", "");
-        if (cleanCep.length() != 8) {
+        String cleanCep = digitsOnly(cep);
+        if (cleanCep == null || cleanCep.length() != 8) {
             throw new IllegalArgumentException("CEP must have 8 digits");
         }
 
-        RestClient restClient = restClientBuilder.build();
         ViaCepResponse response = restClient.get()
-                .uri("https://viacep.com.br/ws/{cep}/json/", cleanCep)
+                .uri("/ws/{cep}/json/", cleanCep)
                 .retrieve()
                 .body(ViaCepResponse.class);
 

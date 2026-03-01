@@ -7,7 +7,7 @@ CREATE TABLE customer_addresses (
     complement VARCHAR(100),
     neighborhood VARCHAR(100),
     city VARCHAR(100),
-    state CHAR(2),
+    state VARCHAR(2),
     main BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

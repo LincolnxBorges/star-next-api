@@ -16,7 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.*;
 
 @Service
 @RequiredArgsConstructor
@@ -28,36 +33,18 @@ public class CustomerService {
 
     @Transactional
     public CustomerResponse create(UUID tenantId, CreateCustomerRequest request) {
-        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
-                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
-
-        String normalizedEmail = request.email().trim().toLowerCase();
-        String strippedPhone = request.phone().replaceAll("\\D", "");
-
-        if (request.cpf() != null && !request.cpf().isBlank()) {
-            validateCpf(request.cpf());
-        }
+        Tenant tenant = findTenantOrThrow(tenantId);
 
         Customer customer = Customer.builder()
                 .tenant(tenant)
                 .name(request.name().trim())
-                .email(normalizedEmail)
-                .phone(strippedPhone)
-                .cpf(request.cpf() != null && !request.cpf().isBlank() ? request.cpf().trim() : null)
+                .email(normalizeEmail(request.email()))
+                .phone(digitsOnly(request.phone()))
+                .cpf(blankToNull(request.cpf()))
                 .build();
         customer = customerRepository.save(customer);
 
-        CustomerAddress address = CustomerAddress.builder()
-                .customer(customer)
-                .cep(request.cep().replaceAll("\\D", ""))
-                .street(request.street())
-                .number(request.number())
-                .complement(request.complement())
-                .neighborhood(request.neighborhood())
-                .city(request.city())
-                .state(request.state())
-                .main(true)
-                .build();
+        CustomerAddress address = buildAddress(customer, request.address(), true);
         address = customerAddressRepository.save(address);
 
         return toResponse(customer, address);
@@ -65,68 +52,59 @@ public class CustomerService {
 
     @Transactional
     public CustomerResponse findOrCreateByEmail(UUID tenantId, CreateCustomerRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase();
+        String email = normalizeEmail(request.email());
 
-        return customerRepository.findByEmailAndTenantId(normalizedEmail, tenantId)
+        return customerRepository.findByEmailAndTenantId(email, tenantId)
                 .map(existing -> {
                     existing.setName(request.name().trim());
-                    existing.setPhone(request.phone().replaceAll("\\D", ""));
-                    if (request.cpf() != null && !request.cpf().isBlank()) {
-                        validateCpf(request.cpf());
-                        existing.setCpf(request.cpf().trim());
-                    }
+                    existing.setPhone(digitsOnly(request.phone()));
+                    existing.setCpf(blankToNull(request.cpf()));
                     existing = customerRepository.save(existing);
-                    CustomerAddress mainAddress = findMainAddress(existing.getId());
-                    return toResponse(existing, mainAddress);
+                    return toResponse(existing, findMainAddress(existing.getId()));
                 })
                 .orElseGet(() -> create(tenantId, request));
     }
 
     @Transactional(readOnly = true)
     public CustomerResponse getById(UUID tenantId, UUID customerId) {
-        Customer customer = customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
-        CustomerAddress mainAddress = findMainAddress(customer.getId());
-        return toResponse(customer, mainAddress);
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
+        return toResponse(customer, findMainAddress(customer.getId()));
     }
 
     @Transactional(readOnly = true)
     public Page<CustomerResponse> list(UUID tenantId, String search, Pageable pageable) {
-        Page<Customer> customers;
-        if (search != null && !search.isBlank()) {
-            customers = customerRepository.searchByTenantId(tenantId, search.trim(), pageable);
-        } else {
-            customers = customerRepository.findAllByTenantId(tenantId, pageable);
-        }
-        return customers.map(c -> toResponse(c, findMainAddress(c.getId())));
+        Page<Customer> customers = (search != null && !search.isBlank())
+                ? customerRepository.searchByTenantId(tenantId, search.trim(), pageable)
+                : customerRepository.findAllByTenantId(tenantId, pageable);
+
+        List<UUID> customerIds = customers.getContent().stream()
+                .map(Customer::getId)
+                .toList();
+
+        Map<UUID, CustomerAddress> mainAddresses = customerAddressRepository
+                .findMainAddressesByCustomerIds(customerIds)
+                .stream()
+                .collect(Collectors.toMap(a -> a.getCustomer().getId(), Function.identity()));
+
+        return customers.map(c -> toResponse(c, mainAddresses.get(c.getId())));
     }
 
     @Transactional
     public CustomerResponse update(UUID tenantId, UUID customerId, UpdateCustomerRequest request) {
-        Customer customer = customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
 
         if (request.name() != null) customer.setName(request.name().trim());
-        if (request.email() != null) customer.setEmail(request.email().trim().toLowerCase());
-        if (request.phone() != null) customer.setPhone(request.phone().replaceAll("\\D", ""));
-        if (request.cpf() != null) {
-            if (request.cpf().isBlank()) {
-                customer.setCpf(null);
-            } else {
-                validateCpf(request.cpf());
-                customer.setCpf(request.cpf().trim());
-            }
-        }
+        if (request.email() != null) customer.setEmail(normalizeEmail(request.email()));
+        if (request.phone() != null) customer.setPhone(digitsOnly(request.phone()));
+        if (request.cpf() != null) customer.setCpf(blankToNull(request.cpf()));
 
         customer = customerRepository.save(customer);
-        CustomerAddress mainAddress = findMainAddress(customer.getId());
-        return toResponse(customer, mainAddress);
+        return toResponse(customer, findMainAddress(customer.getId()));
     }
 
     @Transactional
     public void delete(UUID tenantId, UUID customerId) {
-        Customer customer = customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
         customer.setDeletedAt(OffsetDateTime.now());
         customerRepository.save(customer);
     }
@@ -135,29 +113,14 @@ public class CustomerService {
 
     @Transactional
     public CustomerAddressResponse addAddress(UUID tenantId, UUID customerId, CreateCustomerAddressRequest request) {
-        Customer customer = customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
-
-        CustomerAddress address = CustomerAddress.builder()
-                .customer(customer)
-                .cep(request.cep().replaceAll("\\D", ""))
-                .street(request.street())
-                .number(request.number())
-                .complement(request.complement())
-                .neighborhood(request.neighborhood())
-                .city(request.city())
-                .state(request.state())
-                .main(false)
-                .build();
-        address = customerAddressRepository.save(address);
-
-        return toAddressResponse(address);
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
+        CustomerAddress address = buildAddress(customer, request, false);
+        return toAddressResponse(customerAddressRepository.save(address));
     }
 
     @Transactional(readOnly = true)
     public List<CustomerAddressResponse> listAddresses(UUID tenantId, UUID customerId) {
-        customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        findCustomerOrThrow(customerId, tenantId);
         return customerAddressRepository.findAllByCustomerId(customerId)
                 .stream()
                 .map(this::toAddressResponse)
@@ -167,12 +130,11 @@ public class CustomerService {
     @Transactional
     public CustomerAddressResponse updateAddress(UUID tenantId, UUID customerId, UUID addressId,
                                                   UpdateCustomerAddressRequest request) {
-        customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        findCustomerOrThrow(customerId, tenantId);
         CustomerAddress address = customerAddressRepository.findByIdAndCustomerId(addressId, customerId)
                 .orElseThrow(() -> new EntityNotFoundException("Address not found"));
 
-        if (request.cep() != null) address.setCep(request.cep().replaceAll("\\D", ""));
+        if (request.cep() != null) address.setCep(digitsOnly(request.cep()));
         if (request.street() != null) address.setStreet(request.street());
         if (request.number() != null) address.setNumber(request.number());
         if (request.complement() != null) address.setComplement(request.complement());
@@ -180,14 +142,12 @@ public class CustomerService {
         if (request.city() != null) address.setCity(request.city());
         if (request.state() != null) address.setState(request.state());
 
-        address = customerAddressRepository.save(address);
-        return toAddressResponse(address);
+        return toAddressResponse(customerAddressRepository.save(address));
     }
 
     @Transactional
     public void deleteAddress(UUID tenantId, UUID customerId, UUID addressId) {
-        customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        findCustomerOrThrow(customerId, tenantId);
         CustomerAddress address = customerAddressRepository.findByIdAndCustomerId(addressId, customerId)
                 .orElseThrow(() -> new EntityNotFoundException("Address not found"));
         customerAddressRepository.delete(address);
@@ -195,42 +155,32 @@ public class CustomerService {
 
     // --- Private helpers ---
 
-    private CustomerAddress findMainAddress(UUID customerId) {
-        return customerAddressRepository.findAllByCustomerId(customerId)
-                .stream()
-                .filter(CustomerAddress::isMain)
-                .findFirst()
-                .orElse(null);
+    private Tenant findTenantOrThrow(UUID tenantId) {
+        return tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
     }
 
-    private void validateCpf(String cpf) {
-        String digits = cpf.replaceAll("\\D", "");
-        if (digits.length() != 11) {
-            throw new IllegalArgumentException("CPF must have 11 digits");
-        }
-        if (digits.chars().distinct().count() == 1) {
-            throw new IllegalArgumentException("Invalid CPF");
-        }
+    private Customer findCustomerOrThrow(UUID customerId, UUID tenantId) {
+        return customerRepository.findByIdAndTenantId(customerId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+    }
 
-        int sum = 0;
-        for (int i = 0; i < 9; i++) {
-            sum += (digits.charAt(i) - '0') * (10 - i);
-        }
-        int firstCheck = 11 - (sum % 11);
-        if (firstCheck >= 10) firstCheck = 0;
-        if (firstCheck != (digits.charAt(9) - '0')) {
-            throw new IllegalArgumentException("Invalid CPF");
-        }
+    private CustomerAddress findMainAddress(UUID customerId) {
+        return customerAddressRepository.findByCustomerIdAndMainTrue(customerId).orElse(null);
+    }
 
-        sum = 0;
-        for (int i = 0; i < 10; i++) {
-            sum += (digits.charAt(i) - '0') * (11 - i);
-        }
-        int secondCheck = 11 - (sum % 11);
-        if (secondCheck >= 10) secondCheck = 0;
-        if (secondCheck != (digits.charAt(10) - '0')) {
-            throw new IllegalArgumentException("Invalid CPF");
-        }
+    private CustomerAddress buildAddress(Customer customer, CreateCustomerAddressRequest request, boolean main) {
+        return CustomerAddress.builder()
+                .customer(customer)
+                .cep(digitsOnly(request.cep()))
+                .street(request.street())
+                .number(request.number())
+                .complement(request.complement())
+                .neighborhood(request.neighborhood())
+                .city(request.city())
+                .state(request.state())
+                .main(main)
+                .build();
     }
 
     private CustomerResponse toResponse(Customer customer, CustomerAddress mainAddress) {

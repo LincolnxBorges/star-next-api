@@ -25,8 +25,7 @@ public class CustomerInteractionService {
     @Transactional
     public CustomerInteractionResponse create(UUID tenantId, UUID customerId, UUID authorId,
                                                CreateCustomerInteractionRequest request) {
-        Customer customer = customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        Customer customer = findCustomerOrThrow(customerId, tenantId);
 
         CustomerInteraction interaction = CustomerInteraction.builder()
                 .customer(customer)
@@ -44,10 +43,14 @@ public class CustomerInteractionService {
 
     @Transactional(readOnly = true)
     public Page<CustomerInteractionResponse> list(UUID tenantId, UUID customerId, Pageable pageable) {
-        customerRepository.findByIdAndTenantId(customerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        findCustomerOrThrow(customerId, tenantId);
         return interactionRepository.findAllByCustomerIdAndTenantId(customerId, tenantId, pageable)
                 .map(this::toResponse);
+    }
+
+    private Customer findCustomerOrThrow(UUID customerId, UUID tenantId) {
+        return customerRepository.findByIdAndTenantId(customerId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
     }
 
     private CustomerInteractionResponse toResponse(CustomerInteraction interaction) {
