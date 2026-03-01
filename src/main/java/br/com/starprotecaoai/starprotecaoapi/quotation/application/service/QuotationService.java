@@ -1,0 +1,230 @@
+package br.com.starprotecaoai.starprotecaoapi.quotation.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerInteractionRequest;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerRequest;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerResponse;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerInteractionService;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerService;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.enums.InteractionType;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse.*;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateQuotationStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.service.RoundRobinService;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.entity.Vehicle;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class QuotationService {
+
+    private static final int EXPIRATION_DAYS = 7;
+
+    private final QuotationRepository quotationRepository;
+    private final CustomerService customerService;
+    private final CustomerRepository customerRepository;
+    private final VehicleService vehicleService;
+    private final RoundRobinService roundRobinService;
+    private final CustomerInteractionService interactionService;
+    private final SellerRepository sellerRepository;
+    private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
+    private final TenantRepository tenantRepository;
+    private final UnitRepository unitRepository;
+
+    @Transactional
+    public QuotationResponse create(UUID tenantId, UUID unitId, UUID authorId, CreateQuotationRequest request) {
+        Tenant tenant = findTenantOrThrow(tenantId);
+        Unit unit = findUnitOrThrow(unitId, tenantId);
+
+        // Find or create customer
+        CreateCustomerRequest customerRequest = new CreateCustomerRequest(
+                request.customerName(),
+                request.customerEmail(),
+                request.customerPhone(),
+                request.customerCpf(),
+                request.customerAddress()
+        );
+        CustomerResponse customerResponse = customerService.findOrCreateByEmail(tenantId, unitId, customerRequest);
+
+        // Create vehicle
+        Vehicle vehicle = vehicleService.create(
+                tenantId, unitId,
+                request.plate(), request.brand(), request.model(), request.year(),
+                request.fipeValue(), request.fipeCode(), request.fuel(), request.color(),
+                request.category(), request.usageType()
+        );
+
+        // Assign seller
+        Seller seller;
+        if (request.sellerId() != null) {
+            seller = sellerRepository.findByIdAndTenantId(request.sellerId(), tenantId)
+                    .orElseThrow(() -> new EntityNotFoundException("Seller not found"));
+            if (seller.getStatus() != SellerStatus.ACTIVE) {
+                throw new IllegalArgumentException("Seller is not active");
+            }
+            if (!sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unitId)) {
+                throw new IllegalArgumentException("Seller is not assigned to this unit");
+            }
+        } else {
+            seller = roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository);
+        }
+
+        // Build and save quotation
+        Quotation quotation = Quotation.builder()
+                .tenant(tenant)
+                .unit(unit)
+                .customer(findCustomerOrThrow(customerResponse.id(), unitId))
+                .vehicle(vehicle)
+                .seller(seller)
+                .monthlyFee(request.monthlyFee())
+                .participationQuota(request.participationQuota())
+                .adesao(request.adesao())
+                .adesaoComDesconto(request.adesaoComDesconto())
+                .fipeValue(request.fipeValue())
+                .notes(request.notes())
+                .expiresAt(OffsetDateTime.now().plusDays(EXPIRATION_DAYS))
+                .build();
+        quotation = quotationRepository.save(quotation);
+
+        // Record customer interaction
+        CreateCustomerInteractionRequest interactionRequest = new CreateCustomerInteractionRequest(
+                InteractionType.COTACAO, null, "Cotação criada", null
+        );
+        interactionService.create(unitId, customerResponse.id(), authorId, interactionRequest);
+
+        return toResponse(quotation);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<QuotationResponse> list(UUID unitId, QuotationStatus status, UUID sellerId, Pageable pageable) {
+        Page<Quotation> quotations;
+
+        if (status != null) {
+            quotations = quotationRepository.findAllByUnitIdAndStatus(unitId, status, pageable);
+        } else if (sellerId != null) {
+            quotations = quotationRepository.findAllByUnitIdAndSellerId(unitId, sellerId, pageable);
+        } else {
+            quotations = quotationRepository.findAllByUnitId(unitId, pageable);
+        }
+
+        return quotations.map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public QuotationResponse getById(UUID unitId, UUID quotationId) {
+        Quotation quotation = findQuotationOrThrow(quotationId, unitId);
+        return toResponse(quotation);
+    }
+
+    @Transactional
+    public QuotationResponse updateStatus(UUID unitId, UUID quotationId, UpdateQuotationStatusRequest request) {
+        Quotation quotation = findQuotationOrThrow(quotationId, unitId);
+
+        validateStatusTransition(quotation.getStatus(), request.status());
+
+        if (request.status() == QuotationStatus.REJECTED) {
+            if (request.rejectionReason() == null || request.rejectionReason().isBlank()) {
+                throw new IllegalArgumentException("Rejection reason is required when rejecting a quotation");
+            }
+            quotation.setRejectionReason(request.rejectionReason());
+        }
+
+        quotation.setStatus(request.status());
+        quotation = quotationRepository.save(quotation);
+
+        return toResponse(quotation);
+    }
+
+    // --- Private helpers ---
+
+    private void validateStatusTransition(QuotationStatus current, QuotationStatus target) {
+        boolean valid = switch (current) {
+            case PENDING -> target == QuotationStatus.APPROVED || target == QuotationStatus.REJECTED;
+            case APPROVED -> target == QuotationStatus.CONVERTED;
+            default -> false;
+        };
+
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    "Invalid status transition from " + current + " to " + target);
+        }
+    }
+
+    private Quotation findQuotationOrThrow(UUID quotationId, UUID unitId) {
+        return quotationRepository.findByIdAndUnitId(quotationId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
+    }
+
+    private Customer findCustomerOrThrow(UUID customerId, UUID unitId) {
+        return customerRepository.findByIdAndUnitId(customerId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+    }
+
+    private Tenant findTenantOrThrow(UUID tenantId) {
+        return tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+    }
+
+    private Unit findUnitOrThrow(UUID unitId, UUID tenantId) {
+        return unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+    }
+
+    private QuotationResponse toResponse(Quotation q) {
+        return new QuotationResponse(
+                q.getId(),
+                q.getStatus(),
+                new CustomerSummary(
+                        q.getCustomer().getId(),
+                        q.getCustomer().getName(),
+                        q.getCustomer().getEmail(),
+                        q.getCustomer().getPhone()
+                ),
+                new VehicleSummary(
+                        q.getVehicle().getPlate(),
+                        q.getVehicle().getBrand(),
+                        q.getVehicle().getModel(),
+                        q.getVehicle().getYear(),
+                        q.getVehicle().getFipeValue(),
+                        q.getVehicle().getFipeCode(),
+                        q.getVehicle().getCategory()
+                ),
+                new PricingSummary(
+                        q.getMonthlyFee(),
+                        q.getParticipationQuota(),
+                        q.getAdesao(),
+                        q.getAdesaoComDesconto()
+                ),
+                new SellerSummary(
+                        q.getSeller().getId(),
+                        q.getSeller().getUser().getFullName()
+                ),
+                q.getNotes(),
+                q.getRejectionReason(),
+                q.getExpiresAt(),
+                q.getCreatedAt()
+        );
+    }
+}

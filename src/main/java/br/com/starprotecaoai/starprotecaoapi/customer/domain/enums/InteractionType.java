@@ -8,5 +8,6 @@ public enum InteractionType {
     EMAIL_SENT,
     EMAIL_RECEIVED,
     MEETING,
-    NOTE
+    NOTE,
+    COTACAO
 }

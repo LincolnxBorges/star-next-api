@@ -2,20 +2,25 @@ package br.com.starprotecaoai.starprotecaoapi.seller.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.ReorderQueueRequest;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.RoundRobinConfigResponse;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.RoundRobinConfigResponse.ConfigResponse;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.RoundRobinConfigResponse.QueueEntry;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.UpdateRoundRobinConfigRequest;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.RoundRobinConfig;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.RoundRobinConfigRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +31,7 @@ public class RoundRobinService {
 
     private final RoundRobinConfigRepository roundRobinConfigRepository;
     private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
+    private final SellerRepository sellerRepository;
     private final UnitRepository unitRepository;
 
     @Transactional
@@ -104,6 +110,44 @@ public class RoundRobinService {
         }
 
         return getConfigWithQueue(tenantId, unitId);
+    }
+
+    @Transactional
+    public Seller assignNextSeller(UUID tenantId, UUID unitId, QuotationRepository quotationRepository) {
+        findUnitOrThrow(unitId, tenantId);
+
+        RoundRobinConfig config = roundRobinConfigRepository.findByUnitId(unitId).orElse(null);
+        Integer pendingLimit = config != null ? config.getPendingLeadLimit() : null;
+        boolean skipOverloaded = config != null && config.isSkipOverloaded();
+
+        List<SellerUnitAssignment> roundRobinOrder =
+                sellerUnitAssignmentRepository.findActiveInRoundRobinOrder(unitId);
+
+        if (roundRobinOrder.isEmpty()) {
+            throw new EntityNotFoundException("No active sellers in round-robin queue for this unit");
+        }
+
+        Seller selectedSeller = null;
+        for (SellerUnitAssignment assignment : roundRobinOrder) {
+            Seller candidate = assignment.getSeller();
+            if (skipOverloaded && pendingLimit != null) {
+                long pendingCount = quotationRepository.countByUnitIdAndSellerIdAndStatus(
+                        unitId, candidate.getId(), QuotationStatus.PENDING);
+                if (pendingCount >= pendingLimit) continue;
+            }
+            selectedSeller = candidate;
+            break;
+        }
+
+        if (selectedSeller == null) {
+            selectedSeller = roundRobinOrder.getFirst().getSeller();
+        }
+
+        selectedSeller.setLastAssignmentAt(OffsetDateTime.now());
+        selectedSeller.setAssignmentCount(selectedSeller.getAssignmentCount() + 1);
+        sellerRepository.save(selectedSeller);
+
+        return selectedSeller;
     }
 
     // --- Private helpers ---
