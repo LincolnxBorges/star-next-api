@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.sinistro.api;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -62,9 +64,10 @@ public class SinistroController {
             @RequestParam(required = false) SinistroStatus status,
             @RequestParam(required = false) UUID contractId,
             @RequestParam(required = false) SinistroType type,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(sinistroService.list(unitId, status, contractId, type, pageable));
+        return ResponseEntity.ok(sinistroService.list(unitId, status, contractId, type, userDetails, pageable));
     }
 
     @GetMapping("/{sinistroId}")
@@ -73,9 +76,10 @@ public class SinistroController {
     public ResponseEntity<SinistroResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
-            @PathVariable UUID sinistroId) {
+            @PathVariable UUID sinistroId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(sinistroService.getById(unitId, sinistroId));
+        return ResponseEntity.ok(sinistroService.getById(unitId, sinistroId, userDetails));
     }
 
     @PutMapping("/{sinistroId}/status")

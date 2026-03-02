@@ -5,12 +5,13 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSta
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface QuotationRepository extends JpaRepository<Quotation, UUID> {
+public interface QuotationRepository extends JpaRepository<Quotation, UUID>, JpaSpecificationExecutor<Quotation> {
 
     Page<Quotation> findAllByUnitId(UUID unitId, Pageable pageable);
 

@@ -25,6 +25,8 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.entity.Vehicle;
 import jakarta.persistence.EntityNotFoundException;
@@ -32,6 +34,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -124,23 +127,35 @@ public class QuotationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QuotationResponse> list(UUID unitId, QuotationStatus status, UUID sellerId, Pageable pageable) {
-        Page<Quotation> quotations;
+    public Page<QuotationResponse> list(UUID unitId, QuotationStatus status, UUID sellerId,
+                                         CustomUserDetails userDetails, Pageable pageable) {
+        Specification<Quotation> spec = DataScopeSpecs.inUnit(unitId);
 
-        if (status != null) {
-            quotations = quotationRepository.findAllByUnitIdAndStatus(unitId, status, pageable);
+        if ("SELLER".equals(userDetails.getRole())) {
+            UUID resolvedSellerId = resolveSellerIdOrThrow(userDetails);
+            spec = spec.and(DataScopeSpecs.ownedBySeller(resolvedSellerId));
         } else if (sellerId != null) {
-            quotations = quotationRepository.findAllByUnitIdAndSellerId(unitId, sellerId, pageable);
-        } else {
-            quotations = quotationRepository.findAllByUnitId(unitId, pageable);
+            spec = spec.and(DataScopeSpecs.ownedBySeller(sellerId));
         }
 
-        return quotations.map(this::toResponse);
+        if (status != null) {
+            spec = spec.and(DataScopeSpecs.withStatus(status));
+        }
+
+        return quotationRepository.findAll(spec, pageable).map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public QuotationResponse getById(UUID unitId, UUID quotationId) {
-        Quotation quotation = findQuotationOrThrow(quotationId, unitId);
+    public QuotationResponse getById(UUID unitId, UUID quotationId, CustomUserDetails userDetails) {
+        Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(unitId)
+                .and(DataScopeSpecs.hasId(quotationId));
+
+        if ("SELLER".equals(userDetails.getRole())) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        }
+
+        Quotation quotation = quotationRepository.findOne(spec)
+                .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
         return toResponse(quotation);
     }
 
@@ -193,6 +208,12 @@ public class QuotationService {
             throw new IllegalArgumentException(
                     "Invalid status transition from " + current + " to " + target);
         }
+    }
+
+    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
+        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
+                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
+                .getId();
     }
 
     private Quotation findQuotationOrThrow(UUID quotationId, UUID unitId) {

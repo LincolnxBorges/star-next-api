@@ -3,7 +3,10 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.application.service;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
@@ -21,6 +24,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -42,6 +46,7 @@ public class SinistroService {
     private final SinistroRepository sinistroRepository;
     private final SinistroDocumentRepository sinistroDocumentRepository;
     private final ContractRepository contractRepository;
+    private final SellerRepository sellerRepository;
     private final StorageService storageService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -76,28 +81,40 @@ public class SinistroService {
 
     @Transactional(readOnly = true)
     public Page<SinistroResponse> list(UUID unitId, SinistroStatus status, UUID contractId,
-                                        SinistroType type, Pageable pageable) {
-        Page<Sinistro> sinistros;
+                                        SinistroType type, CustomUserDetails userDetails, Pageable pageable) {
+        Specification<Sinistro> spec = DataScopeSpecs.inUnit(unitId);
 
-        if (status != null) {
-            sinistros = sinistroRepository.findAllByUnitIdAndStatus(unitId, status, pageable);
-        } else if (contractId != null) {
-            sinistros = sinistroRepository.findAllByUnitIdAndContractId(unitId, contractId, pageable);
-        } else if (type != null) {
-            sinistros = sinistroRepository.findAllByUnitIdAndType(unitId, type, pageable);
-        } else {
-            sinistros = sinistroRepository.findAllByUnitId(unitId, pageable);
+        if ("SELLER".equals(userDetails.getRole())) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
         }
 
-        return sinistros.map(s -> {
+        if (status != null) {
+            spec = spec.and(DataScopeSpecs.withStatus(status));
+        }
+        if (contractId != null) {
+            spec = spec.and(DataScopeSpecs.withContractId(contractId));
+        }
+        if (type != null) {
+            spec = spec.and(DataScopeSpecs.withType(type));
+        }
+
+        return sinistroRepository.findAll(spec, pageable).map(s -> {
             List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(s.getId());
             return toResponse(s, docs);
         });
     }
 
     @Transactional(readOnly = true)
-    public SinistroResponse getById(UUID unitId, UUID sinistroId) {
-        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+    public SinistroResponse getById(UUID unitId, UUID sinistroId, CustomUserDetails userDetails) {
+        Specification<Sinistro> spec = DataScopeSpecs.<Sinistro>inUnit(unitId)
+                .and(DataScopeSpecs.hasId(sinistroId));
+
+        if ("SELLER".equals(userDetails.getRole())) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        }
+
+        Sinistro sinistro = sinistroRepository.findOne(spec)
+                .orElseThrow(() -> new EntityNotFoundException("Sinistro not found"));
         List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
         return toResponse(sinistro, docs);
     }
@@ -223,6 +240,12 @@ public class SinistroService {
             throw new IllegalArgumentException(
                     "Invalid status transition from " + current + " to " + target);
         }
+    }
+
+    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
+        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
+                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
+                .getId();
     }
 
     private Sinistro findSinistroOrThrow(UUID sinistroId, UUID unitId) {

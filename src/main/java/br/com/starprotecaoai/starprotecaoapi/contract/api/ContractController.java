@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractRe
 import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.contract.application.service.ContractService;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,6 +16,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -36,9 +38,10 @@ public class ContractController {
             @PathVariable UUID unitId,
             @RequestParam(required = false) ContractStatus status,
             @RequestParam(required = false) UUID customerId,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(contractService.list(unitId, status, customerId, pageable));
+        return ResponseEntity.ok(contractService.list(unitId, status, customerId, userDetails, pageable));
     }
 
     @GetMapping("/{contractId}")
@@ -47,9 +50,10 @@ public class ContractController {
     public ResponseEntity<ContractResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
-            @PathVariable UUID contractId) {
+            @PathVariable UUID contractId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(contractService.getById(unitId, contractId));
+        return ResponseEntity.ok(contractService.getById(unitId, contractId, userDetails));
     }
 
     @PutMapping("/{contractId}/status")

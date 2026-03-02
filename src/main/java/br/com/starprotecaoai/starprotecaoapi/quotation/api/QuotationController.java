@@ -53,9 +53,10 @@ public class QuotationController {
             @PathVariable UUID unitId,
             @RequestParam(required = false) QuotationStatus status,
             @RequestParam(required = false) UUID sellerId,
+            @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(quotationService.list(unitId, status, sellerId, pageable));
+        return ResponseEntity.ok(quotationService.list(unitId, status, sellerId, userDetails, pageable));
     }
 
     @GetMapping("/{quotationId}")
@@ -64,9 +65,10 @@ public class QuotationController {
     public ResponseEntity<QuotationResponse> getById(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
-            @PathVariable UUID quotationId) {
+            @PathVariable UUID quotationId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(quotationService.getById(unitId, quotationId));
+        return ResponseEntity.ok(quotationService.getById(unitId, quotationId, userDetails));
     }
 
     @PutMapping("/{quotationId}/status")
