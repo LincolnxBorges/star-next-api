@@ -76,7 +76,7 @@ public class UserUnitService {
 
     private UnitResponse toResponse(Unit unit) {
         return new UnitResponse(
-                unit.getId(), unit.getName(), unit.getAddress(),
+                unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(), unit.isActive(),
                 unit.getCreatedAt()
         );

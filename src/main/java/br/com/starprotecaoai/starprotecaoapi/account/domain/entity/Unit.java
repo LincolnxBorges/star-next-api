@@ -17,6 +17,9 @@ public class Unit extends BaseEntity {
     private Tenant tenant;
 
     @Column(nullable = false)
+    private String slug;
+
+    @Column(nullable = false)
     private String name;
 
     private String address;

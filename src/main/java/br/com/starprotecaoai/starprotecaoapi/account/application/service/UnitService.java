@@ -14,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.util.UUID;
 
 @Service
@@ -28,8 +29,14 @@ public class UnitService {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
 
+        String slug = generateSlug(request.name());
+        if (unitRepository.existsBySlugAndTenantId(slug, tenantId)) {
+            slug = slug + "-" + UUID.randomUUID().toString().substring(0, 8);
+        }
+
         Unit unit = Unit.builder()
                 .tenant(tenant)
+                .slug(slug)
                 .name(request.name())
                 .address(request.address())
                 .city(request.city())
@@ -44,6 +51,13 @@ public class UnitService {
     @Transactional(readOnly = true)
     public UnitResponse getById(UUID tenantId, UUID unitId) {
         Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+        return toResponse(unit);
+    }
+
+    @Transactional(readOnly = true)
+    public UnitResponse getBySlug(UUID tenantId, String slug) {
+        Unit unit = unitRepository.findBySlugAndTenantId(slug, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
         return toResponse(unit);
     }
@@ -79,9 +93,20 @@ public class UnitService {
 
     private UnitResponse toResponse(Unit unit) {
         return new UnitResponse(
-                unit.getId(), unit.getName(), unit.getAddress(),
+                unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(), unit.isActive(),
                 unit.getCreatedAt()
         );
+    }
+
+    private String generateSlug(String name) {
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFD);
+        return normalized
+                .replaceAll("[\\p{InCombiningDiacriticalMarks}]", "")
+                .toLowerCase()
+                .replaceAll("[^a-z0-9\\s-]", "")
+                .replaceAll("[\\s]+", "-")
+                .replaceAll("-+", "-")
+                .replaceAll("^-|-$", "");
     }
 }

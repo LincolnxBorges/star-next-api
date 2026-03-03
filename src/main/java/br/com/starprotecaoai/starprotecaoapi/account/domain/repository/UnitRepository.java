@@ -10,4 +10,6 @@ import java.util.UUID;
 public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findByIdAndTenantId(UUID id, UUID tenantId);
     Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
+    Optional<Unit> findBySlugAndTenantId(String slug, UUID tenantId);
+    boolean existsBySlugAndTenantId(String slug, UUID tenantId);
 }

@@ -5,6 +5,7 @@ import java.util.UUID;
 
 public record UnitResponse(
     UUID id,
+    String slug,
     String name,
     String address,
     String city,

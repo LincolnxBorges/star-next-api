@@ -46,6 +46,14 @@ public class UnitController {
         return ResponseEntity.ok(unitService.listByTenant(tenantId, pageable));
     }
 
+    @Operation(summary = "Buscar unidade por slug")
+    @GetMapping("/slug/{slug}")
+    public ResponseEntity<UnitResponse> getBySlug(
+            @PathVariable UUID tenantId, @PathVariable String slug) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(unitService.getBySlug(tenantId, slug));
+    }
+
     @Operation(summary = "Buscar unidade por ID")
     @GetMapping("/{unitId}")
     public ResponseEntity<UnitResponse> getById(
