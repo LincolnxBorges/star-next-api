@@ -65,6 +65,22 @@ public class TenantService {
     }
 
     @Transactional(readOnly = true)
+    public TenantResponse getBySlug(String slug) {
+        Tenant tenant = tenantRepository.findBySlug(slug)
+                .filter(Tenant::isActive)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        return toResponse(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public TenantResponse getByDomain(String domain) {
+        Tenant tenant = tenantRepository.findByCustomDomain(domain)
+                .filter(Tenant::isActive)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        return toResponse(tenant);
+    }
+
+    @Transactional(readOnly = true)
     public List<TenantResponse> getMyTenants(UUID userId) {
         return userTenantRoleRepository.findAllByUserId(userId).stream()
                 .filter(UserTenantRole::isActive)
@@ -99,6 +115,7 @@ public class TenantService {
         return new TenantResponse(
                 tenant.getId(), tenant.getSlug(), tenant.getName(),
                 tenant.getLogoUrl(), tenant.getPrimaryColor(),
+                tenant.getCustomDomain(),
                 tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt()
         );
     }

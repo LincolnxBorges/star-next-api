@@ -43,6 +43,32 @@ public class SellerService {
 
     @Transactional
     public SellerResponse create(UUID tenantId, CreateSellerRequest request) {
+        Seller seller = doCreate(tenantId, request);
+        return toResponse(seller);
+    }
+
+    @Transactional
+    public SellerResponse create(UUID tenantId, UUID unitId, CreateSellerRequest request) {
+        Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found: " + unitId));
+
+        Seller seller = doCreate(tenantId, request);
+
+        int nextPosition = seller.getStatus() == SellerStatus.ACTIVE
+                ? sellerUnitAssignmentRepository.findMaxRoundRobinPositionByUnitId(unitId) + 1
+                : 0;
+
+        SellerUnitAssignment assignment = SellerUnitAssignment.builder()
+                .seller(seller)
+                .unit(unit)
+                .roundRobinPosition(seller.getStatus() == SellerStatus.ACTIVE ? nextPosition : null)
+                .build();
+        sellerUnitAssignmentRepository.save(assignment);
+
+        return toResponse(seller);
+    }
+
+    private Seller doCreate(UUID tenantId, CreateSellerRequest request) {
         Tenant tenant = findTenantOrThrow(tenantId);
         String email = normalizeEmail(request.email());
 
@@ -77,9 +103,7 @@ public class SellerService {
                 .tenant(tenant)
                 .cargo(blankToNull(request.cargo()))
                 .build();
-        seller = sellerRepository.saveAndFlush(seller);
-
-        return toResponse(seller);
+        return sellerRepository.saveAndFlush(seller);
     }
 
     @Transactional(readOnly = true)

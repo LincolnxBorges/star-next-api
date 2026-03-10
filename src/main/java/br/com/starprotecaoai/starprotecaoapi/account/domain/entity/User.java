@@ -26,6 +26,7 @@ public class User extends BaseEntity {
     private String phone;
 
     @Column(nullable = false)
+    @Builder.Default
     private boolean active = true;
 
     @Column(name = "email_verified", nullable = false)

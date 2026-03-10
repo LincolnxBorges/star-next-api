@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -39,13 +40,33 @@ public class CustomerService {
         Tenant tenant = findTenantOrThrow(tenantId);
         Unit unit = findUnitOrThrow(unitId, tenantId);
 
+        String email = normalizeEmail(request.email());
+        String cpf = blankToNull(request.cpf());
+
+        // Upsert: find existing customer in the same unit by email or CPF
+        Optional<Customer> existing = customerRepository.findByEmailAndUnitId(email, unitId);
+        if (existing.isEmpty() && cpf != null) {
+            existing = customerRepository.findByCpfAndUnitId(cpf, unitId);
+        }
+
+        if (existing.isPresent()) {
+            Customer customer = existing.get();
+            customer.setName(request.name().trim());
+            customer.setEmail(email);
+            customer.setPhone(digitsOnly(request.phone()));
+            customer.setCpf(cpf);
+            customer = customerRepository.save(customer);
+            updateMainAddress(customer, request.address());
+            return toResponse(customer, findMainAddress(customer.getId()));
+        }
+
         Customer customer = Customer.builder()
                 .tenant(tenant)
                 .unit(unit)
                 .name(request.name().trim())
-                .email(normalizeEmail(request.email()))
+                .email(email)
                 .phone(digitsOnly(request.phone()))
-                .cpf(blankToNull(request.cpf()))
+                .cpf(cpf)
                 .build();
         customer = customerRepository.save(customer);
 
@@ -57,17 +78,7 @@ public class CustomerService {
 
     @Transactional
     public CustomerResponse findOrCreateByEmail(UUID tenantId, UUID unitId, CreateCustomerRequest request) {
-        String email = normalizeEmail(request.email());
-
-        return customerRepository.findByEmailAndUnitId(email, unitId)
-                .map(existing -> {
-                    existing.setName(request.name().trim());
-                    existing.setPhone(digitsOnly(request.phone()));
-                    existing.setCpf(blankToNull(request.cpf()));
-                    existing = customerRepository.save(existing);
-                    return toResponse(existing, findMainAddress(existing.getId()));
-                })
-                .orElseGet(() -> create(tenantId, unitId, request));
+        return create(tenantId, unitId, request);
     }
 
     @Transactional(readOnly = true)
@@ -177,6 +188,22 @@ public class CustomerService {
 
     private CustomerAddress findMainAddress(UUID customerId) {
         return customerAddressRepository.findByCustomerIdAndMainTrue(customerId).orElse(null);
+    }
+
+    private void updateMainAddress(Customer customer, CreateCustomerAddressRequest request) {
+        CustomerAddress address = findMainAddress(customer.getId());
+        if (address != null) {
+            address.setCep(digitsOnly(request.cep()));
+            address.setStreet(request.street());
+            address.setNumber(request.number());
+            address.setComplement(request.complement());
+            address.setNeighborhood(request.neighborhood());
+            address.setCity(request.city());
+            address.setState(request.state());
+            customerAddressRepository.save(address);
+        } else {
+            customerAddressRepository.save(buildAddress(customer, request, true));
+        }
     }
 
     private CustomerAddress buildAddress(Customer customer, CreateCustomerAddressRequest request, boolean main) {

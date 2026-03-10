@@ -27,6 +27,9 @@ public class Tenant extends BaseEntity {
     @Column(name = "primary_color", length = 7)
     private String primaryColor;
 
+    @Column(name = "custom_domain", unique = true)
+    private String customDomain;
+
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 

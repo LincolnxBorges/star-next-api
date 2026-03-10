@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public interface TenantRepository extends JpaRepository<Tenant, UUID> {
     Optional<Tenant> findBySlug(String slug);
+    Optional<Tenant> findByCustomDomain(String customDomain);
     Optional<Tenant> findByIdAndActive(UUID id, boolean active);
     boolean existsBySlug(String slug);
 }

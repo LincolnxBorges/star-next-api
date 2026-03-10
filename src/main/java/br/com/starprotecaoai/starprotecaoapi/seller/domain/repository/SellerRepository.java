@@ -40,4 +40,13 @@ public interface SellerRepository extends JpaRepository<Seller, UUID> {
     Page<Seller> searchByTenantIdAndStatus(UUID tenantId, SellerStatus status, String search, Pageable pageable);
 
     List<Seller> findAllByTenantIdAndStatus(UUID tenantId, SellerStatus status);
+
+    @Query("""
+            SELECT s FROM Seller s
+            JOIN SellerUnitAssignment sua ON sua.seller = s
+            WHERE s.tenant.id = :tenantId
+              AND sua.unit.id = :unitId
+              AND s.status = :status
+            """)
+    List<Seller> findAllByTenantIdAndUnitIdAndStatus(UUID tenantId, UUID unitId, SellerStatus status);
 }

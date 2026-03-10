@@ -1,8 +1,10 @@
 package br.com.starprotecaoai.starprotecaoapi.account.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UnitResponse;
+import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssignment;
@@ -10,6 +12,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenan
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,6 +76,23 @@ public class UserUnitService {
                 .map(UserUnitAssignment::getUnit)
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<UserResponse> listSellersByUnit(UUID tenantId, UUID unitId, Pageable pageable) {
+        unitRepository.findByIdAndTenantId(unitId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Unit not found in this tenant"));
+
+        return assignmentRepository
+                .findUsersByUnitIdAndTenantIdAndRole(unitId, tenantId, TenantRole.SELLER, pageable)
+                .map(user -> toUserResponse(user, TenantRole.SELLER.name()));
+    }
+
+    private UserResponse toUserResponse(User user, String role) {
+        return new UserResponse(
+                user.getId(), user.getEmail(), user.getFullName(),
+                user.getPhone(), role, user.isActive(), user.getCreatedAt()
+        );
     }
 
     private UnitResponse toResponse(Unit unit) {

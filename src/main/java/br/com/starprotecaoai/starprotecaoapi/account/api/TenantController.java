@@ -44,6 +44,18 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.getMyTenants(userDetails.getUserId()));
     }
 
+    @Operation(summary = "Buscar tenant por slug (público)")
+    @GetMapping("/slug/{slug}")
+    public ResponseEntity<TenantResponse> getBySlug(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getBySlug(slug));
+    }
+
+    @Operation(summary = "Buscar tenant por domínio customizado (público)")
+    @GetMapping("/domain/{domain}")
+    public ResponseEntity<TenantResponse> getByDomain(@PathVariable String domain) {
+        return ResponseEntity.ok(tenantService.getByDomain(domain));
+    }
+
     @Operation(summary = "Buscar tenant por ID")
     @GetMapping("/{tenantId}")
     public ResponseEntity<TenantResponse> getById(

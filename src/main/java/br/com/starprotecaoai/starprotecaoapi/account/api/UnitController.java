@@ -3,7 +3,14 @@ package br.com.starprotecaoai.starprotecaoapi.account.api;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateUnitRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UnitResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateUnitRequest;
+import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.UnitService;
+import br.com.starprotecaoai.starprotecaoapi.account.application.service.UserUnitService;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.CreateSellerRequest;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerResponse;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerWithGoalResponse;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerGoalService;
+import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -25,6 +33,9 @@ import java.util.UUID;
 public class UnitController {
 
     private final UnitService unitService;
+    private final UserUnitService userUnitService;
+    private final SellerGoalService sellerGoalService;
+    private final SellerService sellerService;
     private final TenantAccessValidator tenantAccessValidator;
 
     @Operation(summary = "Criar unidade")
@@ -80,5 +91,34 @@ public class UnitController {
         tenantAccessValidator.validateAccess(tenantId);
         unitService.deactivate(tenantId, unitId);
         return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Criar vendedor vinculado à unidade")
+    @PostMapping("/{unitId}/sellers")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<SellerResponse> createSeller(
+            @PathVariable UUID tenantId, @PathVariable UUID unitId,
+            @Valid @RequestBody CreateSellerRequest request) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(sellerService.create(tenantId, unitId, request));
+    }
+
+    @Operation(summary = "Listar vendedores da unidade")
+    @GetMapping("/{unitId}/sellers")
+    public ResponseEntity<Page<UserResponse>> listSellers(
+            @PathVariable UUID tenantId, @PathVariable UUID unitId, Pageable pageable) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(userUnitService.listSellersByUnit(tenantId, unitId, pageable));
+    }
+
+    @Operation(summary = "Listar vendedores com metas por unidade")
+    @GetMapping("/{unitId}/sellers/goals")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<List<SellerWithGoalResponse>> listSellersWithGoals(
+            @PathVariable UUID tenantId, @PathVariable UUID unitId,
+            @RequestParam int month, @RequestParam int year) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(sellerGoalService.listSellersWithGoalsByUnit(tenantId, unitId, month, year));
     }
 }

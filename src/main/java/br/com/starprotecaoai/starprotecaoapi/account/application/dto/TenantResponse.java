@@ -9,6 +9,7 @@ public record TenantResponse(
     String name,
     String logoUrl,
     String primaryColor,
+    String customDomain,
     UUID ownerId,
     boolean active,
     OffsetDateTime createdAt

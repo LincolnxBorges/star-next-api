@@ -33,6 +33,16 @@ public class SellerGoalService {
         findTenantOrThrow(tenantId);
 
         List<Seller> sellers = sellerRepository.findAllByTenantIdAndStatus(tenantId, SellerStatus.ACTIVE);
+        return buildSellersWithGoals(sellers, tenantId, month, year);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SellerWithGoalResponse> listSellersWithGoalsByUnit(UUID tenantId, UUID unitId, int month, int year) {
+        List<Seller> sellers = sellerRepository.findAllByTenantIdAndUnitIdAndStatus(tenantId, unitId, SellerStatus.ACTIVE);
+        return buildSellersWithGoals(sellers, tenantId, month, year);
+    }
+
+    private List<SellerWithGoalResponse> buildSellersWithGoals(List<Seller> sellers, UUID tenantId, int month, int year) {
         List<SellerGoal> goals = sellerGoalRepository.findAllByTenantIdAndMonthAndYear(tenantId, month, year);
 
         Map<UUID, SellerGoal> goalBySellerId = goals.stream()
