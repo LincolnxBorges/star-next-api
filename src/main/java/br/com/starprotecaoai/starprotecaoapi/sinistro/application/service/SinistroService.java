@@ -19,7 +19,7 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroDocumentRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
@@ -32,11 +32,11 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.OffsetDateTime;
 import java.time.Year;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class SinistroService {
 
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
@@ -47,8 +47,23 @@ public class SinistroService {
     private final SinistroDocumentRepository sinistroDocumentRepository;
     private final ContractRepository contractRepository;
     private final SellerRepository sellerRepository;
-    private final StorageService storageService;
+    private final Optional<StorageService> storageService;
     private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public SinistroService(SinistroRepository sinistroRepository,
+                           SinistroDocumentRepository sinistroDocumentRepository,
+                           ContractRepository contractRepository,
+                           SellerRepository sellerRepository,
+                           Optional<StorageService> storageService,
+                           ApplicationEventPublisher eventPublisher) {
+        this.sinistroRepository = sinistroRepository;
+        this.sinistroDocumentRepository = sinistroDocumentRepository;
+        this.contractRepository = contractRepository;
+        this.sellerRepository = sellerRepository;
+        this.storageService = storageService;
+        this.eventPublisher = eventPublisher;
+    }
 
     @Transactional
     public SinistroResponse create(UUID tenantId, UUID unitId, CreateSinistroRequest request) {
@@ -176,7 +191,9 @@ public class SinistroService {
         }
 
         String subPath = "sinistros/" + sinistroId;
-        String storedPath = storageService.store(file, subPath);
+        StorageService storage = storageService
+                .orElseThrow(() -> new IllegalStateException("Storage service not configured"));
+        String storedPath = storage.store(file, subPath);
 
         SinistroDocument document = SinistroDocument.builder()
                 .sinistro(sinistro)
@@ -200,7 +217,9 @@ public class SinistroService {
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
 
-        storageService.delete(document.getStoredPath());
+        storageService
+                .orElseThrow(() -> new IllegalStateException("Storage service not configured"))
+                .delete(document.getStoredPath());
         sinistroDocumentRepository.delete(document);
     }
 
@@ -211,7 +230,9 @@ public class SinistroService {
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
 
-        return storageService.load(document.getStoredPath());
+        return storageService
+                .orElseThrow(() -> new IllegalStateException("Storage service not configured"))
+                .load(document.getStoredPath());
     }
 
     public SinistroDocument findDocumentOrThrow(UUID sinistroId, UUID documentId) {

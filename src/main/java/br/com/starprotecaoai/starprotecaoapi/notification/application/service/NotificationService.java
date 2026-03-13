@@ -2,17 +2,25 @@ package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.Optional;
 
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class NotificationService {
 
-    private final EmailService emailService;
+    private final Optional<EmailService> emailService;
     private final WhatsAppService whatsAppService;
+
+    @Autowired
+    public NotificationService(Optional<EmailService> emailService, WhatsAppService whatsAppService) {
+        this.emailService = emailService;
+        this.whatsAppService = whatsAppService;
+    }
 
     public void notifySinistroStatusChange(String customerName, String customerEmail,
                                             String customerPhone, String claimNumber,
@@ -25,7 +33,10 @@ public class NotificationService {
                 "claimNumber", claimNumber,
                 "statusMessage", statusMessage
         );
-        emailService.send(customerEmail, subject, "sinistro-status", variables);
+        emailService.ifPresentOrElse(
+                service -> service.send(customerEmail, subject, "sinistro-status", variables),
+                () -> log.warn("Email not configured, skipping notification to {}", customerEmail)
+        );
 
         String whatsAppMessage = String.format(
                 "Ola %s! %s (Sinistro %s). Star Protecao.",
@@ -44,7 +55,10 @@ public class NotificationService {
                 "contractNumber", contractNumber,
                 "statusMessage", statusMessage
         );
-        emailService.send(customerEmail, subject, "contract-status", variables);
+        emailService.ifPresentOrElse(
+                service -> service.send(customerEmail, subject, "contract-status", variables),
+                () -> log.warn("Email not configured, skipping notification to {}", customerEmail)
+        );
 
         String whatsAppMessage = String.format(
                 "Ola %s! %s (Contrato %s). Star Protecao.",

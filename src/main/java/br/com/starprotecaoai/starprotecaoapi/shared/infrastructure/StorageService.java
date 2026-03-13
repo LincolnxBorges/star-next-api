@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.shared.infrastructure;
 import br.com.starprotecaoai.starprotecaoapi.shared.config.StorageConfig;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ import java.net.URI;
 import java.util.UUID;
 
 @Service
+@ConditionalOnExpression("!'${app.storage.access-key:}'.isBlank()")
 @RequiredArgsConstructor
 public class StorageService {
 

@@ -14,7 +14,9 @@ public class CorsConfig implements WebMvcConfigurer {
                     "http://localhost:3000",
                     "http://localhost:5173",
                     "http://*.localhost:3000",
-                    "http://*.localhost:5173"
+                    "http://*.localhost:5173",
+                    "https://starprotecaoai.com.br",
+                    "https://*.starprotecaoai.com.br"
                 )
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("Authorization", "Content-Type", "X-Tenant-ID")

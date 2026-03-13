@@ -11,6 +11,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -109,6 +111,26 @@ public class TenantService {
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
         tenant.setActive(false);
         tenantRepository.save(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TenantResponse> listAll(String search, Pageable pageable) {
+        return tenantRepository.findAllWithSearch(search, pageable).map(this::toResponse);
+    }
+
+    @Transactional
+    public TenantResponse adminUpdate(UUID tenantId, UpdateTenantRequest request) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+
+        if (request.name() != null) tenant.setName(request.name());
+        if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
+        if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
+        if (request.customDomain() != null) tenant.setCustomDomain(request.customDomain().isBlank() ? null : request.customDomain());
+        if (request.active() != null) tenant.setActive(request.active());
+
+        tenant = tenantRepository.save(tenant);
+        return toResponse(tenant);
     }
 
     private TenantResponse toResponse(Tenant tenant) {
