@@ -53,7 +53,7 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid email or password");
         }
 
-        if (user.isPlatformAdmin()) {
+        if (user.isPlatformAdmin() && request.tenantId() == null) {
             return loginAsPlatformAdmin(user);
         }
 
