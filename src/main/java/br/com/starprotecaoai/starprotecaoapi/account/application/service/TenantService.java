@@ -115,7 +115,10 @@ public class TenantService {
 
     @Transactional(readOnly = true)
     public Page<TenantResponse> listAll(String search, Pageable pageable) {
-        return tenantRepository.findAllWithSearch(search, pageable).map(this::toResponse);
+        Page<Tenant> tenants = (search != null && !search.isBlank())
+                ? tenantRepository.searchByNameOrSlug(search.trim(), pageable)
+                : tenantRepository.findAll(pageable);
+        return tenants.map(this::toResponse);
     }
 
     @Transactional

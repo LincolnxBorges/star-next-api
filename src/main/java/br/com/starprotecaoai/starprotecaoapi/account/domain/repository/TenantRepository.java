@@ -15,7 +15,7 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
     boolean existsBySlug(String slug);
 
     @Query("SELECT t FROM Tenant t WHERE " +
-           "(:search IS NULL OR LOWER(t.name) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "OR LOWER(t.slug) LIKE LOWER(CONCAT('%', :search, '%')))")
-    Page<Tenant> findAllWithSearch(String search, Pageable pageable);
+           "LOWER(t.name) LIKE LOWER(CONCAT('%', :search, '%')) " +
+           "OR LOWER(t.slug) LIKE LOWER(CONCAT('%', :search, '%'))")
+    Page<Tenant> searchByNameOrSlug(String search, Pageable pageable);
 }
