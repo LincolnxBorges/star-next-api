@@ -40,7 +40,8 @@ public class StorageService {
                                 storageConfig.getSecretKey())));
 
         if (storageConfig.getEndpoint() != null && !storageConfig.getEndpoint().isBlank()) {
-            builder.endpointOverride(URI.create(storageConfig.getEndpoint()));
+            builder.endpointOverride(URI.create(storageConfig.getEndpoint()))
+                    .forcePathStyle(true);
         }
 
         s3Client = builder.build();
