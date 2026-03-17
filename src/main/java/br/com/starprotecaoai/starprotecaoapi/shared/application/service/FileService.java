@@ -1,0 +1,90 @@
+package br.com.starprotecaoai.starprotecaoapi.shared.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.FileResourceResponse;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.entity.FileResource;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.repository.FileResourceRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class FileService {
+
+    private final FileResourceRepository fileResourceRepository;
+    private final StorageService storageService;
+
+    private static final Set<String> ALLOWED_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"
+    );
+    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+    @Transactional
+    public FileResourceResponse upload(UUID tenantId, MultipartFile file, String folder) {
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("File is empty");
+        }
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new IllegalArgumentException("File exceeds maximum size of 10MB");
+        }
+        if (file.getContentType() == null || !ALLOWED_TYPES.contains(file.getContentType())) {
+            throw new IllegalArgumentException("File type not allowed. Accepted: JPEG, PNG, GIF, WebP, PDF");
+        }
+
+        String subPath = tenantId.toString();
+        if (folder != null && !folder.isBlank()) {
+            subPath += "/" + folder.trim();
+        }
+
+        String storedPath = storageService.store(file, subPath);
+
+        FileResource resource = FileResource.builder()
+                .tenantId(tenantId)
+                .storedPath(storedPath)
+                .originalFilename(file.getOriginalFilename())
+                .contentType(file.getContentType())
+                .fileSize(file.getSize())
+                .folder(folder)
+                .build();
+        resource = fileResourceRepository.save(resource);
+
+        return toResponse(resource);
+    }
+
+    @Transactional(readOnly = true)
+    public Resource download(UUID tenantId, UUID fileId) {
+        FileResource resource = findOrThrow(fileId, tenantId);
+        return storageService.load(resource.getStoredPath());
+    }
+
+    @Transactional
+    public void delete(UUID tenantId, UUID fileId) {
+        FileResource resource = findOrThrow(fileId, tenantId);
+        storageService.delete(resource.getStoredPath());
+        fileResourceRepository.delete(resource);
+    }
+
+    private FileResource findOrThrow(UUID fileId, UUID tenantId) {
+        return fileResourceRepository.findByIdAndTenantId(fileId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("File not found"));
+    }
+
+    private FileResourceResponse toResponse(FileResource resource) {
+        String url = storageService.getPublicUrl(resource.getStoredPath());
+        return new FileResourceResponse(
+                resource.getId(),
+                url,
+                resource.getOriginalFilename(),
+                resource.getContentType(),
+                resource.getFileSize(),
+                resource.getCreatedAt()
+        );
+    }
+}

@@ -72,6 +72,13 @@ public class StorageService {
         return new InputStreamResource(s3Client.getObject(getRequest));
     }
 
+    public String getPublicUrl(String key) {
+        if (storageConfig.getEndpoint() != null && !storageConfig.getEndpoint().isBlank()) {
+            return storageConfig.getEndpoint() + "/" + storageConfig.getBucket() + "/" + key;
+        }
+        return "https://" + storageConfig.getBucket() + ".s3." + storageConfig.getRegion() + ".amazonaws.com/" + key;
+    }
+
     public void delete(String relativePath) {
         DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
                 .bucket(storageConfig.getBucket())

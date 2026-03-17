@@ -1,0 +1,59 @@
+package br.com.starprotecaoai.starprotecaoapi.shared.api;
+
+import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.FileResourceResponse;
+import br.com.starprotecaoai.starprotecaoapi.shared.application.service.FileService;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/tenants/{tenantId}/files")
+@RequiredArgsConstructor
+@Tag(name = "Arquivos", description = "Upload e gerenciamento de arquivos")
+public class FileController {
+
+    private final FileService fileService;
+    private final TenantAccessValidator tenantAccessValidator;
+
+    @Operation(summary = "Upload de arquivo")
+    @PostMapping
+    public ResponseEntity<FileResourceResponse> upload(
+            @PathVariable UUID tenantId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "folder", required = false) String folder) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(fileService.upload(tenantId, file, folder));
+    }
+
+    @Operation(summary = "Download de arquivo")
+    @GetMapping("/{fileId}")
+    public ResponseEntity<Resource> download(
+            @PathVariable UUID tenantId, @PathVariable UUID fileId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        Resource resource = fileService.download(tenantId, fileId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .body(resource);
+    }
+
+    @Operation(summary = "Excluir arquivo")
+    @DeleteMapping("/{fileId}")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<Void> delete(
+            @PathVariable UUID tenantId, @PathVariable UUID fileId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        fileService.delete(tenantId, fileId);
+        return ResponseEntity.noContent().build();
+    }
+}
