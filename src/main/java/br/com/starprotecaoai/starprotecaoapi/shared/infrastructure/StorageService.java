@@ -13,10 +13,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.ObjectCannedACL;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.*;
 
 import java.io.IOException;
 import java.net.URI;
@@ -60,6 +57,18 @@ public class StorageService {
                     .build();
 
             s3Client.putObject(putRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+
+            // Explicitly set ACL after upload (some S3-compatible providers ignore inline ACL)
+            try {
+                s3Client.putObjectAcl(PutObjectAclRequest.builder()
+                        .bucket(storageConfig.getBucket())
+                        .key(key)
+                        .acl(ObjectCannedACL.PUBLIC_READ)
+                        .build());
+            } catch (Exception ignored) {
+                // ACL may not be supported, object still uploaded
+            }
+
             return key;
         } catch (IOException e) {
             throw new IllegalStateException("Failed to store file: " + filename, e);
