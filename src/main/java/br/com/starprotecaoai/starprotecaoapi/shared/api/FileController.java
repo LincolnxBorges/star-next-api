@@ -39,15 +39,16 @@ public class FileController {
                 .body(fileService.upload(tenantId, file, folder));
     }
 
-    @Operation(summary = "Download de arquivo")
+    @Operation(summary = "Download de arquivo (público)")
     @GetMapping("/{fileId}")
     public ResponseEntity<Resource> download(
             @PathVariable UUID tenantId, @PathVariable UUID fileId) {
-        tenantAccessValidator.validateAccess(tenantId);
-        Resource resource = fileService.download(tenantId, fileId);
+        var result = fileService.download(tenantId, fileId);
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .body(resource);
+                .header(HttpHeaders.CONTENT_TYPE, result.contentType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + result.filename() + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=31536000, immutable")
+                .body(result.resource());
     }
 
     @Operation(summary = "Excluir arquivo")

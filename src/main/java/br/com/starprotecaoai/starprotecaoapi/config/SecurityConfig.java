@@ -37,6 +37,7 @@ public class SecurityConfig {
                     "/api/v1/auth/refresh",
                     "/api/v1/tenants/slug/**",
                     "/api/v1/tenants/domain/**",
+                    "/api/v1/tenants/*/files/*",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/v3/api-docs/**",

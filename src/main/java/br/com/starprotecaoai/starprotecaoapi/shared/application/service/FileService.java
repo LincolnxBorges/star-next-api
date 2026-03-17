@@ -61,10 +61,16 @@ public class FileService {
     }
 
     @Transactional(readOnly = true)
-    public Resource download(UUID tenantId, UUID fileId) {
+    public DownloadResult download(UUID tenantId, UUID fileId) {
         FileResource resource = findOrThrow(fileId, tenantId);
-        return storageService.load(resource.getStoredPath());
+        return new DownloadResult(
+                storageService.load(resource.getStoredPath()),
+                resource.getContentType(),
+                resource.getOriginalFilename()
+        );
     }
+
+    public record DownloadResult(Resource resource, String contentType, String filename) {}
 
     @Transactional
     public void delete(UUID tenantId, UUID fileId) {
@@ -79,7 +85,8 @@ public class FileService {
     }
 
     private FileResourceResponse toResponse(FileResource resource) {
-        String url = storageService.getPublicUrl(resource.getStoredPath());
+        // Serve via API proxy: /api/v1/tenants/{tenantId}/files/{fileId}
+        String url = "/api/v1/tenants/" + resource.getTenantId() + "/files/" + resource.getId();
         return new FileResourceResponse(
                 resource.getId(),
                 url,

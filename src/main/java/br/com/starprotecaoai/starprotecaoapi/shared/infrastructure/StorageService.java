@@ -85,10 +85,9 @@ public class StorageService {
     }
 
     public String getPublicUrl(String key) {
-        if (storageConfig.getEndpoint() != null && !storageConfig.getEndpoint().isBlank()) {
-            return storageConfig.getEndpoint() + "/" + storageConfig.getBucket() + "/" + key;
-        }
-        return "https://" + storageConfig.getBucket() + ".s3." + storageConfig.getRegion() + ".amazonaws.com/" + key;
+        // Tigris public bucket access requires specific configuration.
+        // Fall back to serving via our own API proxy endpoint.
+        return null;
     }
 
     public void delete(String relativePath) {
