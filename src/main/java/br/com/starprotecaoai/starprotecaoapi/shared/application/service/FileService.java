@@ -6,6 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.shared.domain.repository.FileResour
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@ConditionalOnBean(StorageService.class)
 @RequiredArgsConstructor
 public class FileService {
 

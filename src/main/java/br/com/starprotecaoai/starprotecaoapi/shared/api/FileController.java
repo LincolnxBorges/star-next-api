@@ -2,10 +2,12 @@ package br.com.starprotecaoai.starprotecaoapi.shared.api;
 
 import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.FileResourceResponse;
 import br.com.starprotecaoai.starprotecaoapi.shared.application.service.FileService;
+import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/files")
+@ConditionalOnBean(StorageService.class)
 @RequiredArgsConstructor
 @Tag(name = "Arquivos", description = "Upload e gerenciamento de arquivos")
 public class FileController {
