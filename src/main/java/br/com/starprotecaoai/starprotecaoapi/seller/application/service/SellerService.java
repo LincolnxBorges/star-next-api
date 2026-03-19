@@ -50,7 +50,7 @@ public class SellerService {
     @Transactional
     public SellerResponse create(UUID tenantId, UUID unitId, CreateSellerRequest request) {
         Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Unit not found: " + unitId));
+                .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada: " + unitId));
 
         Seller seller = doCreate(tenantId, request);
 
@@ -77,7 +77,7 @@ public class SellerService {
         if (user != null) {
             sellerRepository.findByUserIdAndTenantId(user.getId(), tenantId)
                     .ifPresent(s -> {
-                        throw new IllegalArgumentException("A seller with this email already exists in this tenant");
+                        throw new IllegalArgumentException("Já existe um vendedor com este email neste tenant");
                     });
         } else {
             user = User.builder()
@@ -187,7 +187,7 @@ public class SellerService {
         // Validate all units belong to the tenant
         List<Unit> units = request.unitIds().stream()
                 .map(unitId -> unitRepository.findByIdAndTenantId(unitId, tenantId)
-                        .orElseThrow(() -> new EntityNotFoundException("Unit not found: " + unitId)))
+                        .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada: " + unitId)))
                 .toList();
 
         // Remove existing assignments
@@ -214,12 +214,12 @@ public class SellerService {
 
     private Tenant findTenantOrThrow(UUID tenantId) {
         return tenantRepository.findByIdAndActive(tenantId, true)
-                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
     }
 
     private Seller findSellerOrThrow(UUID sellerId, UUID tenantId) {
         return sellerRepository.findByIdAndTenantId(sellerId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Seller not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Vendedor não encontrado"));
     }
 
     private SellerResponse toResponse(Seller seller) {

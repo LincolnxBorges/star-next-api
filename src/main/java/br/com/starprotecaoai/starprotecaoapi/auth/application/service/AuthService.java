@@ -43,14 +43,14 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
+                .orElseThrow(() -> new IllegalArgumentException("Email ou senha inválidos"));
 
         if (!user.isActive()) {
-            throw new IllegalArgumentException("User account is disabled");
+            throw new IllegalArgumentException("Conta de usuário desativada");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new IllegalArgumentException("Invalid email or password");
+            throw new IllegalArgumentException("Email ou senha inválidos");
         }
 
         if (user.isPlatformAdmin() && request.tenantId() == null) {
@@ -75,15 +75,15 @@ public class AuthService {
 
     private AuthResponse loginAsTenantUser(User user, UUID tenantId) {
         if (tenantId == null) {
-            throw new IllegalArgumentException("tenantId is required for non-platform users");
+            throw new IllegalArgumentException("Credenciais inválidas");
         }
 
         UserTenantRole membership = userTenantRoleRepository
                 .findByUserIdAndTenantId(user.getId(), tenantId)
-                .orElseThrow(() -> new IllegalArgumentException("User is not a member of this tenant"));
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não pertence a este tenant"));
 
         if (!membership.isActive()) {
-            throw new IllegalArgumentException("User membership is disabled for this tenant");
+            throw new IllegalArgumentException("Acesso desativado para este tenant");
         }
 
         var unitIds = userUnitAssignmentRepository
@@ -110,21 +110,21 @@ public class AuthService {
         String tokenHash = hashToken(request.refreshToken());
 
         RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
-                .orElseThrow(() -> new IllegalArgumentException("Invalid refresh token"));
+                .orElseThrow(() -> new IllegalArgumentException("Token de atualização inválido"));
 
         if (storedToken.isRevoked()) {
-            throw new IllegalArgumentException("Refresh token has been revoked");
+            throw new IllegalArgumentException("Token de atualização foi revogado");
         }
 
         if (storedToken.getExpiresAt().isBefore(OffsetDateTime.now())) {
-            throw new IllegalArgumentException("Refresh token has expired");
+            throw new IllegalArgumentException("Token de atualização expirado");
         }
 
         storedToken.setRevoked(true);
         refreshTokenRepository.save(storedToken);
 
         User user = userRepository.findById(storedToken.getUserId())
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
 
         if (storedToken.getTenantId() == null && user.isPlatformAdmin()) {
             return loginAsPlatformAdmin(user);

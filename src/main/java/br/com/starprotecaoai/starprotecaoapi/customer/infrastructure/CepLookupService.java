@@ -28,7 +28,7 @@ public class CepLookupService {
     public CepResponse lookup(String cep) {
         String cleanCep = digitsOnly(cep);
         if (cleanCep == null || cleanCep.length() != 8) {
-            throw new IllegalArgumentException("CEP must have 8 digits");
+            throw new IllegalArgumentException("CEP deve ter 8 dígitos");
         }
 
         ViaCepResponse response = restClient.get()
@@ -37,7 +37,7 @@ public class CepLookupService {
                 .body(ViaCepResponse.class);
 
         if (response == null || response.erro()) {
-            throw new IllegalArgumentException("CEP not found");
+            throw new IllegalArgumentException("CEP não encontrado");
         }
 
         return new CepResponse(

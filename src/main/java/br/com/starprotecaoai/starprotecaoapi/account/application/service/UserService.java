@@ -36,13 +36,13 @@ public class UserService {
         validateRoleAssignment(request.role());
 
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
-                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
 
         if (userRepository.existsByEmail(request.email())) {
             // User already exists — just add to tenant
             User existingUser = userRepository.findByEmail(request.email()).orElseThrow();
             if (userTenantRoleRepository.existsByUserIdAndTenantId(existingUser.getId(), tenantId)) {
-                throw new IllegalArgumentException("User is already a member of this tenant");
+                throw new IllegalArgumentException("Usuário já é membro deste tenant");
             }
             UserTenantRole role = UserTenantRole.builder()
                     .user(existingUser)
@@ -78,7 +78,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public UserResponse getById(UUID tenantId, UUID userId) {
         UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
         return toResponse(membership.getUser(), membership.getRole().name());
     }
 
@@ -91,7 +91,7 @@ public class UserService {
     @Transactional
     public UserResponse update(UUID tenantId, UUID userId, UpdateUserRequest request) {
         UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
         User user = membership.getUser();
 
         if (request.fullName() != null) user.setFullName(request.fullName());
@@ -105,7 +105,7 @@ public class UserService {
     @Transactional
     public void remove(UUID tenantId, UUID userId) {
         UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
         membership.setActive(false);
         userTenantRoleRepository.save(membership);
     }
@@ -115,7 +115,7 @@ public class UserService {
         validateRoleAssignment(newRole);
 
         UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
         membership.setRole(newRole);
         userTenantRoleRepository.save(membership);
         return toResponse(membership.getUser(), newRole.name());
@@ -126,7 +126,7 @@ public class UserService {
             var auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getPrincipal() instanceof CustomUserDetails userDetails) {
                 if (!TenantRole.OWNER.name().equals(userDetails.getRole())) {
-                    throw new IllegalArgumentException("Only OWNER can assign the OWNER role");
+                    throw new IllegalArgumentException("Apenas o proprietário pode atribuir o papel de proprietário");
                 }
             }
         }

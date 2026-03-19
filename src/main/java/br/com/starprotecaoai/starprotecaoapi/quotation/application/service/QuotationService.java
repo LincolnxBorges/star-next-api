@@ -89,12 +89,12 @@ public class QuotationService {
         Seller seller;
         if (request.sellerId() != null) {
             seller = sellerRepository.findByIdAndTenantId(request.sellerId(), tenantId)
-                    .orElseThrow(() -> new EntityNotFoundException("Seller not found"));
+                    .orElseThrow(() -> new EntityNotFoundException("Vendedor não encontrado"));
             if (seller.getStatus() != SellerStatus.ACTIVE) {
-                throw new IllegalArgumentException("Seller is not active");
+                throw new IllegalArgumentException("Vendedor não está ativo");
             }
             if (!sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unitId)) {
-                throw new IllegalArgumentException("Seller is not assigned to this unit");
+                throw new IllegalArgumentException("Vendedor não está associado a esta unidade");
             }
         } else {
             seller = roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository);
@@ -167,7 +167,7 @@ public class QuotationService {
 
         if (request.status() == QuotationStatus.REJECTED) {
             if (request.rejectionReason() == null || request.rejectionReason().isBlank()) {
-                throw new IllegalArgumentException("Rejection reason is required when rejecting a quotation");
+                throw new IllegalArgumentException("Motivo da rejeição é obrigatório");
             }
             quotation.setRejectionReason(request.rejectionReason());
         }
@@ -228,12 +228,12 @@ public class QuotationService {
 
     private Tenant findTenantOrThrow(UUID tenantId) {
         return tenantRepository.findByIdAndActive(tenantId, true)
-                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
     }
 
     private Unit findUnitOrThrow(UUID unitId, UUID tenantId) {
         return unitRepository.findByIdAndTenantId(unitId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada"));
     }
 
     private QuotationResponse toResponse(Quotation q) {

@@ -33,20 +33,20 @@ public class UserUnitService {
     public UnitResponse assign(UUID tenantId, UUID userId, UUID unitId) {
         // Verify user belongs to tenant
         if (!userTenantRoleRepository.existsByUserIdAndTenantId(userId, tenantId)) {
-            throw new IllegalArgumentException("User is not a member of this tenant");
+            throw new IllegalArgumentException("Usuário não é membro deste tenant");
         }
 
         // Verify unit belongs to tenant
         Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Unit not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada neste tenant"));
 
         // Check for duplicate
         if (assignmentRepository.existsByUserIdAndUnitId(userId, unitId)) {
-            throw new IllegalArgumentException("User is already assigned to this unit");
+            throw new IllegalArgumentException("Usuário já está associado a esta unidade");
         }
 
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
 
         UserUnitAssignment assignment = UserUnitAssignment.builder()
                 .user(user)
@@ -61,10 +61,10 @@ public class UserUnitService {
     @Transactional
     public void remove(UUID tenantId, UUID userId, UUID unitId) {
         UserUnitAssignment assignment = assignmentRepository.findByUserIdAndUnitId(userId, unitId)
-                .orElseThrow(() -> new EntityNotFoundException("Assignment not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Associação não encontrada"));
 
         if (!assignment.getTenantId().equals(tenantId)) {
-            throw new IllegalArgumentException("Assignment does not belong to this tenant");
+            throw new IllegalArgumentException("Associação não pertence a este tenant");
         }
 
         assignmentRepository.delete(assignment);
@@ -81,7 +81,7 @@ public class UserUnitService {
     @Transactional(readOnly = true)
     public Page<UserResponse> listSellersByUnit(UUID tenantId, UUID unitId, Pageable pageable) {
         unitRepository.findByIdAndTenantId(unitId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Unit not found in this tenant"));
+                .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada neste tenant"));
 
         return assignmentRepository
                 .findUsersByUnitIdAndTenantIdAndRole(unitId, tenantId, TenantRole.SELLER, pageable)

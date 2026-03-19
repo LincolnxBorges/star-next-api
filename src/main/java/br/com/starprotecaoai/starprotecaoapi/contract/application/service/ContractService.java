@@ -96,14 +96,14 @@ public class ContractService {
         switch (request.status()) {
             case SUSPENDED -> {
                 if (request.reason() == null || request.reason().isBlank()) {
-                    throw new IllegalArgumentException("Reason is required when suspending a contract");
+                    throw new IllegalArgumentException("Motivo é obrigatório ao suspender um contrato");
                 }
                 contract.setSuspendedAt(OffsetDateTime.now());
                 contract.setSuspensionReason(request.reason());
             }
             case CANCELLED -> {
                 if (request.reason() == null || request.reason().isBlank()) {
-                    throw new IllegalArgumentException("Reason is required when cancelling a contract");
+                    throw new IllegalArgumentException("Motivo é obrigatório ao cancelar um contrato");
                 }
                 contract.setCancelledAt(OffsetDateTime.now());
                 contract.setCancellationReason(request.reason());

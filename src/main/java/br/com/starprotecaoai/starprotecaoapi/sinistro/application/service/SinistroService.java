@@ -68,10 +68,10 @@ public class SinistroService {
     @Transactional
     public SinistroResponse create(UUID tenantId, UUID unitId, CreateSinistroRequest request) {
         Contract contract = contractRepository.findByIdAndUnitId(request.contractId(), unitId)
-                .orElseThrow(() -> new EntityNotFoundException("Contract not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Contrato não encontrado"));
 
         if (contract.getStatus() != ContractStatus.ACTIVE) {
-            throw new IllegalArgumentException("Cannot open a claim on a non-active contract");
+            throw new IllegalArgumentException("Não é possível abrir sinistro em contrato inativo");
         }
 
         String claimNumber = generateClaimNumber(tenantId);
@@ -144,13 +144,13 @@ public class SinistroService {
         switch (request.status()) {
             case APROVADO -> {
                 if (request.approvedAmount() == null) {
-                    throw new IllegalArgumentException("Approved amount is required when approving a claim");
+                    throw new IllegalArgumentException("Valor aprovado é obrigatório ao aprovar sinistro");
                 }
                 sinistro.setApprovedAmount(request.approvedAmount());
             }
             case NEGADO -> {
                 if (request.denialReason() == null || request.denialReason().isBlank()) {
-                    throw new IllegalArgumentException("Denial reason is required when denying a claim");
+                    throw new IllegalArgumentException("Motivo da negação é obrigatório");
                 }
                 sinistro.setDenialReason(request.denialReason());
             }
@@ -182,12 +182,12 @@ public class SinistroService {
         Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
 
         if (sinistro.getStatus() == SinistroStatus.PAGO || sinistro.getStatus() == SinistroStatus.NEGADO) {
-            throw new IllegalArgumentException("Cannot add documents to a closed claim");
+            throw new IllegalArgumentException("Não é possível adicionar documentos a sinistro encerrado");
         }
 
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType)) {
-            throw new IllegalArgumentException("File type not allowed. Accepted: images (JPEG, PNG, GIF, WebP) and PDF");
+            throw new IllegalArgumentException("Tipo de arquivo não permitido. Aceitos: imagens (JPEG, PNG, GIF, WebP) e PDF");
         }
 
         String subPath = "sinistros/" + sinistroId;

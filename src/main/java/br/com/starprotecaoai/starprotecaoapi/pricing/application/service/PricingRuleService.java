@@ -39,12 +39,12 @@ public class PricingRuleService {
     @Transactional
     public PricingRuleResponse create(UUID tenantId, UUID unitId, CreatePricingRuleRequest request) {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
-                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
         Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada"));
 
         if (request.rangeMin().compareTo(request.rangeMax()) >= 0) {
-            throw new IllegalArgumentException("rangeMin must be less than rangeMax");
+            throw new IllegalArgumentException("Valor mínimo deve ser menor que o máximo");
         }
 
         PricingRule rule = PricingRule.builder()
@@ -73,7 +73,7 @@ public class PricingRuleService {
         if (request.participationQuota() != null) rule.setParticipationQuota(request.participationQuota());
 
         if (rule.getRangeMin().compareTo(rule.getRangeMax()) >= 0) {
-            throw new IllegalArgumentException("rangeMin must be less than rangeMax");
+            throw new IllegalArgumentException("Valor mínimo deve ser menor que o máximo");
         }
 
         rule = pricingRuleRepository.save(rule);

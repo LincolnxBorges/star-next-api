@@ -31,13 +31,13 @@ public class FileService {
     @Transactional
     public FileResourceResponse upload(UUID tenantId, MultipartFile file, String folder) {
         if (file.isEmpty()) {
-            throw new IllegalArgumentException("File is empty");
+            throw new IllegalArgumentException("Arquivo vazio");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("File exceeds maximum size of 10MB");
+            throw new IllegalArgumentException("Arquivo excede o tamanho máximo de 10MB");
         }
         if (file.getContentType() == null || !ALLOWED_TYPES.contains(file.getContentType())) {
-            throw new IllegalArgumentException("File type not allowed. Accepted: JPEG, PNG, GIF, WebP, PDF");
+            throw new IllegalArgumentException("Tipo de arquivo não permitido. Aceitos: JPEG, PNG, GIF, WebP, PDF");
         }
 
         String subPath = tenantId.toString();
@@ -81,7 +81,7 @@ public class FileService {
 
     private FileResource findOrThrow(UUID fileId, UUID tenantId) {
         return fileResourceRepository.findByIdAndTenantId(fileId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("File not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Arquivo não encontrado"));
     }
 
     private FileResourceResponse toResponse(FileResource resource) {
