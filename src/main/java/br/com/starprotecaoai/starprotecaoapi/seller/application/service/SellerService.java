@@ -129,6 +129,15 @@ public class SellerService {
         return sellers.map(this::toResponse);
     }
 
+    @Transactional(readOnly = true)
+    public List<SellerResponse> listByUnit(UUID tenantId, UUID unitId) {
+        return sellerUnitAssignmentRepository.findAllByUnitId(unitId).stream()
+                .map(a -> a.getSeller())
+                .filter(s -> s.getTenant().getId().equals(tenantId))
+                .map(this::toResponse)
+                .toList();
+    }
+
     @Transactional
     public SellerResponse update(UUID tenantId, UUID sellerId, UpdateSellerRequest request) {
         Seller seller = findSellerOrThrow(sellerId, tenantId);

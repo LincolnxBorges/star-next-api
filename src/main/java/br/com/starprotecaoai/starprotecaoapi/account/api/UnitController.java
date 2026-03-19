@@ -106,10 +106,10 @@ public class UnitController {
 
     @Operation(summary = "Listar vendedores da unidade")
     @GetMapping("/{unitId}/sellers")
-    public ResponseEntity<Page<UserResponse>> listSellers(
-            @PathVariable UUID tenantId, @PathVariable UUID unitId, Pageable pageable) {
+    public ResponseEntity<List<SellerResponse>> listSellers(
+            @PathVariable UUID tenantId, @PathVariable UUID unitId) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(userUnitService.listSellersByUnit(tenantId, unitId, pageable));
+        return ResponseEntity.ok(sellerService.listByUnit(tenantId, unitId));
     }
 
     @Operation(summary = "Listar vendedores com metas por unidade")
