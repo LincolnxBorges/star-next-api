@@ -9,6 +9,14 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        // Public endpoints — any origin
+        registry.addMapping("/api/v1/public/**")
+                .allowedOrigins("*")
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("Content-Type")
+                .maxAge(3600);
+
+        // Authenticated endpoints — restricted origins
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(
                     "http://localhost:3000",
