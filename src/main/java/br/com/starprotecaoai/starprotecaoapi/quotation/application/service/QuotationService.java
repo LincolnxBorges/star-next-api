@@ -117,11 +117,13 @@ public class QuotationService {
                 .build();
         quotation = quotationRepository.save(quotation);
 
-        // Record customer interaction
-        CreateCustomerInteractionRequest interactionRequest = new CreateCustomerInteractionRequest(
-                InteractionType.COTACAO, null, "Cotação criada", null
-        );
-        interactionService.create(unitId, customerResponse.id(), authorId, interactionRequest);
+        // Record customer interaction (skip for public/anonymous quotations)
+        if (authorId != null) {
+            CreateCustomerInteractionRequest interactionRequest = new CreateCustomerInteractionRequest(
+                    InteractionType.COTACAO, null, "Cotação criada", null
+            );
+            interactionService.create(unitId, customerResponse.id(), authorId, interactionRequest);
+        }
 
         return toResponse(quotation);
     }
