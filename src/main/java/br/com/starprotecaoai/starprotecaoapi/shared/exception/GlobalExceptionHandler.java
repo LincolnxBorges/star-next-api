@@ -46,8 +46,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleConflict(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ErrorResponse.of(409, "Conflict", "Resource already exists or constraint violated"));
+                .body(ErrorResponse.of(409, "Conflict", "Registro já existe ou restrição violada"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
