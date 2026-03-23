@@ -96,6 +96,10 @@ public class QuotationService {
             if (!sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unitId)) {
                 throw new IllegalArgumentException("Vendedor não está associado a esta unidade");
             }
+        } else if (authorId != null) {
+            // If the author is a seller, assign to themselves
+            seller = sellerRepository.findByUserIdAndTenantId(authorId, tenantId)
+                    .orElseGet(() -> roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository));
         } else {
             seller = roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository);
         }
