@@ -34,6 +34,7 @@ public class Tenant extends BaseEntity {
     private UUID ownerId;
 
     @Column(nullable = false)
+    @Builder.Default
     private boolean active = true;
 
     @OneToMany(mappedBy = "tenant", cascade = CascadeType.ALL, orphanRemoval = true)

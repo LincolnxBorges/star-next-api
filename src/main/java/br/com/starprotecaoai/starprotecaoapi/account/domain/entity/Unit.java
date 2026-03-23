@@ -29,5 +29,6 @@ public class Unit extends BaseEntity {
     private String state;
 
     @Column(nullable = false)
+    @Builder.Default
     private boolean active = true;
 }

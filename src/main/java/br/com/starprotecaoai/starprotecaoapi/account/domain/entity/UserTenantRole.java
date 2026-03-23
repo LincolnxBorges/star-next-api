@@ -27,5 +27,6 @@ public class UserTenantRole extends BaseEntity {
     private TenantRole role;
 
     @Column(nullable = false)
+    @Builder.Default
     private boolean active = true;
 }
