@@ -12,4 +12,5 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
     Optional<Unit> findBySlugAndTenantId(String slug, UUID tenantId);
     boolean existsBySlugAndTenantId(String slug, UUID tenantId);
+    Optional<Unit> findBySlugAndActive(String slug, boolean active);
 }
