@@ -42,8 +42,10 @@ public class PublicController {
         Unit unit = unitRepository.findBySlugAndActive(slug, true)
                 .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada"));
 
+        var tenant = unit.getTenant();
         return ResponseEntity.ok(new UnitPublicResponse(
-                unit.getId(), unit.getSlug(), unit.getName(), unit.getTenant().getId()));
+                unit.getId(), unit.getSlug(), unit.getName(),
+                tenant.getId(), tenant.getName(), tenant.getLogoUrl(), tenant.getPrimaryColor()));
     }
 
     @Operation(summary = "Consultar veículo por placa")
@@ -89,7 +91,10 @@ public class PublicController {
 
     // --- DTOs ---
 
-    public record UnitPublicResponse(UUID id, String slug, String name, UUID tenantId) {}
+    public record UnitPublicResponse(
+            UUID id, String slug, String name,
+            UUID tenantId, String tenantName, String tenantLogoUrl, String tenantPrimaryColor
+    ) {}
 
     public record PublicQuotationRequest(
             @NotBlank String customerName,
