@@ -4,11 +4,13 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
@@ -37,6 +39,7 @@ public class SellerService {
     private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
     private final UserRepository userRepository;
     private final UserTenantRoleRepository userTenantRoleRepository;
+    private final UserUnitAssignmentRepository userUnitAssignmentRepository;
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final PasswordEncoder passwordEncoder;
@@ -64,6 +67,16 @@ public class SellerService {
                 .roundRobinPosition(seller.getStatus() == SellerStatus.ACTIVE ? nextPosition : null)
                 .build();
         sellerUnitAssignmentRepository.save(assignment);
+
+        // Also create UserUnitAssignment so the seller can access this unit after login
+        if (!userUnitAssignmentRepository.existsByUserIdAndUnitId(seller.getUser().getId(), unitId)) {
+            UserUnitAssignment userAssignment = UserUnitAssignment.builder()
+                    .user(seller.getUser())
+                    .unit(unit)
+                    .tenantId(tenantId)
+                    .build();
+            userUnitAssignmentRepository.save(userAssignment);
+        }
 
         return toResponse(seller);
     }
