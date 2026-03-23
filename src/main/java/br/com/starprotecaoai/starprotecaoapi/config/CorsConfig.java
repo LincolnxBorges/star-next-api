@@ -9,23 +9,9 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        // Public endpoints — any origin
-        registry.addMapping("/api/v1/public/**")
-                .allowedOrigins("*")
-                .allowedMethods("GET", "POST", "OPTIONS")
-                .allowedHeaders("Content-Type")
-                .maxAge(3600);
-
-        // Authenticated endpoints — restricted origins
+        // Whitelabel SaaS — any tenant can have their own domain
         registry.addMapping("/api/**")
-                .allowedOriginPatterns(
-                    "http://localhost:3000",
-                    "http://localhost:5173",
-                    "http://*.localhost:3000",
-                    "http://*.localhost:5173",
-                    "https://starprotecaoai.com.br",
-                    "https://*.starprotecaoai.com.br"
-                )
+                .allowedOriginPatterns("*")
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("Authorization", "Content-Type", "X-Tenant-ID")
                 .allowCredentials(true)
