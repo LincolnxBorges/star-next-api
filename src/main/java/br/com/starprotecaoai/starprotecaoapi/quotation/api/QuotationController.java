@@ -72,7 +72,7 @@ public class QuotationController {
     }
 
     @PutMapping("/{quotationId}/status")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     @Operation(summary = "Atualizar status da cotação")
     public ResponseEntity<QuotationResponse> updateStatus(
             @PathVariable UUID tenantId,
