@@ -21,6 +21,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -38,6 +39,7 @@ public class PublicController {
 
     @Operation(summary = "Buscar unidade por slug")
     @GetMapping("/units/slug/{slug}")
+    @Transactional(readOnly = true)
     public ResponseEntity<UnitPublicResponse> getUnitBySlug(@PathVariable String slug) {
         Unit unit = unitRepository.findBySlugAndActive(slug, true)
                 .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada"));
