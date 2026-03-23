@@ -50,7 +50,7 @@ public class UserController {
 
     @Operation(summary = "Buscar usuário por ID")
     @GetMapping("/{userId}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
     public ResponseEntity<UserResponse> getById(
             @PathVariable UUID tenantId, @PathVariable UUID userId) {
         tenantAccessValidator.validateAccess(tenantId);
