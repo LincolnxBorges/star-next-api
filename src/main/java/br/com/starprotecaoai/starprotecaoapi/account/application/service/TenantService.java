@@ -140,6 +140,8 @@ public class TenantService {
         if (request.addressCity() != null) tenant.setAddressCity(request.addressCity());
         if (request.addressState() != null) tenant.setAddressState(request.addressState());
         if (request.addressCep() != null) tenant.setAddressCep(request.addressCep());
+        if (request.emailFromAddress() != null) tenant.setEmailFromAddress(request.emailFromAddress().isBlank() ? null : request.emailFromAddress());
+        if (request.emailFromName() != null) tenant.setEmailFromName(request.emailFromName().isBlank() ? null : request.emailFromName());
         if (request.active() != null) tenant.setActive(request.active());
 
         tenant = tenantRepository.save(tenant);
@@ -155,6 +157,7 @@ public class TenantService {
                 tenant.getAddressStreet(), tenant.getAddressNumber(),
                 tenant.getAddressComplement(), tenant.getAddressNeighborhood(),
                 tenant.getAddressCity(), tenant.getAddressState(), tenant.getAddressCep(),
+                tenant.getEmailFromAddress(), tenant.getEmailFromName(),
                 tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt()
         );
     }

@@ -20,6 +20,8 @@ public record TenantResponse(
     String addressCity,
     String addressState,
     String addressCep,
+    String emailFromAddress,
+    String emailFromName,
     UUID ownerId,
     boolean active,
     OffsetDateTime createdAt

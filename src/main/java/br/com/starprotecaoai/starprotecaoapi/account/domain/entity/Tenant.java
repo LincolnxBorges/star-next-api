@@ -60,6 +60,12 @@ public class Tenant extends BaseEntity {
     @Column(name = "address_cep", length = 9)
     private String addressCep;
 
+    @Column(name = "email_from_address")
+    private String emailFromAddress;
+
+    @Column(name = "email_from_name")
+    private String emailFromName;
+
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 

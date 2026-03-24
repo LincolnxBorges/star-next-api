@@ -17,5 +17,7 @@ public record UpdateTenantRequest(
     String addressCity,
     @Size(max = 2) String addressState,
     @Size(max = 9) String addressCep,
+    @Size(max = 255) String emailFromAddress,
+    @Size(max = 255) String emailFromName,
     Boolean active
 ) {}
