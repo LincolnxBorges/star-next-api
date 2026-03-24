@@ -7,5 +7,15 @@ public record UpdateTenantRequest(
     String logoUrl,
     @Size(max = 7) String primaryColor,
     String customDomain,
+    @Size(max = 18) String cnpj,
+    @Size(max = 20) String phone,
+    @Size(max = 255) String email,
+    String addressStreet,
+    String addressNumber,
+    String addressComplement,
+    String addressNeighborhood,
+    String addressCity,
+    @Size(max = 2) String addressState,
+    @Size(max = 9) String addressCep,
     Boolean active
 ) {}

@@ -130,6 +130,16 @@ public class TenantService {
         if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
         if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
         if (request.customDomain() != null) tenant.setCustomDomain(request.customDomain().isBlank() ? null : request.customDomain());
+        if (request.cnpj() != null) tenant.setCnpj(request.cnpj().isBlank() ? null : request.cnpj());
+        if (request.phone() != null) tenant.setPhone(request.phone().isBlank() ? null : request.phone());
+        if (request.email() != null) tenant.setEmail(request.email().isBlank() ? null : request.email());
+        if (request.addressStreet() != null) tenant.setAddressStreet(request.addressStreet());
+        if (request.addressNumber() != null) tenant.setAddressNumber(request.addressNumber());
+        if (request.addressComplement() != null) tenant.setAddressComplement(request.addressComplement());
+        if (request.addressNeighborhood() != null) tenant.setAddressNeighborhood(request.addressNeighborhood());
+        if (request.addressCity() != null) tenant.setAddressCity(request.addressCity());
+        if (request.addressState() != null) tenant.setAddressState(request.addressState());
+        if (request.addressCep() != null) tenant.setAddressCep(request.addressCep());
         if (request.active() != null) tenant.setActive(request.active());
 
         tenant = tenantRepository.save(tenant);
@@ -141,6 +151,10 @@ public class TenantService {
                 tenant.getId(), tenant.getSlug(), tenant.getName(),
                 tenant.getLogoUrl(), tenant.getPrimaryColor(),
                 tenant.getCustomDomain(),
+                tenant.getCnpj(), tenant.getPhone(), tenant.getEmail(),
+                tenant.getAddressStreet(), tenant.getAddressNumber(),
+                tenant.getAddressComplement(), tenant.getAddressNeighborhood(),
+                tenant.getAddressCity(), tenant.getAddressState(), tenant.getAddressCep(),
                 tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt()
         );
     }

@@ -30,6 +30,36 @@ public class Tenant extends BaseEntity {
     @Column(name = "custom_domain", unique = true)
     private String customDomain;
 
+    @Column(length = 18)
+    private String cnpj;
+
+    @Column(length = 20)
+    private String phone;
+
+    @Column(length = 255)
+    private String email;
+
+    @Column(name = "address_street")
+    private String addressStreet;
+
+    @Column(name = "address_number", length = 20)
+    private String addressNumber;
+
+    @Column(name = "address_complement", length = 100)
+    private String addressComplement;
+
+    @Column(name = "address_neighborhood", length = 100)
+    private String addressNeighborhood;
+
+    @Column(name = "address_city", length = 100)
+    private String addressCity;
+
+    @Column(name = "address_state", length = 2)
+    private String addressState;
+
+    @Column(name = "address_cep", length = 9)
+    private String addressCep;
+
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 

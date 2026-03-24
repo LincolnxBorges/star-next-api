@@ -1,0 +1,10 @@
+ALTER TABLE tenants ADD COLUMN cnpj VARCHAR(18);
+ALTER TABLE tenants ADD COLUMN phone VARCHAR(20);
+ALTER TABLE tenants ADD COLUMN email VARCHAR(255);
+ALTER TABLE tenants ADD COLUMN address_street VARCHAR(255);
+ALTER TABLE tenants ADD COLUMN address_number VARCHAR(20);
+ALTER TABLE tenants ADD COLUMN address_complement VARCHAR(100);
+ALTER TABLE tenants ADD COLUMN address_neighborhood VARCHAR(100);
+ALTER TABLE tenants ADD COLUMN address_city VARCHAR(100);
+ALTER TABLE tenants ADD COLUMN address_state VARCHAR(2);
+ALTER TABLE tenants ADD COLUMN address_cep VARCHAR(9);
