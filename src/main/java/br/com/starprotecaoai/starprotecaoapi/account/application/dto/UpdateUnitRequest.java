@@ -7,5 +7,8 @@ public record UpdateUnitRequest(
     @Size(max = 512) String address,
     @Size(max = 100) String city,
     @Size(max = 2) String state,
-    Boolean active
+    Boolean active,
+    // WhatsApp Flows — Phone Number ID do número registrado na WABA do tenant
+    @Size(max = 64) String whatsappPhoneNumberId,
+    Boolean whatsappEnabled
 ) {}

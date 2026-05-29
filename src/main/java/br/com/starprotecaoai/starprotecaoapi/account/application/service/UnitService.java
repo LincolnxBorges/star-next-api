@@ -78,6 +78,9 @@ public class UnitService {
         if (request.city() != null) unit.setCity(request.city());
         if (request.state() != null) unit.setState(request.state());
         if (request.active() != null) unit.setActive(request.active());
+        if (request.whatsappPhoneNumberId() != null)
+            unit.setWhatsappPhoneNumberId(request.whatsappPhoneNumberId().isBlank() ? null : request.whatsappPhoneNumberId());
+        if (request.whatsappEnabled() != null) unit.setWhatsappEnabled(request.whatsappEnabled());
 
         unit = unitRepository.save(unit);
         return toResponse(unit);
@@ -95,7 +98,9 @@ public class UnitService {
         return new UnitResponse(
                 unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(), unit.isActive(),
-                unit.getCreatedAt()
+                unit.getCreatedAt(),
+                unit.getWhatsappPhoneNumberId(),
+                unit.isWhatsappEnabled()
         );
     }
 

@@ -11,5 +11,8 @@ public record UnitResponse(
     String city,
     String state,
     boolean active,
-    OffsetDateTime createdAt
+    OffsetDateTime createdAt,
+    // WhatsApp Flows — configurado pelo OWNER/MANAGER no painel self-service
+    String whatsappPhoneNumberId,
+    boolean whatsappEnabled
 ) {}
