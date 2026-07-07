@@ -17,12 +17,13 @@ Se uma sub-skill obrigatória não estiver disponível no catálogo, **pare e av
 Antes de começar, confirmar que existem em `.claude/skills/`:
 
 - `star-jpa-entity` — entidade + enum(s) + migration Flyway + teste
+- `star-jpa-repository` — interface de repositório com finders escopados
 - `star-status-transition-service` — transição validada + evento (se a feature tiver status)
 - `star-rest-controller` — endpoints REST finos + teste web
 - `star-event-listener` — efeito colateral do evento (auditoria/notificação) — opcional
 
-As camadas **repository**, **DTOs** e **service CRUD** ainda não têm skill dedicada; esta skill as
-gera inline seguindo `references/repository-service-pattern.md`.
+As camadas **DTOs** e **service CRUD** ainda não têm skill dedicada; esta skill as gera inline
+seguindo `references/repository-service-pattern.md` (o repositório é delegado à `star-jpa-repository`).
 
 ## Entradas obrigatórias (trava)
 
@@ -70,8 +71,9 @@ Entradas opcionais:
 
 1. **Validar** entradas e disponibilidade das sub-skills no catálogo.
 2. **Entidade + schema** → acionar `star-jpa-entity` (entidade, enums, migration Flyway, teste da entidade).
-3. **Repository** (inline) → `interface <Entity>Repository extends JpaRepository<<Entity>, UUID>,
-   JpaSpecificationExecutor<<Entity>>` com finders escopados (`findByIdAndUnitId`, `findAllByUnitId...`).
+3. **Repository** → acionar `star-jpa-repository` (`interface <Entity>Repository extends
+   JpaRepository<<Entity>, UUID>` + `JpaSpecificationExecutor` quando o service usa specs, finders
+   escopados `findByIdAndUnitId`/`findAllByUnitId...`).
 4. **DTOs** (inline) → records de request (`@Valid` + Bean Validation, reusando `@CPF/@Placa/...`) e response.
 5. **Service** (inline) → `create`/`list`/`getById` usando `DataScopeSpecs` e finders escopados,
    com `toResponse` helper. Escopo `SELLER` restringe por `ownedBySeller` quando aplicável.
