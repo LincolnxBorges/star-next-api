@@ -59,9 +59,14 @@ public class WhatsAppWebhookController {
             @RequestBody String rawBody) {
 
         log.debug("Webhook recebido — tamanho do body: {} bytes", rawBody.length());
-        webhookService.processRawEvent(rawBody, signature);
+        // Meta exige 200 OK imediato — qualquer coisa diferente causa reenvio e pode desabilitar o webhook.
+        // O processamento é best-effort: falhas são logadas, nunca propagadas como não-200.
+        try {
+            webhookService.processRawEvent(rawBody, signature);
+        } catch (Exception e) {
+            log.error("Falha ao processar webhook do WhatsApp: {}", e.getMessage(), e);
+        }
 
-        // Meta exige 200 OK imediato — qualquer coisa diferente causa reenvio
         return ResponseEntity.ok().build();
     }
 }

@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,5 +17,12 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     boolean existsBySlugAndTenantId(String slug, UUID tenantId);
     Optional<Unit> findBySlugAndActive(String slug, boolean active);
 
-    Optional<Unit> findByWhatsappPhoneNumberIdAndWhatsappEnabledTrue(String whatsappPhoneNumberId);
+    /**
+     * Carrega a Unit com o Tenant via JOIN FETCH. Usado no processamento do webhook do WhatsApp,
+     * que roda fora de transação (open-in-view=false) e acessa campos do tenant (appSecret, flowId,
+     * accessToken) — sem o fetch eager isso lançaria LazyInitializationException.
+     */
+    @Query("SELECT u FROM Unit u JOIN FETCH u.tenant "
+            + "WHERE u.whatsappPhoneNumberId = :phoneNumberId AND u.whatsappEnabled = true")
+    Optional<Unit> findByWhatsappPhoneNumberIdWithTenant(@Param("phoneNumberId") String phoneNumberId);
 }
