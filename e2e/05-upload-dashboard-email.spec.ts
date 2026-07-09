@@ -95,7 +95,7 @@ test.describe("Email", () => {
         "Content-Type": "application/json",
       },
       data: {
-        from: "Star Protecao <noreply@mail.starprotecaoai.com.br>",
+        from: "Star Next <noreply@mail.starprotecaoai.com.br>",
         to: "starautomacaodigital@gmail.com",
         subject: "E2E Test",
         html: "<p>E2E test email</p>",

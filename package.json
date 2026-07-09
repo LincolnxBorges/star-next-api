@@ -21,6 +21,9 @@
   },
   "homepage": "https://github.com/emanoelims/star-protecao-api#readme",
   "devDependencies": {
-    "@playwright/test": "^1.58.2"
+    "@playwright/test": "^1.60.0"
+  },
+  "dependencies": {
+    "playwright": "^1.60.0"
   }
 }
