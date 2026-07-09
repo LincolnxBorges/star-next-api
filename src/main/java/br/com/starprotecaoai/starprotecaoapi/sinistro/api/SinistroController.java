@@ -46,7 +46,7 @@ public class SinistroController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody CreateSinistroRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         SinistroResponse response = sinistroService.create(tenantId, unitId, request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
@@ -66,7 +66,7 @@ public class SinistroController {
             @RequestParam(required = false) SinistroType type,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sinistroService.list(unitId, status, contractId, type, userDetails, pageable));
     }
 
@@ -78,7 +78,7 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sinistroService.getById(unitId, sinistroId, userDetails));
     }
 
@@ -90,7 +90,7 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @Valid @RequestBody UpdateSinistroStatusRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sinistroService.updateStatus(unitId, sinistroId, request));
     }
 
@@ -103,7 +103,7 @@ public class SinistroController {
             @PathVariable UUID sinistroId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "description", required = false) String description) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sinistroService.addDocument(unitId, sinistroId, file, description));
     }
 
@@ -115,7 +115,7 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @PathVariable UUID docId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
 
         SinistroDocument document = sinistroService.findDocumentOrThrow(sinistroId, docId);
         Resource resource = sinistroService.downloadDocument(unitId, sinistroId, docId);
@@ -135,7 +135,7 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @PathVariable UUID docId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         sinistroService.deleteDocument(unitId, sinistroId, docId);
         return ResponseEntity.noContent().build();
     }

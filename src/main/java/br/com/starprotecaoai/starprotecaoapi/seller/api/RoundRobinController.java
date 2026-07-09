@@ -30,7 +30,7 @@ public class RoundRobinController {
     public ResponseEntity<RoundRobinConfigResponse> getConfigWithQueue(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(roundRobinService.getConfigWithQueue(tenantId, unitId));
     }
 
@@ -41,7 +41,7 @@ public class RoundRobinController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody UpdateRoundRobinConfigRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(roundRobinService.updateConfig(tenantId, unitId, request));
     }
 
@@ -52,7 +52,7 @@ public class RoundRobinController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody ReorderQueueRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(roundRobinService.reorderQueue(tenantId, unitId, request));
     }
 
@@ -62,7 +62,7 @@ public class RoundRobinController {
     public ResponseEntity<RoundRobinConfigResponse> resetQueue(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(roundRobinService.resetQueue(tenantId, unitId));
     }
 }

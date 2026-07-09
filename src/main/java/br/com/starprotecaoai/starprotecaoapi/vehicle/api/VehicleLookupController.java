@@ -30,7 +30,7 @@ public class VehicleLookupController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody VehicleLookupRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(vehicleLookupService.lookup(tenantId, unitId, request));
     }
 }
