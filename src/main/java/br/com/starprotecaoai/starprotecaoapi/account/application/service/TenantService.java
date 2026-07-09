@@ -210,12 +210,15 @@ public class TenantService {
 
     private String generateSlug(String name) {
         String normalized = Normalizer.normalize(name, Normalizer.Form.NFD);
-        return normalized
+        String slug = normalized
                 .replaceAll("[\\p{InCombiningDiacriticalMarks}]", "")
                 .toLowerCase()
                 .replaceAll("[^a-z0-9\\s-]", "")
                 .replaceAll("[\\s]+", "-")
                 .replaceAll("-+", "-")
                 .replaceAll("^-|-$", "");
+        // Nome sem caracteres latinos (ex.: "中文公司") produziria slug vazio, quebrando a resolução
+        // por slug no white-label. Cai num fallback; o caller garante unicidade (append de UUID).
+        return slug.isBlank() ? "tenant" : slug;
     }
 }
