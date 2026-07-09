@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.exception.ExternalApiException;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
