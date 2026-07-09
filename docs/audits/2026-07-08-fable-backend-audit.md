@@ -4,6 +4,12 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
+> ### ✅ Status de correção
+> **Fix #1 — `validateUnitAccess` — concluído** em `ce6650a` (branch `fix/idor-unit-access`, 2026-07-08).
+> Resolve **8 P0 + 2 P1** de IDOR de `unitId` (blacklist, contract, customer, dashboard, pricing, quotation,
+> sinistro, vehicle, financial, seller). Restam **3 P0** (público PII upsert + 2 de WhatsApp Flows) e os
+> demais P1/P2. Fixes #2–#6 pendentes. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
+
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
 ---
@@ -14,7 +20,7 @@ Os handlers chamam `tenantAccessValidator.validateAccess(tenantId)`, que só con
 
 ## Correções de causa-raiz (transversais)
 
-1. **`validateUnitAccess(tenantId, unitId)` obrigatório** — _resolve: 8 P0 + vários P1._ Criar no `TenantAccessValidator` (confere `Unit.tenant.id == tenantId` e, p/ não-admin, `unitId ∈ unit_ids` do JWT) e chamar em todo handler namespaced por unidade. Tornar a skill `star-multitenant-review` gate de PR.
+1. **✅ `validateUnitAccess(tenantId, unitId)` obrigatório** — _resolveu: 8 P0 + 2 P1._ **Feito em `ce6650a`.** Criado no `TenantAccessValidator` (confere `Unit.tenant.id == tenantId` via `existsByIdAndTenantId` e, p/ MANAGER/SELLER, `unitId ∈ unit_ids` do JWT) e chamado em todo handler namespaced por unidade. Tornar a skill `star-multitenant-review` gate de PR.
 2. **Bean `RoleHierarchy`** — _resolve: 403 indevidos (PLATFORM_ADMIN)._ `PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER` — faz o bypass já existente no validator finalmente funcionar em todo `@PreAuthorize`.
 3. **Efeitos de status via `@TransactionalEventListener(AFTER_COMMIT)`** — _resolve: notificação fantasma._ E-mail/WhatsApp nunca antes do commit; auditoria síncrona permanece. Default da skill `star-event-listener`.
 4. **`@Version` no `BaseEntity`** — _resolve: lost updates + races._ Resolve transições de status, rotação de refresh token e round-robin. Trocar `MAX+1` de número de contrato/sinistro por sequence ou `SELECT … FOR UPDATE`.
@@ -23,22 +29,22 @@ Os handlers chamam `tenantAccessValidator.validateAccess(tenantId)`, que só con
 
 ---
 
-## ▶ Comece aqui — Fix #1: `validateUnitAccess` (mata os IDOR de unitId)
+## ▶ Fix #1 — ✅ CONCLUÍDO: `validateUnitAccess` (matou os IDOR de unitId)
 
-Achados endereçados diretamente por este fix (validar `unitId → tenant` + consumir `unit_ids` do JWT). Os P0 são o IDOR de escopo por unidade; os P1 `financial`/`seller` são a mesma classe de falha de autorização por unidade.
+Achados endereçados diretamente por este fix (validar `unitId → tenant` + consumir `unit_ids` do JWT). Os P0 são o IDOR de escopo por unidade; os P1 `financial`/`seller` são a mesma classe de falha de autorização por unidade. **Todos os 10 resolvidos em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08).
 
-| Sev | Módulo | Arquivo:linha | Achado |
-|-----|--------|---------------|--------|
-| P0 | `blacklist` | `blacklist/api/BlacklistController.java:35` | list e delete confiam no unitId do path sem validar que a unit pertence ao tenant (IDOR cross-tenant de leitura e escrita) |
-| P0 | `contract` | `contract/api/ContractController.java:43` | unitId do path nunca validado contra o tenant — IDOR cross-tenant em list/getById/updateStatus |
-| P0 | `customer` | `customer/application/service/CustomerService.java:184` | IDOR cross-tenant: unitId do path nunca é validado contra o tenant nos fluxos de leitura/escrita |
-| P0 | `dashboard` | `dashboard/application/service/DashboardService.java:61` | IDOR cross-tenant: unitId do query param nunca é validado contra o tenant |
-| P0 | `pricing` | `pricing/application/service/PricingRuleService.java:32` | IDOR cross-tenant: listActive/update/delete confiam no unitId do path sem validar que a Unit pertence ao tenant |
-| P0 | `quotation` | `quotation/application/service/QuotationService.java:138` | IDOR cross-tenant via unitId em list/getById/updateStatus — unit do path nunca é validada contra o tenant |
-| P0 | `sinistro` | `sinistro/application/service/SinistroService.java:70` | unitId do path nunca é validado contra o tenant — IDOR cross-tenant de leitura e escrita em todo o módulo |
-| P0 | `vehicle` | `vehicle/api/VehicleLookupController.java:34` | unitId do path nunca validado contra o tenant no lookup — leitura cross-tenant de pricing rules e blacklist |
-| P1 | `financial` | `financial/application/service/FinancialEntryService.java:112` | unitId do path não é validado contra o tenant em list/getById/updateStatus — IDOR entre unidades e entre tenants |
-| P1 | `seller` | `account/api/UnitController.java:108` | GET /units/{unitId}/sellers sem @PreAuthorize expõe e-mails e telefones de vendedores a qualquer role, inclusive SELLER |
+| Status | Sev | Módulo | Arquivo:linha | Achado |
+|--------|-----|--------|---------------|--------|
+| ✅ | P0 | `blacklist` | `blacklist/api/BlacklistController.java:35` | list e delete confiam no unitId do path sem validar que a unit pertence ao tenant (IDOR cross-tenant de leitura e escrita) |
+| ✅ | P0 | `contract` | `contract/api/ContractController.java:43` | unitId do path nunca validado contra o tenant — IDOR cross-tenant em list/getById/updateStatus |
+| ✅ | P0 | `customer` | `customer/application/service/CustomerService.java:184` | IDOR cross-tenant: unitId do path nunca é validado contra o tenant nos fluxos de leitura/escrita |
+| ✅ | P0 | `dashboard` | `dashboard/application/service/DashboardService.java:61` | IDOR cross-tenant: unitId do query param nunca é validado contra o tenant |
+| ✅ | P0 | `pricing` | `pricing/application/service/PricingRuleService.java:32` | IDOR cross-tenant: listActive/update/delete confiam no unitId do path sem validar que a Unit pertence ao tenant |
+| ✅ | P0 | `quotation` | `quotation/application/service/QuotationService.java:138` | IDOR cross-tenant via unitId em list/getById/updateStatus — unit do path nunca é validada contra o tenant |
+| ✅ | P0 | `sinistro` | `sinistro/application/service/SinistroService.java:70` | unitId do path nunca é validado contra o tenant — IDOR cross-tenant de leitura e escrita em todo o módulo |
+| ✅ | P0 | `vehicle` | `vehicle/api/VehicleLookupController.java:34` | unitId do path nunca validado contra o tenant no lookup — leitura cross-tenant de pricing rules e blacklist |
+| ✅ | P1 | `financial` | `financial/application/service/FinancialEntryService.java:112` | unitId do path não é validado contra o tenant em list/getById/updateStatus — IDOR entre unidades e entre tenants |
+| ✅ | P1 | `seller` | `account/api/UnitController.java:108` | GET /units/{unitId}/sellers sem @PreAuthorize expõe e-mails e telefones de vendedores a qualquer role, inclusive SELLER |
 
 > Padrão de referência no próprio código (o que **já** faz certo): `BlacklistService.create` usa `unitRepository.findByIdAndTenantId(unitId, tenantId)`; idem `SellerService`, `VehicleService`, `UnitService`. O fix propaga esse padrão (ou um `validateUnitAccess` central) para os fluxos de list/get/update/delete. `seller` (P1) é a variante de `@PreAuthorize` ausente no endpoint de listagem de vendedores por unidade.
 
@@ -52,9 +58,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `blacklist`
 
-#### P0 · list e delete confiam no unitId do path sem validar que a unit pertence ao tenant (IDOR cross-tenant de leitura e escrita)
+#### ✅ RESOLVIDO · P0 · list e delete confiam no unitId do path sem validar que a unit pertence ao tenant (IDOR cross-tenant de leitura e escrita)
 
 `blacklist/api/BlacklistController.java:35` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — `list`/`create`/`delete` agora chamam `tenantAccessValidator.validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** tenantAccessValidator.validateAccess(tenantId) só compara o tenantId do path com o JWT. Em seguida, GET (linha 35) chama blacklistService.listActive(unitId) e DELETE (linha 58) chama blacklistService.delete(unitId, entryId), e nenhum dos dois métodos do service (BlacklistService.java:28 e :55) verifica que a unit pertence ao tenant validado — as queries findAllByUnitIdAndActiveTrue e findByIdAndUnitId filtram apenas por unit_id. O método create (BlacklistService.java:39) faz a checagem correta via unitRepository.findByIdAndTenantId(unitId, tenantId), padrão seguido por todos os outros módulos (SellerService:55, VehicleService:33, UnitService:53...), confirmando que a omissão em list/delete é um desvio do invariante 'nunca confie em tenantId/unitId do path sem validar'.
 - **Cenário de falha:** ADMIN do tenant A chama GET /api/v1/tenants/{tenantA}/units/{unitDoTenantB}/blacklist — validateAccess(tenantA) passa (tenant do próprio JWT) e a resposta lista todas as entradas de blacklist da unit do tenant B, incluindo seus UUIDs. Com um id vazado, DELETE /api/v1/tenants/{tenantA}/units/{unitDoTenantB}/blacklist/{entryId} seta active=false na entrada do tenant B: veículos que a operadora B bloqueou passam a ser cotados normalmente (VehicleLookupService:87 deixa de barrar), corrompendo a regra de negócio de outro tenant sem nenhum rastro de autorização.
@@ -62,9 +70,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `contract`
 
-#### P0 · unitId do path nunca validado contra o tenant — IDOR cross-tenant em list/getById/updateStatus
+#### ✅ RESOLVIDO · P0 · unitId do path nunca validado contra o tenant — IDOR cross-tenant em list/getById/updateStatus
 
 `contract/api/ContractController.java:43` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — todos os handlers (`list`/`getById`/`updateStatus`) migrados para `tenantAccessValidator.validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** Todos os handlers chamam apenas tenantAccessValidator.validateAccess(tenantId), que compara o tenantId do path com o do JWT — mas o unitId do path nunca é validado. No service, o escopo é feito exclusivamente por unidade: list/getById usam DataScopeSpecs.inUnit(unitId) (ContractService.java:60,77) e updateStatus usa contractRepository.findByIdAndUnitId(contractId, unitId) (ContractService.java:164), sem nenhuma cláusula tenant_id e sem conferir o unitId contra Unit.tenant ou contra a claim unit_ids do JWT (CustomUserDetails.unitIds existe mas não é usada em lugar nenhum fora do auth). Como não há filtro global de tenant no Hibernate, a query retorna contratos de qualquer unidade do banco.
 - **Cenário de falha:** Usuário MANAGER autenticado no tenant A chama GET /api/v1/tenants/{tenantA}/units/{unitId-do-tenant-B}/contracts — validateAccess(tenantA) passa (tenant do path bate com o JWT) e inUnit(unitB) lista todos os contratos do tenant B (nome, e-mail, telefone e CPF dos associados via CustomerSummary). Pior: PUT .../contracts/{id}/status com o mesmo truque permite suspender/cancelar contrato de outro tenant (findByIdAndUnitId acha o contrato pela unidade alheia). unitIds de tenants são UUIDs enumeráveis por vazamento em outros endpoints/logs.
@@ -72,9 +82,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `customer`
 
-#### P0 · IDOR cross-tenant: unitId do path nunca é validado contra o tenant nos fluxos de leitura/escrita
+#### ✅ RESOLVIDO · P0 · IDOR cross-tenant: unitId do path nunca é validado contra o tenant nos fluxos de leitura/escrita
 
 `customer/application/service/CustomerService.java:184` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — todos os handlers do `CustomerController` e do `CustomerInteractionController` (incl. sub-recurso de endereços) migrados para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** Apenas create() valida que a Unit pertence ao Tenant (findUnitOrThrow, linha 179-182). Todos os demais métodos — getById, list, update, delete, addAddress, listAddresses, updateAddress, deleteAddress — recebem só o unitId e consultam findByIdAndUnitId/findAllByUnitId sem nenhum vínculo com o tenantId validado. O controller (CustomerController.java:50, 61, 73, 84, 100, 111, 124, 136) chama tenantAccessValidator.validateAccess(tenantId) mas depois passa somente unitId ao service. O TenantAccessValidator só compara o tenantId do path com o do JWT; o claim unit_ids do JWT é parseado no JwtAuthenticationFilter mas nunca consumido (grep de getUnitIds não encontra uso). O mesmo buraco existe em CustomerInteractionService (linhas 28, 46, 51-54): create grava interação com tenantId derivado do customer da OUTRA operadora e authorId do atacante. Módulos vizinhos fazem certo (SellerService.java:55 e QuotationService.java:241 usam unitRepository.findByIdAndTenantId), confirmando que é desvio do padrão.
 - **Cenário de falha:** Usuário autenticado do tenant A (qualquer role, até SELLER) chama GET /api/v1/tenants/{tenantA}/units/{unitDoTenantB}/customers — validateAccess(tenantA) passa (bate com o JWT) e findAllByUnitId(unitDoTenantB) devolve todos os associados (nome, e-mail, telefone, CPF, endereço) de outra operadora. PUT/DELETE nos mesmos paths alteram/soft-deletam dados do tenant B; POST .../interactions grava interações no tenant B.
@@ -82,9 +94,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `dashboard`
 
-#### P0 · IDOR cross-tenant: unitId do query param nunca é validado contra o tenant
+#### ✅ RESOLVIDO · P0 · IDOR cross-tenant: unitId do query param nunca é validado contra o tenant
 
 `dashboard/application/service/DashboardService.java:61` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — `DashboardController.getDashboard` agora chama `validateUnitAccess(tenantId, unitId)` quando `unitId != null` (e `validateAccess(tenantId)` no ramo tenant-wide), amarrando o `unitId` do query param ao tenant e ao claim `unit_ids`. **Observação:** o achado irmão P1 "SELLER vê métricas do tenant inteiro" (escopo `ownedBySeller` no service quando `unitId` é nulo) **continua aberto** — não faz parte deste fix.
 
 - **Problema:** O `unitId` chega como `@RequestParam` opcional no DashboardController (linha 32) e é repassado direto ao service. `tenantAccessValidator.validateAccess(tenantId)` valida apenas o tenant do path. Quando `unitId != null`, TODAS as queries do ramo de unidade filtram somente por `unit_id`, sem tenant: `contractRepository.countByUnitIdAndStatus(unitId, ...)` (L62), `quotationRepository.countByUnitIdAndStatus(...)` (L63), `sinistroRepository.countByUnitIdAndStatus(...)` (L64/82-83/115), `customerRepository.countByUnitId(unitId)` (L65) e `countByUnitIdAndStatusAndCreatedAtBetween` (L93). São derived queries confirmadas nos repositórios (ex.: ContractRepository.java:29, CustomerRepository.java:35) — nenhuma tem cláusula de tenant. Em nenhum ponto se verifica que a Unit pertence ao tenant do JWT, nem que está nos `unit_ids` do usuário (CustomUserDetails.getUnitIds existe mas não é consultado).
 - **Cenário de falha:** Usuário autenticado do tenant A (qualquer role, até SELLER) chama GET /api/v1/tenants/{tenantA}/dashboard?unitId=<UUID de uma unit do tenant B>. validateAccess(tenantA) passa (bate com o JWT) e a resposta retorna contratos ativos, cotações por status, sinistros por status e total de associados da unidade do tenant B — vazamento de métricas de negócio entre operadoras concorrentes. UUIDs de unit vazam em URLs, logs e integrações (ex.: phone_number_id→Unit no WhatsApp).
@@ -92,9 +106,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `pricing`
 
-#### P0 · IDOR cross-tenant: listActive/update/delete confiam no unitId do path sem validar que a Unit pertence ao tenant
+#### ✅ RESOLVIDO · P0 · IDOR cross-tenant: listActive/update/delete confiam no unitId do path sem validar que a Unit pertence ao tenant
 
 `pricing/application/service/PricingRuleService.java:32` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — `list`/`create`/`update`/`delete` do `PricingRuleController` migrados para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** O controller chama tenantAccessValidator.validateAccess(tenantId) (que só compara o tenant do path com o do JWT) e então delega passando apenas unitId: listActive(unitId) usa findAllByUnitIdAndActiveTrue(unitId) (linha 33), e update/delete usam findByIdAndUnitId(ruleId, unitId) (linhas 66 e 85) — nenhum deles verifica que a Unit pertence ao tenantId validado. O padrão correto existe no próprio create (linha 43: unitRepository.findByIdAndTenantId(unitId, tenantId)) e é o padrão do resto do codebase (SellerService, VehicleService, BlacklistService, UnitService etc.), mas foi omitido nos outros três métodos. Viola o invariante 'NUNCA confiar em tenantId/unitId do path sem validar'.
 - **Cenário de falha:** ADMIN do tenant A (JWT tenant_id=A) chama GET/PUT/DELETE /api/v1/tenants/A/units/{unitId-do-tenant-B}/pricing-rules[/{ruleId}]. validateAccess(A) passa porque o tenant do path bate com o JWT; o service então lista todas as regras de preço da unidade do tenant B, ou altera/desativa (delete = soft-delete) uma regra de precificação do concorrente, corrompendo os preços gerados nas cotações dele.
@@ -102,9 +118,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `quotation`
 
-#### P0 · IDOR cross-tenant via unitId em list/getById/updateStatus — unit do path nunca é validada contra o tenant
+#### ✅ RESOLVIDO · P0 · IDOR cross-tenant via unitId em list/getById/updateStatus — unit do path nunca é validada contra o tenant
 
 `quotation/application/service/QuotationService.java:138` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — todos os handlers do `QuotationController` (`create`/`list`/`getById`/`updateStatus`) migrados para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** Em `list` (linha 138), `getById` (linha 156) e `updateStatus` (linha 170 via `findByIdAndUnitId`), o `unitId` vindo do path é usado diretamente em `DataScopeSpecs.inUnit(unitId)` / `findByIdAndUnitId(id, unitId)` sem nunca verificar que a unidade pertence ao `tenantId` validado. `TenantAccessValidator.validateAccess` (chamado no controller) só compara o `tenantId` do path com o do JWT — o `unitId` é confiado cegamente. `DataScopeSpecs.inUnit` filtra apenas `unit.id = :unitId`, sem cláusula de tenant. Apenas `create` faz o certo (`findUnitOrThrow(unitId, tenantId)`, linha 68). Nada mais no pipeline (JwtAuthenticationFilter, interceptor) valida unit — o claim `unit_ids` do JWT existe mas não é usado em lugar nenhum das rotas de quotation.
 - **Cenário de falha:** Usuário autenticado do tenant A (qualquer role, até SELLER — que resolve o próprio sellerId mas o filtro de unit continua cruzado) chama `GET /api/v1/tenants/{tenantA}/units/{unitDoTenantB}/quotations`: `validateAccess(tenantA)` passa (bate com o JWT) e a query retorna todas as cotações do tenant B naquela unit — nomes, e-mails, telefones, CPD/placa de associados de outra operadora. Pior: com os IDs obtidos, `PUT .../quotations/{id}/status` opera sobre a cotação do tenant B (aprovar/rejeitar/converter, inclusive gerando contrato no tenant da vítima).
@@ -122,9 +140,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `sinistro`
 
-#### P0 · unitId do path nunca é validado contra o tenant — IDOR cross-tenant de leitura e escrita em todo o módulo
+#### ✅ RESOLVIDO · P0 · unitId do path nunca é validado contra o tenant — IDOR cross-tenant de leitura e escrita em todo o módulo
 
 `sinistro/application/service/SinistroService.java:70` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — todos os 7 handlers do `SinistroController` (incl. upload/download/delete de documentos) migrados para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** O controller só chama tenantAccessValidator.validateAccess(tenantId), que valida apenas o tenantId do path contra o JWT (TenantAccessValidator.java:12-24). O unitId do path nunca é verificado — nem que pertence ao tenant, nem contra o claim unit_ids do JWT. Todas as operações do service escopam SOMENTE por unitId: create usa contractRepository.findByIdAndUnitId (linha 70, sem filtro de tenant), list usa DataScopeSpecs.inUnit(unitId) (linha 100, que filtra só unit.id — DataScopeSpecs.java:11-13), getById/updateStatus/addDocument/downloadDocument/deleteDocument usam findByIdAndUnitId via findSinistroOrThrow (linha 272-275). Os demais módulos do sistema resolvem isso com unitRepository.findByIdAndTenantId(unitId, tenantId) (ex.: VehicleService.java:33, BlacklistService.java:39, QuotationService.java:241, FinancialEntryService.java:181) — o módulo sinistro é o desvio. Efeito colateral adicional no create: generateClaimNumber(tenantId) usa o tenant do path, mas o sinistro é salvo com tenant = contract.getTenant() (linha 80), então num ataque a sequência é calculada contra o tenant errado, podendo colidir com uq_claim_number_tenant.
 - **Cenário de falha:** Usuário OWNER/ADMIN/MANAGER autenticado no tenant A descobre/enumera um unitId do tenant B e chama GET /api/v1/tenants/{A}/units/{unitB}/sinistros — validateAccess(A) passa (é o próprio tenant do JWT), inUnit(unitB) retorna a página inteira de sinistros do tenant B com nome, CPF do associado e placa do veículo. O mesmo vale para PUT /{sinistroId}/status (altera status de sinistro de outro tenant, aprova/nega/paga), POST com contractId do tenant B (cria sinistro em contrato alheio e recebe CPF/placa na resposta), e download de documentos (laudos, BOs) de outro tenant.
@@ -132,9 +152,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `vehicle`
 
-#### P0 · unitId do path nunca validado contra o tenant no lookup — leitura cross-tenant de pricing rules e blacklist
+#### ✅ RESOLVIDO · P0 · unitId do path nunca validado contra o tenant no lookup — leitura cross-tenant de pricing rules e blacklist
 
 `vehicle/api/VehicleLookupController.java:34` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — `VehicleLookupController.lookup` migrado para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids` antes de consultar blacklist/pricing.
 
 - **Problema:** O handler `lookup` chama `tenantAccessValidator.validateAccess(tenantId)` (que valida apenas o tenant do JWT), mas repassa o `unitId` do path direto ao service sem verificar que a Unit pertence ao tenant. `VehicleLookupService.lookup` usa esse unitId em `blacklistService.isBlacklisted(unitId, ...)` (linha 87) e `pricingRuleService.findMatchingRule(unitId, ...)` (linha 108), e ambos os repositórios filtram SOMENTE por unit_id — sem join com tenant. Compare com `VehicleService.create` e `BlacklistService.create`, que corretamente fazem `unitRepository.findByIdAndTenantId(unitId, tenantId)`. Além do vazamento cross-tenant, um SELLER também consegue consultar pricing de units do próprio tenant às quais não está associado (o `unit_ids` do JWT em CustomUserDetails nunca é checado aqui). Viola o invariante 'NUNCA confiar em tenantId/unitId do path sem validar'.
 - **Cenário de falha:** Usuário autenticado do tenant A (qualquer role, inclusive SELLER) faz POST /api/v1/tenants/{tenantA}/units/{unitDoTenantB}/vehicles/lookup com uma placa válida. validateAccess passa (tenantA bate com o JWT), e a resposta retorna a regra de preço da unit do tenant B aplicada ao veículo (mensalidade, taxa de adesão, faixas FIPE — dado comercial sensível do concorrente), além de permitir sondar a blacklist daquela unit.
@@ -268,9 +290,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `financial`
 
-#### P1 · unitId do path não é validado contra o tenant em list/getById/updateStatus — IDOR entre unidades e entre tenants
+#### ✅ RESOLVIDO · P1 · unitId do path não é validado contra o tenant em list/getById/updateStatus — IDOR entre unidades e entre tenants
 
 `financial/application/service/FinancialEntryService.java:112` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — todos os handlers do `FinancialEntryController` (`create`/`list`/`getById`/`updateStatus`) migrados para `validateUnitAccess(tenantId, unitId)`, que amarra `unitId` ao tenant (`UnitRepository.existsByIdAndTenantId`) e restringe MANAGER/SELLER ao claim `unit_ids`.
 
 - **Problema:** O controller chama tenantAccessValidator.validateAccess(tenantId), mas o service de leitura/escrita recebe apenas unitId e escopa somente por ele (DataScopeSpecs.inUnit e findByIdAndUnitId). Em nenhum momento list(), getById() e updateStatus() verificam que a Unit do path pertence ao tenant do JWT — o próprio módulo é inconsistente: create() valida via findUnitOrThrow(unitId, tenantId) (linha 48), mas os outros três handlers não. Também não há qualquer enforcement do claim unit_ids do JWT (JwtTokenProvider o emite, mas nada o consome), então um MANAGER da unidade X lê e altera lançamentos da unidade Y do mesmo tenant. Viola diretamente o invariante do CLAUDE.md: 'NUNCA confiar em tenantId/unitId do path sem validar'.
 - **Cenário de falha:** Usuário MANAGER do tenant A (JWT tenant_id=A) chama PUT /api/v1/tenants/{A}/units/{unitId-do-tenant-B}/financial-entries/{entryId}/status com {"status":"CANCELADO","cancellationReason":"..."}. validateAccess(A) passa (path tenant == JWT tenant); findByIdAndUnitId(entryId, unitId-B) encontra o lançamento do tenant B e o cancela — escrita cross-tenant em dado financeiro. Variante mais fácil: MANAGER da unidade X do próprio tenant lista/paga/cancela lançamentos da unidade Y trocando o unitId na URL.
@@ -314,9 +338,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** ADMIN do tenant A faz POST /api/v1/tenants/{A}/sellers com email de qualquer usuário da plataforma (ex.: OWNER do tenant B) e uma senha qualquer. Resposta 201 revela o nome completo e o telefone reais do usuário do tenant B (oráculo de enumeração + vazamento de PII cross-tenant), e o usuário do tenant B passa a ter role SELLER no tenant A sem saber. Além disso, o admin acredita que definiu a senha do vendedor, mas a senha antiga do usuário permanece.
 - **Correção:** Ao encontrar um User existente, exigir fluxo explícito de convite (ou ao menos rejeitar com erro genérico sem ecoar dados do usuário). Nunca retornar fullName/phone de um User pré-existente na resposta de criação; validar/atualizar dados apenas para usuários recém-criados.
 
-#### P1 · GET /units/{unitId}/sellers sem @PreAuthorize expõe e-mails e telefones de vendedores a qualquer role, inclusive SELLER
+#### ✅ RESOLVIDO · P1 · GET /units/{unitId}/sellers sem @PreAuthorize expõe e-mails e telefones de vendedores a qualquer role, inclusive SELLER
 
 `account/api/UnitController.java:108` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `ce6650a`** (branch `fix/idor-unit-access`, 2026-07-08) — adicionado `@PreAuthorize("hasAnyRole('OWNER','ADMIN','MANAGER')")` ao `listSellers` (SELLER não vê mais e-mail/telefone de vendedores) e o handler passou a chamar `validateUnitAccess(tenantId, unitId)`, amarrando `unitId` ao tenant.
 
 - **Problema:** O endpoint listSellers (linhas 107-113) chama sellerService.listByUnit mas é o único endpoint de vendedores sem @PreAuthorize — todos os demais do módulo exigem OWNER/ADMIN(/MANAGER), e o equivalente SellerController.list exige hasAnyRole('OWNER','ADMIN','MANAGER'). Com method security habilitada mas sem anotação, basta estar autenticado no tenant. SellerResponse inclui email, phone, assignmentCount e deactivationReason.
 - **Cenário de falha:** Usuário com role SELLER (que não pode chamar GET /tenants/{id}/sellers, 403) chama GET /api/v1/tenants/{tenantId}/units/{unitId}/sellers e recebe 200 com a lista completa de vendedores da unidade, incluindo e-mails e telefones pessoais — bypass do RBAC pretendido para o mesmo recurso.
