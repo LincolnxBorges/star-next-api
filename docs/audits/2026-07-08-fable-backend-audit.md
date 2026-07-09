@@ -4,18 +4,16 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  (3 de 6 correções de causa-raiz concluídas)
-> - **Fix #1 — `validateUnitAccess` — na `main`** (PR #1). Resolve **8 P0 + 2 P1** de IDOR de `unitId`
->   (blacklist, contract, customer, dashboard, pricing, quotation, sinistro, vehicle, financial, seller).
-> - **Fix #2 — bean `RoleHierarchy` — na `main`** (PR #3). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN
->   bloqueado por `@PreAuthorize` (CustomUserDetails, audit-logs, pricing). Verificado em runtime.
-> - **Fluxo público de cotação — na `main`** (Fix #6, parcial): **1 P0** (PII não-destrutiva, PR #5) + **1 P1**
->   (pricing recomputado server-side, PR #6).
-> - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7, aguardando merge). Resolve **3 P2** (evento antes do
->   commit, listeners `@EventListener`, `notificationExecutor` sem política de rejeição).
+> ### ✅ Status de correção  (5 de 6 correções de causa-raiz concluídas — todas na `main`)
+> - **Fix #1 — `validateUnitAccess`** (PR #1). Resolve **8 P0 + 2 P1** de IDOR de `unitId`.
+> - **Fix #2 — bean `RoleHierarchy`** (PR #3). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN bloqueado por `@PreAuthorize`. Verificado em runtime.
+> - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7). Resolve **3 P2** (evento antes do commit, `@EventListener`, executor sem política de rejeição).
+> - **Fix #5 — `GlobalExceptionHandler` completo** (PR #9). Resolve **1 P1 + 3 P2** (rebaixamento 4xx→500, IllegalState/DateTime, dep. invertida).
+> - **Fix #4 — `@Version` + numeração atômica** (PRs #10/#11). Resolve **4 P2** (lost-update em transições de status; race de contract/claim number).
+> - **Fluxo público de cotação** (Fix #6, parcial): **1 P0** (PII não-destrutiva, PR #5) + **1 P1** (pricing server-side, PR #6).
 >
-> Restam **2 P0** (WhatsApp Flows: LazyInit + NPE `completeSession`), as correções de causa-raiz **#4–#5**,
-> a parte WhatsApp/credenciais do **#6** e os demais P1/P2. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
+> Restam **2 P0** (WhatsApp Flows: LazyInit + NPE `completeSession`), a parte WhatsApp/credenciais do **#6**,
+> follow-ups de concorrência (refresh token, round-robin) e os demais P1/P2. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -30,8 +28,8 @@ Os handlers chamam `tenantAccessValidator.validateAccess(tenantId)`, que só con
 1. **✅ `validateUnitAccess(tenantId, unitId)` obrigatório** — _resolveu: 8 P0 + 2 P1._ **Feito em `ce6650a`.** Criado no `TenantAccessValidator` (confere `Unit.tenant.id == tenantId` via `existsByIdAndTenantId` e, p/ MANAGER/SELLER, `unitId ∈ unit_ids` do JWT) e chamado em todo handler namespaced por unidade. Tornar a skill `star-multitenant-review` gate de PR.
 2. **✅ Bean `RoleHierarchy`** — _resolveu: 403 indevidos (PLATFORM_ADMIN) — 1 P1 + 2 P2._ **Feito em `cb5fa95` (PR #3).** `PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER` publicado no `SecurityConfig` — no Spring Security 7.0.3 basta o bean (method security auto-detecta), fazendo o bypass já existente no validator funcionar em todo `@PreAuthorize`. Verificado em runtime (audit-logs → 200).
 3. **✅ Efeitos de status via `@TransactionalEventListener(AFTER_COMMIT)`** — _resolveu: notificação fantasma — 3 P2._ **Feito no PR #7.** Contract/Sinistro notification listeners → `@TransactionalEventListener(AFTER_COMMIT)` + `@Async`; auditoria síncrona permanece; `notificationExecutor` com rejection handler + shutdown gracioso.
-4. **`@Version` no `BaseEntity`** — _resolve: lost updates + races._ Resolve transições de status, rotação de refresh token e round-robin. Trocar `MAX+1` de número de contrato/sinistro por sequence ou `SELECT … FOR UPDATE`.
-5. **Completar o `GlobalExceptionHandler`** — _resolve: 500 falsos no Sentry._ Handlers p/ `HttpMessageNotReadable`, type mismatch, `ConstraintViolation`, `IllegalStateException`→409, `DateTimeException`→400. Mover `ExternalApiException` p/ `shared/exception`.
+4. **✅ `@Version` no `BaseEntity` + numeração atômica** — _resolveu: lost updates + races de numeração — 4 P2._ **Feito nos PRs #10 (Parte A) e #11 (Parte B).** `@Version` (V38, 21 tabelas) → optimistic locking nas transições de status (2ª escrita concorrente → 409); `MAX+1` de contract/claim number trocado por contador atômico `number_sequence` + upsert `ON CONFLICT ... RETURNING` (V39, com seed do MAX atual). **Follow-ups próprios (fora do #4):** rotação de refresh token (UPDATE atômico) e round-robin GET-cria-no-read — o `@Version` mitiga mas não é o fix limpo.
+5. **✅ Completar o `GlobalExceptionHandler`** — _resolveu: 500 falsos no Sentry — 1 P1 + 3 P2._ **Feito no PR #9.** Handlers p/ `HttpMessageNotReadable`/type mismatch/`ConstraintViolation`/`DateTimeException`→400, `IllegalStateException`→409, e `ErrorResponseException` preservando 4xx do framework. `ExternalApiException` movida p/ `shared/exception`.
 6. **🟡 Não confiar em dado do cliente** — _fluxo público ✅ (PRs #5/#6); WhatsApp/credenciais pendente._ **Feito:** upsert por e-mail/CPF não-destrutivo (P0) + pricing recomputado server-side (P1) no fluxo público. **Pendente:** sessão do WhatsApp Flow server-side; cifrar credenciais Meta em repouso.
 
 ---
@@ -395,9 +393,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Platform admin autenticado chama GET /api/v1/tenants/{qualquer}/units/{u}/quotations (hasAnyRole('OWNER','ADMIN','MANAGER','SELLER')) → AccessDeniedException → 403, apesar de o TenantAccessValidator permitir. Suporte da plataforma não consegue operar nenhum tenant.
 - **Correção:** Ou registrar um bean RoleHierarchy (PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER), ou fazer getAuthorities() retornar ROLE_PLATFORM_ADMIN + ROLE_{role}, ou padronizar 'PLATFORM_ADMIN' em todos os hasAnyRole. Escolher um mecanismo e aplicar globalmente.
 
-#### P1 · Catch-all de Exception no GlobalExceptionHandler rebaixa erros 4xx do framework para 500
+#### ✅ RESOLVIDO · P1 · Catch-all de Exception no GlobalExceptionHandler rebaixa erros 4xx do framework para 500
 
 `shared/exception/GlobalExceptionHandler.java:69` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/global-exception-handler`** (PR #9, Fix #5, 2026-07-09) — adicionados handlers explícitos: `HttpMessageNotReadable`/`MethodArgumentTypeMismatch`/`ConstraintViolation`/`DateTimeException` → 400, `IllegalStateException` → 409, e `ErrorResponseException` preservando o status das exceções web do Spring (404/405/406/415) que o catch-all rebaixava a 500. Teste `GlobalExceptionHandlerTest`.
 
 - **Problema:** O advice não estende ResponseEntityExceptionHandler nem trata HttpMessageNotReadableException, MethodArgumentTypeMismatchException, MissingServletRequestParameterException, ConstraintViolationException, HttpRequestMethodNotSupportedException e NoResourceFoundException. Como o ExceptionHandlerExceptionResolver roda antes dos resolvers padrão, o @ExceptionHandler(Exception.class) captura todas elas e devolve 500 com log.error — quebrando o contrato de status do próprio projeto e poluindo o Sentry com falsos erros.
 - **Cenário de falha:** Cliente autenticado envia JSON malformado em POST /api/v1/tenants/{id}/units/{u}/quotations → HttpMessageNotReadableException → resposta 500 "An unexpected error occurred" (deveria ser 400) + evento de erro no Sentry. Igual para UUID inválido no path (MethodArgumentTypeMismatchException → 500 em vez de 400) e rota inexistente (NoResourceFoundException → 500 em vez de 404).
@@ -625,9 +625,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `contract`
 
-#### P2 · Race condition na geração do contract_number — MAX+1 sem lock causa 409 espúrio na conversão de cotações concorrentes
+#### ✅ RESOLVIDO · P2 · Race condition na geração do contract_number — MAX+1 sem lock causa 409 espúrio na conversão de cotações concorrentes
 
 `contract/application/service/ContractService.java:140` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/atomic-number-sequence`** (PR #11, Fix #4 Parte B, 2026-07-09) — `MAX+1` trocado por contador atômico `number_sequence(tenant, scope, year, counter)` via `INSERT ... ON CONFLICT DO UPDATE SET counter = counter + 1 RETURNING counter` (`NumberSequenceRepository.nextValue`, lock de linha do Postgres). Migration V39 com seed do MAX atual p/ não colidir. Teste `NumberSequenceRepositoryTest`.
 
 - **Problema:** generateContractNumber faz read-then-increment: findMaxSequenceForTenantAndYear (SELECT MAX ... em ContractRepository.java:31-33) e depois +1, sem lock pessimista, sequence de banco ou retry. Duas conversões de cotação simultâneas no mesmo tenant leem o mesmo MAX e geram o mesmo número (ex.: 2026-0042). A constraint uq_contract_number_tenant (V25__create_contracts_table.sql:19) impede duplicata, mas a transação perdedora estoura DataIntegrityViolationException no commit → HTTP 409 "Registro já existe ou restrição violada", revertendo também a transição APPROVED→CONVERTED da cotação (mesma transação de QuotationService.updateStatus) — depois de o QuotationStatusChangedEvent já ter disparado notificação assíncrona ao cliente.
 - **Cenário de falha:** Dois vendedores/admins convertem cotações diferentes do mesmo tenant no mesmo instante: ambos leem MAX=41, ambos tentam gravar 2026-0042; o segundo commit falha com 409 sem relação com dado duplicado do usuário, a cotação dele volta a APPROVED, mas o associado já recebeu e-mail/WhatsApp de "cotação convertida".
@@ -641,9 +643,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** GET /contracts?status=ACTIVE&customerId=<uuid-do-associado-X> retorna TODOS os contratos ativos da unidade, não só os do associado X. Um frontend que monta a tela "contratos ativos do associado" exibe contratos de outros clientes; um consumidor SELLER não vaza dados (ownedBySeller ainda aplica), mas MANAGER/ADMIN recebem resultado errado e podem agir sobre o contrato do associado errado.
 - **Correção:** Trocar o else-if por dois ifs independentes: `if (status != null) spec = spec.and(withStatus(status)); if (customerId != null) spec = spec.and(withCustomerId(customerId));`.
 
-#### P2 · IllegalStateException em createFromQuotation vira 500 genérico — fora do padrão do GlobalExceptionHandler
+#### ✅ RESOLVIDO · P2 · IllegalStateException em createFromQuotation vira 500 genérico — fora do padrão do GlobalExceptionHandler
 
 `contract/application/service/ContractService.java:38` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/global-exception-handler`** (PR #9, Fix #5, 2026-07-09) — `IllegalStateException` agora é mapeada para 409 (log WARN) no `GlobalExceptionHandler`, em vez de cair no catch-all 500.
 
 - **Problema:** O guard `existsByQuotationId` lança IllegalStateException("Contract already exists for this quotation"), mas o GlobalExceptionHandler não tem handler para IllegalStateException — cai no handler genérico Exception→500 "An unexpected error occurred" (GlobalExceptionHandler.java:69-74), com log de ERROR e possivelmente alerta no Sentry. O padrão do projeto para regra de negócio violada é IllegalArgumentException→400 (ou deixar a constraint uq_contract_quotation gerar DataIntegrityViolationException→409).
 - **Cenário de falha:** Estado residual (ex.: contrato criado mas cotação revertida por falha parcial anterior, ou dupla submissão em janela de corrida onde a primeira já commitou) faz o cliente receber 500 Internal Server Error em vez de um 4xx explicável, e o incidente aparece como erro de servidor no monitoramento.
@@ -703,9 +707,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `dashboard`
 
-#### P2 · month/year inválidos geram 500 (DateTimeException não mapeada) em vez de 400
+#### ✅ RESOLVIDO · P2 · month/year inválidos geram 500 (DateTimeException não mapeada) em vez de 400
 
 `dashboard/application/service/DashboardService.java:38` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/global-exception-handler`** (PR #9, Fix #5, 2026-07-09) — handler de `DateTimeException` → 400 adicionado ao `GlobalExceptionHandler`.
 
 - **Problema:** `YearMonth.of(year, month)` lança `java.time.DateTimeException` para month fora de 1-12 ou year fora do range. DateTimeException não estende IllegalArgumentException, então não cai no handler de 400 do GlobalExceptionHandler (linha 29) — cai no handler genérico `Exception` (linha 69), retornando 500 'Internal Server Error' e logando como erro não tratado (poluindo Sentry). O controller (linhas 30-38) não valida os params (sem @Min/@Max, sem @Validated na classe).
 - **Cenário de falha:** GET /api/v1/tenants/{id}/dashboard?month=13&year=2026 → HTTP 500 + evento no Sentry, quando o contrato do projeto (IllegalArgumentException→400) exige 400 Bad Request para entrada inválida.
@@ -737,9 +743,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `financial`
 
-#### P2 · updateStatus sem controle de concorrência — dupla transição concorrente gera eventos/auditoria duplicados e estado inconsistente
+#### ✅ RESOLVIDO · P2 · updateStatus sem controle de concorrência — dupla transição concorrente gera eventos/auditoria duplicados e estado inconsistente
 
 `financial/application/service/FinancialEntryService.java:128` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/optimistic-locking`** (PR #10, Fix #4 Parte A, 2026-07-09) — `@Version` no `BaseEntity` faz a segunda transição concorrente falhar com `OptimisticLockingFailureException` → 409 (em vez de lost update). Combinado com o Fix #3 (notificação em AFTER_COMMIT + auditoria síncrona na mesma tx), a transição revertida não dispara evento/auditoria duplicados. Teste `OptimisticLockingTest`.
 
 - **Problema:** BaseEntity não tem @Version e updateStatus não usa lock. Duas transações concorrentes leem o mesmo lançamento em PENDENTE, ambas passam em validateStatusTransition e ambas salvam e publicam FinancialEntryStatusChangedEvent. Como o save escreve todas as colunas, a última transação vence por inteiro.
 - **Cenário de falha:** Requisição 1 marca PAGO (seta paidAt) e requisição 2 marca CANCELADO ao mesmo tempo: ambas leem status=PENDENTE, ambas validam, tx2 commita por último → lançamento final CANCELADO com paidAt nulo, mas a trilha de auditoria registra DUAS mudanças a partir de PENDENTE (PENDENTE→PAGO e PENDENTE→CANCELADO), e um evento de pagamento foi publicado para um lançamento que terminou cancelado. Mesmo problema com dois PAGO simultâneos: auditoria duplicada.
@@ -837,9 +845,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `quotation`
 
-#### P2 · Transições concorrentes sem lock otimista — lost update e trilha de auditoria contraditória
+#### ✅ RESOLVIDO · P2 · Transições concorrentes sem lock otimista — lost update e trilha de auditoria contraditória
 
 `quotation/application/service/QuotationService.java:169` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/optimistic-locking`** (PR #10, Fix #4 Parte A, 2026-07-09) — `@Version` no `BaseEntity` (V38, 21 tabelas) faz o optimistic locking valer para toda transição de status; a segunda escrita concorrente da mesma linha falha com 409 em vez de sobrescrever silenciosamente.
 
 - **Problema:** `updateStatus` faz read-validate-write sem `@Version` na entidade (Quotation não tem lock otimista) nem lock pessimista. Duas transações concorrentes leem a mesma cotação PENDING, ambas passam em `validateStatusTransition`, ambas gravam e ambas publicam `QuotationStatusChangedEvent` — last-commit-wins. A corrida APPROVED→CONVERTED duplicada é parcialmente mitigada pelo `uq_contract_quotation` (V25), que degrada em DataIntegrityViolation 409, mas a corrida PENDING→APPROVED vs PENDING→REJECTED não tem nenhuma proteção.
 - **Cenário de falha:** Dois gestores abrem a mesma cotação PENDING; um clica em rejeitar e outro em aprovar quase simultaneamente. Ambas as requisições retornam 200, o audit log registra PENDING→REJECTED e PENDING→APPROVED (duas entradas com o mesmo oldStatus), e o estado final depende de qual commit chegou por último — uma cotação com rejectionReason preenchido pode terminar APPROVED.
@@ -971,9 +981,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `sinistro`
 
-#### P2 · Race condition na geração do claim number (MAX+1 sem lock) causa 409 em criações concorrentes
+#### ✅ RESOLVIDO · P2 · Race condition na geração do claim number (MAX+1 sem lock) causa 409 em criações concorrentes
 
 `sinistro/application/service/SinistroService.java:245` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/atomic-number-sequence`** (PR #11, Fix #4 Parte B, 2026-07-09) — mesmo contador atômico `number_sequence` (scope `CLAIM`) via upsert `ON CONFLICT DO UPDATE ... RETURNING`, no lugar do `MAX+1`. V39 semeia o MAX atual dos sinistros.
 
 - **Problema:** generateClaimNumber faz SELECT MAX(sequence)+1 (findMaxSequenceForTenantAndYear, SinistroRepository.java:32-34) sem qualquer lock ou serialização. Duas transações concorrentes leem o mesmo MAX e tentam inserir o mesmo claim_number; a constraint uq_claim_number_tenant (V26, linha 22) rejeita a segunda com DataIntegrityViolationException, que o GlobalExceptionHandler converte em 409 para uma requisição perfeitamente válida — sem retry.
 - **Cenário de falha:** Dois atendentes do mesmo tenant registram sinistros simultaneamente (ou o mesmo usuário faz double-click): ambas as transações leem MAX=41, ambas montam SIN-2026-0042; o segundo INSERT viola uq_claim_number_tenant e o usuário recebe 409 Conflict sem explicação, perdendo o formulário preenchido.
@@ -1037,9 +1049,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** WDAPI fica fora do ar (connection timeout). O log de erro da aplicação (e o Sentry) passa a conter o token da WDAPI em texto claro na URL; se o client for reutilizado por outro service sem catch local, o token aparece no body do 502 retornado ao usuário.
 - **Correção:** Não concatenar `e.getMessage()` cru — usar mensagem fixa ('WDAPI FIPE request failed') mantendo a causa apenas como `cause` para stacktrace, e/ou sanitizar o token da mensagem. Se a API permitir, enviar o token via header em vez de path.
 
-#### P2 · ExternalApiException no pacote vehicle.infrastructure cria dependência invertida shared -> vehicle
+#### ✅ RESOLVIDO · P2 · ExternalApiException no pacote vehicle.infrastructure cria dependência invertida shared -> vehicle
 
 `vehicle/infrastructure/ExternalApiException.java:3` · _Qualidade/Arquitetura_
+
+> ✅ **Resolvido em `fix/global-exception-handler`** (PR #9, Fix #5, 2026-07-09) — `ExternalApiException` movida para `shared/exception`; imports atualizados em `VehicleLookupService`/`WdApiFipeClient`/`PowerCrmClient`. O `GlobalExceptionHandler` não depende mais de `vehicle`.
 
 - **Problema:** `ExternalApiException` é o tipo transversal mapeado para 502 pelo `GlobalExceptionHandler` (shared/exception/GlobalExceptionHandler.java linha 4 importa `...vehicle.infrastructure.ExternalApiException`). Isso inverte a direção de dependência do DDD-lite: o módulo `shared` depende de um módulo de domínio, e qualquer outro módulo com integração externa (whatsapp, notification, FIPE futuro) que queira a semântica 502 precisa importar do módulo vehicle.
 - **Cenário de falha:** Um novo client externo (ex.: no módulo whatsapp) lança sua própria exceção ou importa a do vehicle: no primeiro caso cai no handler genérico como 500 (fora do padrão de erros do projeto); no segundo, acopla o módulo whatsapp ao módulo vehicle sem relação de domínio.
