@@ -67,7 +67,8 @@ public class ContractService {
 
         if (status != null) {
             spec = spec.and(DataScopeSpecs.withStatus(status));
-        } else if (customerId != null) {
+        }
+        if (customerId != null) {
             spec = spec.and(DataScopeSpecs.withCustomerId(customerId));
         }
 
