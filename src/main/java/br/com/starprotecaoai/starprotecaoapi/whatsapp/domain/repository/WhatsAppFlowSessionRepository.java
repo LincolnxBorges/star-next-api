@@ -24,4 +24,22 @@ public interface WhatsAppFlowSessionRepository extends JpaRepository<WhatsAppFlo
             @Param("expired") FlowSessionStatus expired,
             @Param("pending") FlowSessionStatus pending,
             @Param("now") OffsetDateTime now);
+
+    /**
+     * Reivindica a sessão para conclusão de forma atômica e idempotente: só vira PENDING→COMPLETED se ainda
+     * estiver PENDING, não-expirada, e pertencer à mesma unit/telefone do webhook. Retorna 1 se reivindicou,
+     * 0 caso contrário (inexistente/expirada/já concluída/divergente) — garante exatamente-uma conclusão sob
+     * as reentregas de webhook da Meta, evitando cotações duplicadas.
+     */
+    @Modifying
+    @Query("UPDATE WhatsAppFlowSession s SET s.status = :completed "
+            + "WHERE s.flowToken = :flowToken AND s.status = :pending AND s.expiresAt > :now "
+            + "AND s.unit.id = :unitId AND s.customerPhone = :phone")
+    int completeIfClaimable(
+            @Param("flowToken") String flowToken,
+            @Param("unitId") UUID unitId,
+            @Param("phone") String phone,
+            @Param("now") OffsetDateTime now,
+            @Param("pending") FlowSessionStatus pending,
+            @Param("completed") FlowSessionStatus completed);
 }

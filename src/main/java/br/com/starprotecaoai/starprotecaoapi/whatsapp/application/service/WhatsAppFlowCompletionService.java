@@ -9,7 +9,6 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.Quota
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.application.dto.FlowCompletionData;
-import br.com.starprotecaoai.starprotecaoapi.whatsapp.domain.entity.WhatsAppFlowSession;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.infrastructure.WhatsAppCloudApiClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.Optional;
 
 /**
  * Cria a Quotation a partir dos dados coletados pelo WhatsApp Flow.
@@ -65,10 +63,11 @@ public class WhatsAppFlowCompletionService {
             return;
         }
 
-        Optional<WhatsAppFlowSession> sessionOpt = sessionService.findByFlowToken(data.flowToken());
-        if (sessionOpt.isEmpty()) {
-            log.warn("Sessão não encontrada para flowToken={} (pode ter expirado)", data.flowToken());
-            sendErrorMessage(unit, tenant, fromPhone);
+        // Reivindica a sessão atomicamente: exige PENDING, não-expirada, e mesma unit/telefone do webhook.
+        // As reentregas de webhook da Meta viram no-op idempotente (claim=false) → sem cotação duplicada.
+        if (!sessionService.claimForCompletion(data.flowToken(), unit.getId(), fromPhone)) {
+            log.warn("Sessão do Flow não reivindicável (inexistente/expirada/já concluída ou unit/telefone "
+                    + "divergentes): flowToken={}, phone={}", data.flowToken(), fromPhone);
             return;
         }
 

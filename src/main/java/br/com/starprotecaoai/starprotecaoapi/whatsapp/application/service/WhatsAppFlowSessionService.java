@@ -85,6 +85,17 @@ public class WhatsAppFlowSessionService {
         return sessionRepository.save(session);
     }
 
+    /**
+     * Reivindica a sessão para conclusão (PENDING→COMPLETED) de forma atômica e idempotente. Retorna true se
+     * esta chamada reivindicou a sessão; false se ela não é reivindicável (inexistente/expirada/já concluída,
+     * ou unit/telefone divergentes) — nesse caso o caller deve tratar como no-op, sem criar cotação.
+     */
+    @Transactional
+    public boolean claimForCompletion(String flowToken, UUID unitId, String customerPhone) {
+        return sessionRepository.completeIfClaimable(flowToken, unitId, customerPhone,
+                OffsetDateTime.now(), FlowSessionStatus.PENDING, FlowSessionStatus.COMPLETED) == 1;
+    }
+
     @Transactional
     public void completeSession(String flowToken, UUID quotationId) {
         sessionRepository.findByFlowToken(flowToken).ifPresentOrElse(
