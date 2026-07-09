@@ -4,11 +4,15 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção
-> **Fix #1 — `validateUnitAccess` — concluído** em `ce6650a` (branch `fix/idor-unit-access`, 2026-07-08).
-> Resolve **8 P0 + 2 P1** de IDOR de `unitId` (blacklist, contract, customer, dashboard, pricing, quotation,
-> sinistro, vehicle, financial, seller). Restam **3 P0** (público PII upsert + 2 de WhatsApp Flows) e os
-> demais P1/P2. Fixes #2–#6 pendentes. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
+> ### ✅ Status de correção  (2 de 6 correções de causa-raiz concluídas — ambas na `main`)
+> - **Fix #1 — `validateUnitAccess` — concluído** (PR #1, `ce6650a`+`bb93a47`). Resolve **8 P0 + 2 P1** de
+>   IDOR de `unitId` (blacklist, contract, customer, dashboard, pricing, quotation, sinistro, vehicle,
+>   financial, seller).
+> - **Fix #2 — bean `RoleHierarchy` — concluído** (PR #3, `cb5fa95`). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN
+>   bloqueado por `@PreAuthorize` (CustomUserDetails, audit-logs, pricing). Verificado em runtime.
+>
+> Restam **3 P0** (upsert público de PII + 2 de WhatsApp Flows), as correções de causa-raiz **#3–#6** e os
+> demais P1/P2. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -21,7 +25,7 @@ Os handlers chamam `tenantAccessValidator.validateAccess(tenantId)`, que só con
 ## Correções de causa-raiz (transversais)
 
 1. **✅ `validateUnitAccess(tenantId, unitId)` obrigatório** — _resolveu: 8 P0 + 2 P1._ **Feito em `ce6650a`.** Criado no `TenantAccessValidator` (confere `Unit.tenant.id == tenantId` via `existsByIdAndTenantId` e, p/ MANAGER/SELLER, `unitId ∈ unit_ids` do JWT) e chamado em todo handler namespaced por unidade. Tornar a skill `star-multitenant-review` gate de PR.
-2. **Bean `RoleHierarchy`** — _resolve: 403 indevidos (PLATFORM_ADMIN)._ `PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER` — faz o bypass já existente no validator finalmente funcionar em todo `@PreAuthorize`.
+2. **✅ Bean `RoleHierarchy`** — _resolveu: 403 indevidos (PLATFORM_ADMIN) — 1 P1 + 2 P2._ **Feito em `cb5fa95` (PR #3).** `PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER` publicado no `SecurityConfig` — no Spring Security 7.0.3 basta o bean (method security auto-detecta), fazendo o bypass já existente no validator funcionar em todo `@PreAuthorize`. Verificado em runtime (audit-logs → 200).
 3. **Efeitos de status via `@TransactionalEventListener(AFTER_COMMIT)`** — _resolve: notificação fantasma._ E-mail/WhatsApp nunca antes do commit; auditoria síncrona permanece. Default da skill `star-event-listener`.
 4. **`@Version` no `BaseEntity`** — _resolve: lost updates + races._ Resolve transições de status, rotação de refresh token e round-robin. Trocar `MAX+1` de número de contrato/sinistro por sequence ou `SELECT … FOR UPDATE`.
 5. **Completar o `GlobalExceptionHandler`** — _resolve: 500 falsos no Sentry._ Handlers p/ `HttpMessageNotReadable`, type mismatch, `ConstraintViolation`, `IllegalStateException`→409, `DateTimeException`→400. Mover `ExternalApiException` p/ `shared/exception`.
@@ -374,9 +378,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Lead malicioso envia monthlyFee=0.01 e adesao=0.01. A cotação entra PENDING com esses valores; se o aprovador não conferir manualmente contra a tabela (a UI exibe os valores persistidos como se fossem calculados), a cotação vira contrato com mensalidade de 1 centavo.
 - **Correção:** No endpoint público, recalcular o pricing no servidor (reutilizar VehicleLookupService/PricingRuleService) a partir de placa/categoria/fipe, ignorando os valores monetários do payload — ou validar que batem com o cálculo antes de persistir.
 
-#### P1 · PLATFORM_ADMIN recebe apenas ROLE_PLATFORM_ADMIN e é bloqueado (403) por todo @PreAuthorize do sistema — invariante "cruza tenants" quebrada
+#### ✅ RESOLVIDO · P1 · PLATFORM_ADMIN recebe apenas ROLE_PLATFORM_ADMIN e é bloqueado (403) por todo @PreAuthorize do sistema — invariante "cruza tenants" quebrada
 
 `shared/security/CustomUserDetails.java:28` · _Bug/Correção_
+
+> ✅ **Resolvido em `cb5fa95`** (PR #3, branch `fix/platform-admin-role-hierarchy`, 2026-07-09) — registrado um bean `RoleHierarchy` no `SecurityConfig` (`PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER`). No Spring Security 7.0.3 basta publicar o bean (method security auto-detecta), então `ROLE_PLATFORM_ADMIN` passa a implicar todos os papéis de tenant e o bypass do `TenantAccessValidator` fica alcançável em todo endpoint anotado. **Verificado em runtime:** JWT com `role=PLATFORM_ADMIN` (só `ROLE_PLATFORM_ADMIN`) recebeu HTTP 200 em `GET /audit-logs` (`hasAnyRole('OWNER','ADMIN')`).
 
 - **Problema:** getAuthorities() retorna SOMENTE ROLE_PLATFORM_ADMIN quando platformAdmin=true, descartando o tenant role. Não existe RoleHierarchy no projeto (grep confirma) e NENHUM @PreAuthorize do código inclui 'PLATFORM_ADMIN' (todos são hasAnyRole('OWNER','ADMIN',...)). Resultado: o TenantAccessValidator (linha 15) tem um bypass explícito para platform admin cruzar tenants, mas o method security nega o acesso antes — o bypass é inalcançável em qualquer endpoint anotado. O invariante do CLAUDE.md ("PLATFORM_ADMIN cruza tenants") só funciona nos poucos endpoints sem @PreAuthorize (ex. FileController.upload).
 - **Cenário de falha:** Platform admin autenticado chama GET /api/v1/tenants/{qualquer}/units/{u}/quotations (hasAnyRole('OWNER','ADMIN','MANAGER','SELLER')) → AccessDeniedException → 403, apesar de o TenantAccessValidator permitir. Suporte da plataforma não consegue operar nenhum tenant.
@@ -506,9 +512,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Qualquer evento *StatusChangedEvent publicado sem principal autenticado — ex.: um futuro job @Scheduled que expira cotações em 7 dias, ou o fluxo WhatsApp (WhatsAppFlowCompletionService:78 já chama quotationService.create sem autenticação; se um dia disparar updateStatus/auto-conversão) — faz o insert em audit_logs violar NOT NULL de user_id, lança DataIntegrityViolationException dentro da transação do service e reverte a mudança de status inteira. O negócio quebra silenciosamente com 409 em vez de apenas perder o log.
 - **Correção:** Decidir o contrato: (a) tornar user_id nullable (nova migration V38 com ALTER TABLE audit_logs ALTER COLUMN user_id DROP NOT NULL, removendo ou mantendo a FK) para suportar ações de sistema, mantendo user_name = "SYSTEM"; ou (b) se auditoria só vale para ações humanas, remover o fallback e falhar cedo com mensagem clara. Em ambos os casos, considerar isolar o log de auditoria de falhas que revertam o negócio apenas se isso for desejado — hoje a atomicidade é convenção do projeto, então o ponto principal é o (a)/(b).
 
-#### P2 · PLATFORM_ADMIN não consegue consultar audit logs: @PreAuthorize bloqueia antes do validateAccess que o autoriza
+#### ✅ RESOLVIDO · P2 · PLATFORM_ADMIN não consegue consultar audit logs: @PreAuthorize bloqueia antes do validateAccess que o autoriza
 
 `audit/api/AuditLogController.java:31` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `cb5fa95`** (PR #3, 2026-07-09) — o bean `RoleHierarchy` faz `ROLE_PLATFORM_ADMIN` satisfazer `hasAnyRole('OWNER','ADMIN')`; o `validateAccess` já trata o cross-tenant. **Verificado em runtime:** `GET /api/v1/tenants/{id}/audit-logs` com JWT de PLATFORM_ADMIN retornou HTTP 200.
 
 - **Problema:** O endpoint GET /api/v1/tenants/{tenantId}/audit-logs usa @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')"), mas CustomUserDetails.getAuthorities() retorna exclusivamente ROLE_PLATFORM_ADMIN quando platformAdmin=true (CustomUserDetails.java:29). O invariante do projeto diz que PLATFORM_ADMIN cruza tenants, e TenantAccessValidator.validateAccess implementa exatamente isso — mas o @PreAuthorize responde 403 antes de o método executar, tornando o caminho cross-tenant do validator inalcançável neste controller. Falha fechada (sem vazamento), porém auditoria é justamente o recurso que o suporte da plataforma precisaria consultar em qualquer tenant. Apenas 1 dos @PreAuthorize do codebase inclui PLATFORM_ADMIN, então o desvio é sistêmico, mas neste endpoint o impacto funcional é direto.
 - **Cenário de falha:** Usuário com User.platformAdmin=true (JWT com platform_admin) chama GET /api/v1/tenants/{qualquer-tenant}/audit-logs para investigar um incidente → recebe 403 AccessDeniedException do @PreAuthorize, mesmo sendo o papel desenhado para cruzar tenants; o ramo isPlatformAdmin() do TenantAccessValidator nunca executa.
@@ -804,9 +812,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** PUT .../pricing-rules/{id} com {"monthlyFee": -100} retorna 409 Conflict (constraint do banco) em vez de 400 Bad Request; {"participationQuota": -500} é aceito e persiste, e a cota de participação negativa aparece nas cotações calculadas via calculatePricing.
 - **Correção:** Adicionar @PositiveOrZero em rangeMin/monthlyFee/participationQuota do UpdatePricingRuleRequest (e @PositiveOrZero em participationQuota do CreatePricingRuleRequest), mantendo os campos opcionais.
 
-#### P2 · @PreAuthorize hasAnyRole('OWNER','ADMIN') bloqueia PLATFORM_ADMIN, contradizendo o invariante de acesso cross-tenant
+#### ✅ RESOLVIDO · P2 · @PreAuthorize hasAnyRole('OWNER','ADMIN') bloqueia PLATFORM_ADMIN, contradizendo o invariante de acesso cross-tenant
 
 `pricing/api/PricingRuleController.java:30` · _Qualidade/Arquitetura_
+
+> ✅ **Resolvido em `cb5fa95`** (PR #3, 2026-07-09) — resolvido no codebase inteiro pelo bean `RoleHierarchy` (`PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER`), sem precisar editar os `hasAnyRole(...)` de cada endpoint. Os 4 endpoints de pricing (e todos os demais) passam a aceitar PLATFORM_ADMIN.
 
 - **Problema:** CustomUserDetails (linhas 28-29) concede ao platform admin somente a authority ROLE_PLATFORM_ADMIN, e não há RoleHierarchy configurada no projeto. Assim, os quatro endpoints do PricingRuleController (linhas 30, 40, 52, 64) negam acesso ao PLATFORM_ADMIN com 403 antes mesmo de chegar ao tenantAccessValidator — cujo bypass para platformAdmin (TenantAccessValidator, primeiro if) fica inalcançável. O CLAUDE.md declara que PLATFORM_ADMIN cruza tenants. É um padrão presente em quase todo o codebase (só 1 de 91 @PreAuthorize inclui PLATFORM_ADMIN), mas neste módulo significa que o suporte da plataforma não consegue corrigir regras de preço de um tenant.
 - **Cenário de falha:** Usuário com User.platformAdmin=true tenta GET /api/v1/tenants/{qualquer}/units/{unitId}/pricing-rules para dar suporte a uma operadora → 403 Forbidden pelo @PreAuthorize, embora o TenantAccessValidator tenha um bypass explícito para ele.
