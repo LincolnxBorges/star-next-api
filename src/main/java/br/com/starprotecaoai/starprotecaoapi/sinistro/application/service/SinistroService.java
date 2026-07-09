@@ -17,6 +17,7 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocu
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroDocumentRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.NumberSequenceRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,7 @@ public class SinistroService {
     );
 
     private final SinistroRepository sinistroRepository;
+    private final NumberSequenceRepository numberSequenceRepository;
     private final SinistroDocumentRepository sinistroDocumentRepository;
     private final ContractRepository contractRepository;
     private final SellerRepository sellerRepository;
@@ -52,12 +54,14 @@ public class SinistroService {
 
     @Autowired
     public SinistroService(SinistroRepository sinistroRepository,
+                           NumberSequenceRepository numberSequenceRepository,
                            SinistroDocumentRepository sinistroDocumentRepository,
                            ContractRepository contractRepository,
                            SellerRepository sellerRepository,
                            Optional<StorageService> storageService,
                            ApplicationEventPublisher eventPublisher) {
         this.sinistroRepository = sinistroRepository;
+        this.numberSequenceRepository = numberSequenceRepository;
         this.sinistroDocumentRepository = sinistroDocumentRepository;
         this.contractRepository = contractRepository;
         this.sellerRepository = sellerRepository;
@@ -243,10 +247,9 @@ public class SinistroService {
     // --- Private helpers ---
 
     private String generateClaimNumber(UUID tenantId) {
-        String year = String.valueOf(Year.now().getValue());
-        String yearPrefix = "SIN-" + year + "-%";
-        int maxSequence = sinistroRepository.findMaxSequenceForTenantAndYear(tenantId, yearPrefix);
-        return String.format("SIN-%s-%04d", year, maxSequence + 1);
+        int year = Year.now().getValue();
+        long sequence = numberSequenceRepository.nextValue(tenantId, "CLAIM", year);
+        return String.format("SIN-%d-%04d", year, sequence);
     }
 
     private void validateStatusTransition(SinistroStatus current, SinistroStatus target) {

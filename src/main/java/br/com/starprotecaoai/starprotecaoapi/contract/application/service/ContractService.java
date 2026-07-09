@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatu
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.NumberSequenceRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import jakarta.persistence.EntityNotFoundException;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public class ContractService {
 
     private final ContractRepository contractRepository;
+    private final NumberSequenceRepository numberSequenceRepository;
     private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -135,10 +137,9 @@ public class ContractService {
     // --- Private helpers ---
 
     private String generateContractNumber(UUID tenantId) {
-        String year = String.valueOf(Year.now().getValue());
-        String yearPrefix = year + "-%";
-        int maxSequence = contractRepository.findMaxSequenceForTenantAndYear(tenantId, yearPrefix);
-        return String.format("%s-%04d", year, maxSequence + 1);
+        int year = Year.now().getValue();
+        long sequence = numberSequenceRepository.nextValue(tenantId, "CONTRACT", year);
+        return String.format("%d-%04d", year, sequence);
     }
 
     private void validateStatusTransition(ContractStatus current, ContractStatus target) {
