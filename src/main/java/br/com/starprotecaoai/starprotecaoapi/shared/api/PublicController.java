@@ -4,14 +4,16 @@ import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UnitRespons
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerAddressRequest;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupRequest;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupResponse;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleResponse;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleLookupService;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.ClientCategory;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
-import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.persistence.EntityNotFoundException;
@@ -24,7 +26,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.util.UUID;
 
 @RestController
@@ -70,6 +71,18 @@ public class PublicController {
 
         Unit unit = unitRepository.findById(unitId)
                 .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada"));
+        UUID tenantId = unit.getTenant().getId();
+
+        // Recalcula veículo + pricing no servidor a partir da placa (FIPE, blacklist, limite, regra).
+        // NUNCA confiar em fipeValue/monthlyFee/adesão enviados no payload público — tudo é reautorizado aqui.
+        VehicleLookupResponse lookup = vehicleLookupService.lookup(tenantId, unitId,
+                new VehicleLookupRequest(request.plate(), request.clientCategory(), request.usageType()));
+        if (!lookup.success()) {
+            throw new IllegalArgumentException(lookup.errorMessage() != null
+                    ? lookup.errorMessage() : "Não foi possível cotar este veículo");
+        }
+        VehicleResponse vehicle = lookup.vehicle();
+        PricingCalculationResult pricing = lookup.pricing();
 
         CreateQuotationRequest quotationRequest = new CreateQuotationRequest(
                 request.customerName(),
@@ -80,15 +93,16 @@ public class PublicController {
                         request.cep(), request.street(), request.number(),
                         request.complement(), request.neighborhood(),
                         request.city(), request.state()),
-                request.plate(), request.brand(), request.model(), request.year(),
-                request.fipeValue(), request.fipeCode(), null, null,
-                request.category(), request.usageType(),
-                request.monthlyFee(), null, request.adesao(), request.adesaoComDesconto(),
+                vehicle.plate(), vehicle.brand(), vehicle.model(), vehicle.year(),
+                vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
+                vehicle.category(), request.usageType(),
+                pricing.monthlyFee(), pricing.participationQuota(),
+                pricing.adesao(), pricing.adesaoComDesconto(),
                 null, null
         );
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(quotationService.create(unit.getTenant().getId(), unitId, null, quotationRequest));
+                .body(quotationService.create(tenantId, unitId, null, quotationRequest));
     }
 
     // --- DTOs ---
@@ -98,6 +112,12 @@ public class PublicController {
             UUID tenantId, String tenantName, String tenantLogoUrl, String tenantPrimaryColor
     ) {}
 
+    /**
+     * Payload público de cotação. Só carrega o que o lead legitimamente informa: dados de contato,
+     * endereço, placa e uso. O veículo (FIPE/marca/modelo/categoria) e todo o pricing são recomputados
+     * no servidor via {@code VehicleLookupService} — valores monetários enviados pelo cliente são ignorados.
+     * {@code clientCategory} é uma dica opcional para a categorização (o servidor cai em fallback se ausente).
+     */
     public record PublicQuotationRequest(
             @NotBlank String customerName,
             String customerEmail,
@@ -110,15 +130,7 @@ public class PublicController {
             @NotBlank String city,
             @NotBlank String state,
             @NotBlank String plate,
-            @NotBlank String brand,
-            @NotBlank String model,
-            @NotBlank String year,
-            @NotNull BigDecimal fipeValue,
-            @NotBlank String fipeCode,
-            @NotNull VehicleCategory category,
             @NotNull UsageType usageType,
-            @NotNull BigDecimal monthlyFee,
-            @NotNull BigDecimal adesao,
-            @NotNull BigDecimal adesaoComDesconto
+            ClientCategory clientCategory
     ) {}
 }
