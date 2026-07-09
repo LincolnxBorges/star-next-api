@@ -5,8 +5,11 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.tags.Tag;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
 
 @Configuration
 public class OpenApiConfig {
@@ -15,8 +18,8 @@ public class OpenApiConfig {
     public OpenAPI customOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("Star Proteção API")
-                        .description("Multi-tenant whitelabel API for Star Proteção")
+                        .title("Star Next API")
+                        .description("Multi-tenant whitelabel API for Star Next")
                         .version("1.0.0"))
                 .addSecurityItem(new SecurityRequirement().addList("Bearer JWT"))
                 .components(new Components()
@@ -24,6 +27,10 @@ public class OpenApiConfig {
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")
-                                .description("Insert JWT token")));
+                                .description("Insert JWT token")))
+                .tags(List.of(
+                        new Tag().name("WhatsApp")
+                                .description("Webhooks e Data Exchange do WhatsApp Business Platform (Meta Flows)")
+                ));
     }
 }

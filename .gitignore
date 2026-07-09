@@ -38,6 +38,10 @@ out/
 
 ### Environment ###
 .env
+.env.local
+
+### Chaves RSA (nunca commitar) ###
+*.pem
 
 ### Uploads ###
 uploads/

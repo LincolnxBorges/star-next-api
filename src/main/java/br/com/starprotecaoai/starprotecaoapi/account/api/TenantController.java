@@ -83,4 +83,15 @@ public class TenantController {
         tenantService.delete(tenantId);
         return ResponseEntity.noContent().build();
     }
+
+    @Operation(summary = "Registrar Flow WhatsApp na WABA do tenant",
+               description = "Cria e faz upload do Flow JSON na WABA configurada. " +
+                             "Requer whatsappWabaId e whatsappAccessToken já configurados. " +
+                             "O Flow é criado em DRAFT — publique no Meta Flow Builder após revisar.")
+    @PostMapping("/{tenantId}/whatsapp/register-flow")
+    @PreAuthorize("hasRole('OWNER')")
+    public ResponseEntity<TenantResponse> registerWhatsAppFlow(@PathVariable UUID tenantId) {
+        tenantAccessValidator.validateAccess(tenantId);
+        return ResponseEntity.ok(tenantService.registerWhatsAppFlow(tenantId));
+    }
 }

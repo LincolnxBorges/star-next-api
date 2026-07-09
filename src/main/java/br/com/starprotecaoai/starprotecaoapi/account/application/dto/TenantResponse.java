@@ -24,5 +24,10 @@ public record TenantResponse(
     String emailFromName,
     UUID ownerId,
     boolean active,
-    OffsetDateTime createdAt
+    OffsetDateTime createdAt,
+    // WhatsApp Flows config (credentials nunca expostas — apenas flags de configuração)
+    String whatsappWabaId,
+    String whatsappFlowId,
+    boolean whatsappAccessTokenConfigured,
+    boolean whatsappAppSecretConfigured
 ) {}

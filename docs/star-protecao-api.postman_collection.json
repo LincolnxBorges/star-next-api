@@ -1,0 +1,1335 @@
+{
+  "info": {
+    "name": "Star Protecao API",
+    "description": "Collection completa com auto-login, salvamento automático de IDs e testes em todos os endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl",       "value": "http://localhost:8080" },
+    { "key": "authEmail",     "value": "admin@starprotecao.com.br" },
+    { "key": "authPassword",  "value": "Star@2026!" },
+    { "key": "token",         "value": "" },
+    { "key": "refreshToken",  "value": "" },
+    { "key": "tokenExpiry",   "value": "0" },
+    { "key": "tenantId",      "value": "b0000000-0000-0000-0000-000000000001" },
+    { "key": "unitId",        "value": "" },
+    { "key": "userId",        "value": "a0000000-0000-0000-0000-000000000001" },
+    { "key": "sellerId",      "value": "" },
+    { "key": "customerId",    "value": "" },
+    { "key": "addressId",     "value": "" },
+    { "key": "quotationId",   "value": "" },
+    { "key": "contractId",    "value": "" },
+    { "key": "sinistroId",    "value": "" },
+    { "key": "sinistroDocId", "value": "" },
+    { "key": "pricingRuleId", "value": "" },
+    { "key": "blacklistId",   "value": "" },
+    { "key": "goalId",        "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Endpoints que nao precisam de token",
+          "const PUBLIC_PATHS = [",
+          "  '/auth/login', '/auth/refresh',",
+          "  '/public/', '/actuator/', '/cep/',",
+          "  '/tenants/slug/', '/tenants/domain/'",
+          "];",
+          "const url = pm.request.url.toString();",
+          "const isPublic = PUBLIC_PATHS.some(p => url.includes(p));",
+          "if (isPublic) return;",
+          "",
+          "const token   = pm.collectionVariables.get('token');",
+          "const expiry  = parseInt(pm.collectionVariables.get('tokenExpiry') || '0');",
+          "const expired = !token || Date.now() >= expiry;",
+          "if (!expired) return;",
+          "",
+          "// Token ausente ou expirado — faz login automatico",
+          "const baseUrl  = pm.collectionVariables.get('baseUrl');",
+          "const email    = pm.collectionVariables.get('authEmail');",
+          "const password = pm.collectionVariables.get('authPassword');",
+          "",
+          "pm.sendRequest({",
+          "  url: baseUrl + '/api/v1/auth/login',",
+          "  method: 'POST',",
+          "  header: [{ key: 'Content-Type', value: 'application/json' }],",
+          "  body: { mode: 'raw', raw: JSON.stringify({ email, password, tenantId: null }) }",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) {",
+          "    console.error('[Auto-Login] Falha:', err || res.text());",
+          "    return;",
+          "  }",
+          "  const b = res.json();",
+          "  pm.collectionVariables.set('token', b.accessToken);",
+          "  pm.collectionVariables.set('refreshToken', b.refreshToken);",
+          "  // Expira 1 min antes do real (900s - 60s = 840s)",
+          "  pm.collectionVariables.set('tokenExpiry', String(Date.now() + 840000));",
+          "  if (b.userId) pm.collectionVariables.set('userId', b.userId);",
+          "  console.log('[Auto-Login] Token renovado. Expira em ~14 min.');",
+          "});"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Teste global: resposta deve ser 2xx ou 3xx",
+          "pm.test('Resposta bem-sucedida', () => {",
+          "  pm.expect(pm.response.code).to.be.below(400);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+
+    {
+      "name": "01 - Auth",
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login retorna token', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set('token', b.accessToken);",
+                  "pm.collectionVariables.set('refreshToken', b.refreshToken);",
+                  "pm.collectionVariables.set('tokenExpiry', String(Date.now() + 840000));",
+                  "if (b.userId) pm.collectionVariables.set('userId', b.userId);",
+                  "console.log('[Login] userId=' + b.userId + ' role=' + b.role);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/auth/login", "host": ["{{baseUrl}}"], "path": ["api","v1","auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{authEmail}}\",\n  \"password\": \"{{authPassword}}\",\n  \"tenantId\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refresh retorna novo token', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set('token', b.accessToken);",
+                  "pm.collectionVariables.set('refreshToken', b.refreshToken);",
+                  "pm.collectionVariables.set('tokenExpiry', String(Date.now() + 840000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/auth/refresh", "host": ["{{baseUrl}}"], "path": ["api","v1","auth","refresh"] },
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" }
+          }
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout bem-sucedido', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));",
+                  "pm.collectionVariables.set('token', '');",
+                  "pm.collectionVariables.set('tokenExpiry', '0');",
+                  "console.log('[Logout] Token apagado.');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/v1/auth/logout", "host": ["{{baseUrl}}"], "path": ["api","v1","auth","logout"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "02 - Admin (Platform)",
+      "item": [
+        {
+          "name": "Listar Tenants",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista tenants', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('Retorna content', () => pm.expect(b).to.have.property('content'));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/tenants?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","admin","tenants"],
+              "query": [{ "key": "search", "value": "", "disabled": true }, { "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+            }
+          }
+        },
+        {
+          "name": "Buscar Tenant por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant encontrado', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('ID correto', () => pm.expect(b.id).to.equal(pm.collectionVariables.get('tenantId')));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/admin/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","admin","tenants","{{tenantId}}"] }
+          }
+        },
+        {
+          "name": "Criar Tenant",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant criado', () => pm.expect(pm.response.code).to.equal(201));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('tenantId', b.id); console.log('[Tenant] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/admin/tenants", "host": ["{{baseUrl}}"], "path": ["api","v1","admin","tenants"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Nova Corretora Ltda\",\n  \"primaryColor\": \"#1E40AF\"\n}" }
+          }
+        },
+        {
+          "name": "Atualizar Tenant",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant atualizado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/admin/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","admin","tenants","{{tenantId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Corretora Atualizada\"\n}" }
+          }
+        },
+        {
+          "name": "Deletar Tenant",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant deletado', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/admin/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","admin","tenants","{{tenantId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "03 - Tenants",
+      "item": [
+        {
+          "name": "Meu Tenant (me)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Retorna tenant', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/me", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","me"] }
+          }
+        },
+        {
+          "name": "Buscar por Slug",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant encontrado por slug', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/slug/star-protecao", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","slug","star-protecao"] }
+          }
+        },
+        {
+          "name": "Buscar Tenant por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant encontrado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}"] }
+          }
+        },
+        {
+          "name": "Atualizar Tenant",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Tenant atualizado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Star Proteção\",\n  \"taxaAdesao\": 0.5,\n  \"desconto\": 10,\n  \"cnpj\": \"12.345.678/0001-90\",\n  \"phone\": \"(11) 99999-9999\",\n  \"email\": \"contato@starprotecao.com.br\",\n  \"address\": \"Av. Paulista, 1000 - Bela Vista, São Paulo/SP\"\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "04 - Units",
+      "item": [
+        {
+          "name": "Criar Unit",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Unit criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('unitId', b.id); console.log('[Unit] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Unidade SP Capital\",\n  \"address\": \"Av. Paulista, 1000\",\n  \"city\": \"São Paulo\",\n  \"state\": \"SP\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Units",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista units', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "if (b.content && b.content.length > 0 && !pm.collectionVariables.get('unitId')) {",
+            "  pm.collectionVariables.set('unitId', b.content[0].id);",
+            "  console.log('[Unit] auto-set id=' + b.content[0].id);",
+            "}"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units"],
+              "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+            }
+          }
+        },
+        {
+          "name": "Buscar Unit por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Unit encontrada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}"] }
+          }
+        },
+        {
+          "name": "Atualizar Unit",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Unit atualizada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Unidade SP Capital - Atualizada\",\n  \"state\": \"SP\"\n}" }
+          }
+        },
+        {
+          "name": "Deletar Unit",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Unit deletada', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "05 - Users",
+      "item": [
+        {
+          "name": "Criar User",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('User criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('userId', b.id); console.log('[User] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users"] },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"maria.gerente@starprotecao.com.br\",\n  \"password\": \"Senha@2026!\",\n  \"fullName\": \"Maria Gerente\",\n  \"phone\": \"(11) 98888-0001\",\n  \"role\": \"MANAGER\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Users",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista users', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users"],
+              "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+            }
+          }
+        },
+        {
+          "name": "Buscar User por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('User encontrado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}"] }
+          }
+        },
+        {
+          "name": "Atualizar User",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('User atualizado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Maria Gerente Silva\",\n  \"phone\": \"(11) 98888-0002\"\n}" }
+          }
+        },
+        {
+          "name": "Alterar Role do User",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Role alterada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}/role?role=ADMIN",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}","role"],
+              "query": [{ "key": "role", "value": "ADMIN" }]
+            }
+          }
+        },
+        {
+          "name": "Listar Units do User",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Units do user', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}/units", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}","units"] }
+          }
+        },
+        {
+          "name": "Associar User a Unit",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Associado', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}","units","{{unitId}}"] }
+          }
+        },
+        {
+          "name": "Remover User de Unit",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Removido', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}/units/{{unitId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}","units","{{unitId}}"] }
+          }
+        },
+        {
+          "name": "Deletar User",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('User deletado', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/users/{{userId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","users","{{userId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "06 - Sellers",
+      "item": [
+        {
+          "name": "Criar Seller",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Seller criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('sellerId', b.id); console.log('[Seller] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Pedro Vendas\",\n  \"email\": \"pedro.vendas@starprotecao.com.br\",\n  \"phone\": \"(11) 97777-6601\",\n  \"password\": \"Senha@2026!\",\n  \"cargo\": \"Consultor Comercial\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Sellers",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista sellers', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "if (b.content && b.content.length > 0 && !pm.collectionVariables.get('sellerId')) {",
+            "  pm.collectionVariables.set('sellerId', b.content[0].id);",
+            "}"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers"],
+              "query": [
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "status", "value": "ACTIVE", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar Seller por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Seller encontrado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/{{sellerId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","{{sellerId}}"] }
+          }
+        },
+        {
+          "name": "Atualizar Seller",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Seller atualizado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/{{sellerId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","{{sellerId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Pedro Vendas Sênior\",\n  \"phone\": \"(11) 97777-6602\",\n  \"cargo\": \"Consultor Sênior\"\n}" }
+          }
+        },
+        {
+          "name": "Alterar Status do Seller",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status alterado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/{{sellerId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","{{sellerId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"INACTIVE\",\n  \"reason\": \"Afastamento temporário\"\n}" }
+          }
+        },
+        {
+          "name": "Atualizar Units do Seller",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Units do seller atualizadas', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/{{sellerId}}/units", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","{{sellerId}}","units"] },
+            "body": { "mode": "raw", "raw": "{\n  \"unitIds\": [\"{{unitId}}\"]\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "07 - Seller Goals",
+      "item": [
+        {
+          "name": "Listar Metas",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista metas', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/goals?month=5&year=2026",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","goals"],
+              "query": [{ "key": "month", "value": "5" }, { "key": "year", "value": "2026" }]
+            }
+          }
+        },
+        {
+          "name": "Definir Meta",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Meta definida', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) pm.collectionVariables.set('goalId', b.id);"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/goals", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","goals"] },
+            "body": { "mode": "raw", "raw": "{\n  \"sellerId\": \"{{sellerId}}\",\n  \"month\": 5,\n  \"year\": 2026,\n  \"targetAccepted\": 20\n}" }
+          }
+        },
+        {
+          "name": "Deletar Meta",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Meta deletada', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/sellers/goals/{{goalId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","sellers","goals","{{goalId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "08 - Round Robin",
+      "item": [
+        {
+          "name": "Ver Configuração",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Configuração retornada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/round-robin", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","round-robin"] }
+          }
+        },
+        {
+          "name": "Atualizar Configuração",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Configuração atualizada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/round-robin", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","round-robin"] },
+            "body": { "mode": "raw", "raw": "{\n  \"method\": \"ROUND_ROBIN\",\n  \"skipOverloaded\": true,\n  \"pendingLimit\": 10\n}" }
+          }
+        },
+        {
+          "name": "Reordenar Fila",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Fila reordenada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/round-robin/queue", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","round-robin","queue"] },
+            "body": { "mode": "raw", "raw": "{\n  \"sellerIds\": [\"{{sellerId}}\"]\n}" }
+          }
+        },
+        {
+          "name": "Resetar Fila",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Fila resetada', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/round-robin/queue/reset", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","round-robin","queue","reset"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "09 - Customers",
+      "item": [
+        {
+          "name": "Criar Customer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('customerId', b.id); console.log('[Customer] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"João da Silva\",\n  \"email\": \"joao.silva@email.com\",\n  \"phone\": \"(11) 99999-8801\",\n  \"cpf\": \"529.982.247-25\",\n  \"address\": {\n    \"cep\": \"01310-100\",\n    \"street\": \"Av. Paulista\",\n    \"number\": \"1000\",\n    \"complement\": \"Apto 42\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  }\n}" }
+          }
+        },
+        {
+          "name": "Listar Customers",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista customers', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers"],
+              "query": [
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar Customer por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer encontrado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}"] }
+          }
+        },
+        {
+          "name": "Atualizar Customer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer atualizado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"João da Silva Atualizado\",\n  \"phone\": \"(11) 99999-8802\"\n}" }
+          }
+        },
+        {
+          "name": "Adicionar Endereço",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Endereço adicionado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "const addrs = b.addresses || [];",
+            "if (addrs.length > 0) pm.collectionVariables.set('addressId', addrs[addrs.length-1].id);"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}/addresses", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}","addresses"] },
+            "body": { "mode": "raw", "raw": "{\n  \"cep\": \"04538-133\",\n  \"street\": \"Av. Brigadeiro Faria Lima\",\n  \"number\": \"3477\",\n  \"neighborhood\": \"Itaim Bibi\",\n  \"city\": \"São Paulo\",\n  \"state\": \"SP\",\n  \"main\": false\n}" }
+          }
+        },
+        {
+          "name": "Listar Endereços",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista endereços', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}/addresses", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}","addresses"] }
+          }
+        },
+        {
+          "name": "Deletar Customer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer deletado', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "10 - Interactions",
+      "item": [
+        {
+          "name": "Criar Interação",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Interação criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}/interactions", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}","interactions"] },
+            "body": { "mode": "raw", "raw": "{\n  \"type\": \"LIGACAO\",\n  \"result\": \"INTERESSADO\",\n  \"description\": \"Cliente demonstrou interesse em cotar veículo novo. Agendou retorno para semana que vem.\",\n  \"scheduledFollowUp\": \"2026-06-02T10:00:00Z\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Interações",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista interações', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/customers/{{customerId}}/interactions?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","customers","{{customerId}}","interactions"],
+              "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "11 - Vehicles",
+      "item": [
+        {
+          "name": "Consultar Veículo (Lookup)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lookup retornado', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "if (b.pricing) {",
+            "  console.log('[Lookup] monthlyFee=' + b.pricing.monthlyFee + ' adesao=' + b.pricing.adesao);",
+            "}"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/vehicles/lookup", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","vehicles","lookup"] },
+            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PESSOAL\"\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "12 - Pricing Rules",
+      "item": [
+        {
+          "name": "Criar Regra de Preço",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Regra criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('pricingRuleId', b.id); console.log('[PricingRule] id=' + b.id); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules"] },
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 80000,\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0\n}" }
+          }
+        },
+        {
+          "name": "Listar Regras de Preço",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista regras', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules"] }
+          }
+        },
+        {
+          "name": "Atualizar Regra de Preço",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Regra atualizada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules/{{pricingRuleId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules","{{pricingRuleId}}"] },
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 80000,\n  \"monthlyFee\": 160.00,\n  \"participationQuota\": 12.0\n}" }
+          }
+        },
+        {
+          "name": "Deletar Regra de Preço",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Regra deletada', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules/{{pricingRuleId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules","{{pricingRuleId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "13 - Quotations",
+      "item": [
+        {
+          "name": "Criar Cotação",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('quotationId', b.id); console.log('[Quotation] id=' + b.id + ' status=' + b.status); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations"] },
+            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Maria Protegida\",\n  \"customerEmail\": \"maria.protegida@email.com\",\n  \"customerPhone\": \"(11) 99111-2233\",\n  \"customerCpf\": \"529.982.247-25\",\n  \"customerAddress\": {\n    \"cep\": \"01310-100\",\n    \"street\": \"Av. Paulista\",\n    \"number\": \"500\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  },\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": \"2022\",\n  \"color\": \"Prata\",\n  \"fuel\": \"FLEX\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PESSOAL\",\n  \"fipeValue\": 120000.00,\n  \"fipeCode\": \"005004-9\",\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0,\n  \"adesao\": 600.00,\n  \"adesaoComDesconto\": 540.00,\n  \"notes\": \"Cliente indicado por parceiro\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Cotações",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista cotações', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations"],
+              "query": [
+                { "key": "status", "value": "PENDING", "disabled": true },
+                { "key": "sellerId", "value": "", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar Cotação por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação encontrada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations/{{quotationId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations","{{quotationId}}"] }
+          }
+        },
+        {
+          "name": "Aprovar Cotação",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação aprovada', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('Status APPROVED', () => pm.expect(b.status).to.equal('APPROVED'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations/{{quotationId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations","{{quotationId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"APPROVED\"\n}" }
+          }
+        },
+        {
+          "name": "Converter para Contrato",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação convertida', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('Status CONVERTED', () => pm.expect(b.status).to.equal('CONVERTED'));",
+            "if (b.contractId) { pm.collectionVariables.set('contractId', b.contractId); console.log('[Quotation] contractId=' + b.contractId); }"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations/{{quotationId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations","{{quotationId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"CONVERTED\"\n}" }
+          }
+        },
+        {
+          "name": "Rejeitar Cotação",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação rejeitada', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('Status REJECTED', () => pm.expect(b.status).to.equal('REJECTED'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations/{{quotationId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations","{{quotationId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"REJECTED\",\n  \"rejectionReason\": \"Cliente optou por não contratar no momento\"\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "14 - Contracts",
+      "item": [
+        {
+          "name": "Listar Contratos",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista contratos', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "if (b.content && b.content.length > 0 && !pm.collectionVariables.get('contractId')) {",
+            "  pm.collectionVariables.set('contractId', b.content[0].id);",
+            "}"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/contracts?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","contracts"],
+              "query": [
+                { "key": "status", "value": "ACTIVE", "disabled": true },
+                { "key": "customerId", "value": "", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar Contrato por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Contrato encontrado', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "console.log('[Contract] number=' + b.contractNumber + ' status=' + b.status);"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/contracts/{{contractId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","contracts","{{contractId}}"] }
+          }
+        },
+        {
+          "name": "Suspender Contrato",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Contrato suspenso', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status SUSPENDED', () => pm.expect(pm.response.json().status).to.equal('SUSPENDED'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/contracts/{{contractId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","contracts","{{contractId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"SUSPENDED\",\n  \"reason\": \"Inadimplência - mensalidade em atraso\"\n}" }
+          }
+        },
+        {
+          "name": "Reativar Contrato",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Contrato reativado', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status ACTIVE', () => pm.expect(pm.response.json().status).to.equal('ACTIVE'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/contracts/{{contractId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","contracts","{{contractId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"ACTIVE\"\n}" }
+          }
+        },
+        {
+          "name": "Cancelar Contrato",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Contrato cancelado', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status CANCELLED', () => pm.expect(pm.response.json().status).to.equal('CANCELLED'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/contracts/{{contractId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","contracts","{{contractId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"CANCELLED\",\n  \"reason\": \"Solicitação do cliente\"\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "15 - Sinistros",
+      "item": [
+        {
+          "name": "Abrir Sinistro",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sinistro aberto', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) { pm.collectionVariables.set('sinistroId', b.id); console.log('[Sinistro] id=' + b.id + ' claimNumber=' + b.claimNumber); }"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros"] },
+            "body": { "mode": "raw", "raw": "{\n  \"contractId\": \"{{contractId}}\",\n  \"type\": \"COLISAO\",\n  \"description\": \"Batida traseira em semáforo. Danos no para-choque e lanterna direita.\",\n  \"occurredAt\": \"2026-05-20T14:30:00Z\",\n  \"policeReportNumber\": \"BO-2026-123456\",\n  \"estimatedAmount\": 5000.00\n}" }
+          }
+        },
+        {
+          "name": "Listar Sinistros",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista sinistros', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros"],
+              "query": [
+                { "key": "status", "value": "ABERTO", "disabled": true },
+                { "key": "type", "value": "COLISAO", "disabled": true },
+                { "key": "contractId", "value": "", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar Sinistro por ID",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sinistro encontrado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}"] }
+          }
+        },
+        {
+          "name": "Mover para Em Análise",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sinistro em análise', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status EM_ANALISE', () => pm.expect(pm.response.json().status).to.equal('EM_ANALISE'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"EM_ANALISE\"\n}" }
+          }
+        },
+        {
+          "name": "Aprovar Sinistro",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sinistro aprovado', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status APROVADO', () => pm.expect(pm.response.json().status).to.equal('APROVADO'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"APROVADO\",\n  \"approvedAmount\": 4800.00\n}" }
+          }
+        },
+        {
+          "name": "Negar Sinistro",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sinistro negado', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status NEGADO', () => pm.expect(pm.response.json().status).to.equal('NEGADO'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"NEGADO\",\n  \"denialReason\": \"Veículo fora de cobertura contratual no momento do sinistro\"\n}" }
+          }
+        },
+        {
+          "name": "Registrar Pagamento",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Pagamento registrado', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status PAGO', () => pm.expect(pm.response.json().status).to.equal('PAGO'));"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/status", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"PAGO\"\n}" }
+          }
+        },
+        {
+          "name": "Upload de Documento",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Documento enviado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "const docs = b.documents || [];",
+            "if (docs.length > 0) pm.collectionVariables.set('sinistroDocId', docs[docs.length-1].id);"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/documents", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","documents"] },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" },
+                { "key": "description", "value": "Foto do dano traseiro", "type": "text" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Download de Documento",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Download ok', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/documents/{{sinistroDocId}}/download", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","documents","{{sinistroDocId}}","download"] }
+          }
+        },
+        {
+          "name": "Deletar Documento",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Documento deletado', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/sinistros/{{sinistroId}}/documents/{{sinistroDocId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","sinistros","{{sinistroId}}","documents","{{sinistroDocId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "16 - Blacklist",
+      "item": [
+        {
+          "name": "Adicionar à Blacklist",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Entrada criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "const b = pm.response.json();",
+            "if (b.id) pm.collectionVariables.set('blacklistId', b.id);"
+          ]}}],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/blacklist", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","blacklist"] },
+            "body": { "mode": "raw", "raw": "{\n  \"brand\": \"Exemplo\",\n  \"model\": \"Modelo Restrito\",\n  \"reason\": \"Histórico de sinistros fraudulentos\"\n}" }
+          }
+        },
+        {
+          "name": "Listar Blacklist",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lista blacklist', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/blacklist", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","blacklist"] }
+          }
+        },
+        {
+          "name": "Remover da Blacklist",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Entrada removida', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+          ]}}],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/blacklist/{{blacklistId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","blacklist","{{blacklistId}}"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "17 - Dashboard",
+      "item": [
+        {
+          "name": "Dados do Dashboard",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Dashboard retornado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/dashboard?month=5&year=2026",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","dashboard"],
+              "query": [
+                { "key": "month", "value": "5" },
+                { "key": "year", "value": "2026" },
+                { "key": "unitId", "value": "{{unitId}}", "disabled": true }
+              ]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "18 - Audit Logs",
+      "item": [
+        {
+          "name": "Listar Logs de Auditoria",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Logs retornados', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/audit-logs?page=0&size=20",
+              "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","audit-logs"],
+              "query": [
+                { "key": "entityType", "value": "CONTRACT", "disabled": true },
+                { "key": "entityId", "value": "", "disabled": true },
+                { "key": "userId", "value": "", "disabled": true },
+                { "key": "startDate", "value": "2026-01-01T00:00:00Z", "disabled": true },
+                { "key": "endDate", "value": "2026-12-31T23:59:59Z", "disabled": true },
+                { "key": "page", "value": "0" }, { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "19 - Public (sem auth)",
+      "item": [
+        {
+          "name": "Buscar Unit por Slug",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Unit pública retornada', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/public/units/slug/sp-capital", "host": ["{{baseUrl}}"], "path": ["api","v1","public","units","slug","sp-capital"] }
+          }
+        },
+        {
+          "name": "Lookup Veículo (público)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Lookup público retornado', () => pm.expect(pm.response.code).to.equal(200));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/public/units/{{unitId}}/vehicles/lookup", "host": ["{{baseUrl}}"], "path": ["api","v1","public","units","{{unitId}}","vehicles","lookup"] },
+            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PESSOAL\"\n}" }
+          }
+        },
+        {
+          "name": "Criar Cotação Pública",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Cotação pública criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/public/units/{{unitId}}/quotations", "host": ["{{baseUrl}}"], "path": ["api","v1","public","units","{{unitId}}","quotations"] },
+            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Cliente Público\",\n  \"customerEmail\": \"cliente.publico@email.com\",\n  \"customerPhone\": \"(11) 91234-5678\",\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Honda\",\n  \"model\": \"Civic\",\n  \"year\": \"2021\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PESSOAL\",\n  \"fipeValue\": 95000.00,\n  \"fipeCode\": \"026013-0\",\n  \"monthlyFee\": 140.00,\n  \"participationQuota\": 10.0,\n  \"adesao\": 475.00,\n  \"adesaoComDesconto\": 427.50\n}" }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "20 - Utils",
+      "item": [
+        {
+          "name": "Consultar CEP",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('CEP retornado', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "pm.test('Tem cidade', () => pm.expect(b).to.have.property('city'));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/v1/cep/01310100", "host": ["{{baseUrl}}"], "path": ["api","v1","cep","01310100"] }
+          }
+        },
+        {
+          "name": "Health Check",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('API saudável', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Status UP', () => pm.expect(pm.response.json().status).to.equal('UP'));"
+          ]}}],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/actuator/health", "host": ["{{baseUrl}}"], "path": ["actuator","health"] }
+          }
+        }
+      ]
+    }
+
+  ]
+}

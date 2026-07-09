@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.audit.application.listener;
 import br.com.starprotecaoai.starprotecaoapi.audit.application.service.AuditLogService;
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.enums.AuditEntityType;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
@@ -66,6 +67,23 @@ public class AuditLogListener {
                 AuditEntityType.QUOTATION,
                 event.quotationId(),
                 event.quotationNumber(),
+                "STATUS_CHANGED",
+                event.oldStatus().name(),
+                event.newStatus().name(),
+                userId,
+                userName);
+    }
+
+    @EventListener
+    public void onFinancialEntryStatusChanged(FinancialEntryStatusChangedEvent event) {
+        UUID userId = getCurrentUserId();
+        String userName = getCurrentUserName();
+
+        auditLogService.log(
+                event.tenantId(),
+                AuditEntityType.FINANCIAL_ENTRY,
+                event.financialEntryId(),
+                null,
                 "STATUS_CHANGED",
                 event.oldStatus().name(),
                 event.newStatus().name(),

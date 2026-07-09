@@ -31,4 +31,11 @@ public class Unit extends BaseEntity {
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;
+
+    @Column(name = "whatsapp_phone_number_id", length = 64)
+    private String whatsappPhoneNumberId;
+
+    @Column(name = "whatsapp_enabled", nullable = false)
+    @Builder.Default
+    private boolean whatsappEnabled = false;
 }

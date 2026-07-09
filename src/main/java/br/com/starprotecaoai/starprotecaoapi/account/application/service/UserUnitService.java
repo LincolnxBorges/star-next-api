@@ -99,7 +99,9 @@ public class UserUnitService {
         return new UnitResponse(
                 unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(), unit.isActive(),
-                unit.getCreatedAt()
+                unit.getCreatedAt(),
+                unit.getWhatsappPhoneNumberId(),
+                unit.isWhatsappEnabled()
         );
     }
 }

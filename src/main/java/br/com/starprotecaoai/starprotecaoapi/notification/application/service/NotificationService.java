@@ -39,7 +39,7 @@ public class NotificationService {
         );
 
         String whatsAppMessage = String.format(
-                "Ola %s! %s (Sinistro %s). Star Protecao.",
+                "Ola %s! %s (Sinistro %s). Star Next.",
                 customerName, statusMessage, claimNumber);
         whatsAppService.send(customerPhone, whatsAppMessage);
     }
@@ -61,7 +61,7 @@ public class NotificationService {
         );
 
         String whatsAppMessage = String.format(
-                "Ola %s! %s (Contrato %s). Star Protecao.",
+                "Ola %s! %s (Contrato %s). Star Next.",
                 customerName, statusMessage, contractNumber);
         whatsAppService.send(customerPhone, whatsAppMessage);
     }

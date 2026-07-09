@@ -13,4 +13,6 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findBySlugAndTenantId(String slug, UUID tenantId);
     boolean existsBySlugAndTenantId(String slug, UUID tenantId);
     Optional<Unit> findBySlugAndActive(String slug, boolean active);
+
+    Optional<Unit> findByWhatsappPhoneNumberIdAndWhatsappEnabledTrue(String whatsappPhoneNumberId);
 }

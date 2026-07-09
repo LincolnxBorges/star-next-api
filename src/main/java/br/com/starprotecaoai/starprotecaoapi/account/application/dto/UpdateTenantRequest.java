@@ -19,5 +19,10 @@ public record UpdateTenantRequest(
     @Size(max = 9) String addressCep,
     @Size(max = 255) String emailFromAddress,
     @Size(max = 255) String emailFromName,
-    Boolean active
+    Boolean active,
+    // WhatsApp Flows — configurado pelo OWNER no painel self-service
+    @Size(max = 64) String whatsappWabaId,
+    @Size(max = 64) String whatsappFlowId,
+    String whatsappAccessToken,
+    @Size(max = 255) String whatsappAppSecret
 ) {}

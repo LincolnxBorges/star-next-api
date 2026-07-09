@@ -1,0 +1,318 @@
+{
+  "version": "6.1",
+  "screens": [
+
+    {
+      "id": "TELA_PLACA",
+      "title": "Cotação de Proteção",
+      "data": {
+        "error_message": { "type": "string", "__example__": "" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Vamos cotar seu veículo!" },
+          {
+            "type": "TextBody",
+            "text": "Informe a placa e buscaremos os dados automaticamente pela tabela FIPE."
+          },
+          { "type": "TextBody", "text": "${data.error_message}" },
+          {
+            "type": "Form",
+            "name": "form_placa",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "placa",
+                "label": "Placa do veículo",
+                "input-type": "text",
+                "required": true,
+                "helper-text": "Ex: ABC1D23 ou ABC-1234"
+              },
+              {
+                "type": "Footer",
+                "label": "Buscar veículo",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "placa": "${form.placa}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+
+    {
+      "id": "TELA_VEICULO",
+      "title": "Dados do Veículo",
+      "data": {
+        "placa":              { "type": "string", "__example__": "ABC1D23" },
+        "marca":              { "type": "string", "__example__": "Fiat" },
+        "modelo":             { "type": "string", "__example__": "Argo Drive" },
+        "ano":                { "type": "string", "__example__": "2022" },
+        "fipe_valor_display": { "type": "string", "__example__": "R$ 68.000,00" },
+        "fipe_value":         { "type": "string", "__example__": "68000.00" },
+        "fipe_codigo":        { "type": "string", "__example__": "001004-9" },
+        "categorias": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id":    { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "NORMAL",     "title": "Normal" },
+            { "id": "ESPECIAL",   "title": "Especial" },
+            { "id": "UTILITARIO", "title": "Utilitário" },
+            { "id": "MOTO",       "title": "Moto" }
+          ]
+        },
+        "error_message": { "type": "string", "__example__": "" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Veículo encontrado!" },
+          {
+            "type": "TextBody",
+            "text": "${data.marca} ${data.modelo} (${data.ano})"
+          },
+          {
+            "type": "TextBody",
+            "text": "Valor FIPE: ${data.fipe_valor_display}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Confirme a categoria e o tipo de uso para calcular sua mensalidade:"
+          },
+          { "type": "TextBody", "text": "${data.error_message}" },
+          {
+            "type": "Form",
+            "name": "form_veiculo",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "categoria",
+                "label": "Categoria do veículo",
+                "required": true,
+                "data-source": "${data.categorias}"
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "tipo_uso",
+                "label": "Tipo de uso",
+                "required": true,
+                "data-source": [
+                  { "id": "PARTICULAR", "title": "Particular" },
+                  { "id": "COMERCIAL",  "title": "Comercial / App de transporte" }
+                ]
+              },
+              {
+                "type": "Footer",
+                "label": "Ver minha cotação",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "placa":              "${data.placa}",
+                    "fipe_value":         "${data.fipe_value}",
+                    "fipe_codigo":        "${data.fipe_codigo}",
+                    "marca":              "${data.marca}",
+                    "modelo":             "${data.modelo}",
+                    "ano":                "${data.ano}",
+                    "fipe_valor_display": "${data.fipe_valor_display}",
+                    "categoria":          "${form.categoria}",
+                    "tipo_uso":           "${form.tipo_uso}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+
+    {
+      "id": "TELA_DADOS_PESSOAIS",
+      "title": "Seus Dados",
+      "data": {
+        "placa":                   { "type": "string", "__example__": "ABC1D23" },
+        "marca":                   { "type": "string", "__example__": "Fiat" },
+        "modelo":                  { "type": "string", "__example__": "Argo Drive" },
+        "ano":                     { "type": "string", "__example__": "2022" },
+        "fipe_valor_display":      { "type": "string", "__example__": "R$ 68.000,00" },
+        "fipe_value":              { "type": "string", "__example__": "68000.00" },
+        "fipe_codigo":             { "type": "string", "__example__": "001004-9" },
+        "categoria":               { "type": "string", "__example__": "NORMAL" },
+        "tipo_uso":                { "type": "string", "__example__": "PARTICULAR" },
+        "mensalidade_display":     { "type": "string", "__example__": "R$ 189,90" },
+        "adesao_display":          { "type": "string", "__example__": "R$ 950,00" },
+        "adesao_desconto_display": { "type": "string", "__example__": "R$ 760,00" },
+        "mensalidade_raw":         { "type": "string", "__example__": "189.90" },
+        "participacao_raw":        { "type": "string", "__example__": "0" },
+        "adesao_raw":              { "type": "string", "__example__": "950.00" },
+        "adesao_desconto_raw":     { "type": "string", "__example__": "760.00" },
+        "error_message":           { "type": "string", "__example__": "" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Proposta de cotação" },
+          {
+            "type": "TextBody",
+            "text": "${data.marca} ${data.modelo} ${data.ano} — ${data.placa}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Mensalidade: ${data.mensalidade_display}   |   Adesão: ${data.adesao_desconto_display}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Preencha seus dados para confirmar a cotação:"
+          },
+          { "type": "TextBody", "text": "${data.error_message}" },
+          {
+            "type": "Form",
+            "name": "form_dados_pessoais",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "nome",
+                "label": "Nome completo",
+                "input-type": "text",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "cpf",
+                "label": "CPF",
+                "input-type": "text",
+                "required": false,
+                "helper-text": "Opcional — ex: 123.456.789-00"
+              },
+              {
+                "type": "TextInput",
+                "name": "email",
+                "label": "E-mail",
+                "input-type": "email",
+                "required": true
+              },
+              {
+                "type": "TextInput",
+                "name": "telefone",
+                "label": "Telefone / WhatsApp",
+                "input-type": "phone",
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "Ver resumo",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "nome":                    "${form.nome}",
+                    "cpf":                     "${form.cpf}",
+                    "email":                   "${form.email}",
+                    "telefone":                "${form.telefone}",
+                    "placa":                   "${data.placa}",
+                    "marca":                   "${data.marca}",
+                    "modelo":                  "${data.modelo}",
+                    "ano":                     "${data.ano}",
+                    "fipe_valor_display":      "${data.fipe_valor_display}",
+                    "fipe_value":              "${data.fipe_value}",
+                    "fipe_codigo":             "${data.fipe_codigo}",
+                    "categoria":               "${data.categoria}",
+                    "tipo_uso":                "${data.tipo_uso}",
+                    "mensalidade_display":     "${data.mensalidade_display}",
+                    "adesao_display":          "${data.adesao_display}",
+                    "adesao_desconto_display": "${data.adesao_desconto_display}",
+                    "mensalidade_raw":         "${data.mensalidade_raw}",
+                    "participacao_raw":        "${data.participacao_raw}",
+                    "adesao_raw":              "${data.adesao_raw}",
+                    "adesao_desconto_raw":     "${data.adesao_desconto_raw}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+
+    {
+      "id": "TELA_RESUMO",
+      "title": "Confirmar Cotação",
+      "terminal": true,
+      "data": {
+        "nome":                    { "type": "string", "__example__": "João Silva" },
+        "cpf":                     { "type": "string", "__example__": "" },
+        "email":                   { "type": "string", "__example__": "joao@email.com" },
+        "telefone":                { "type": "string", "__example__": "11999998888" },
+        "placa":                   { "type": "string", "__example__": "ABC1D23" },
+        "marca":                   { "type": "string", "__example__": "Fiat" },
+        "modelo":                  { "type": "string", "__example__": "Argo Drive" },
+        "ano":                     { "type": "string", "__example__": "2022" },
+        "fipe_valor_display":      { "type": "string", "__example__": "R$ 68.000,00" },
+        "fipe_value":              { "type": "string", "__example__": "68000.00" },
+        "fipe_codigo":             { "type": "string", "__example__": "001004-9" },
+        "categoria":               { "type": "string", "__example__": "NORMAL" },
+        "tipo_uso":                { "type": "string", "__example__": "PARTICULAR" },
+        "mensalidade_display":     { "type": "string", "__example__": "R$ 189,90" },
+        "adesao_display":          { "type": "string", "__example__": "R$ 950,00" },
+        "adesao_desconto_display": { "type": "string", "__example__": "R$ 760,00" },
+        "mensalidade_raw":         { "type": "string", "__example__": "189.90" },
+        "participacao_raw":        { "type": "string", "__example__": "0" },
+        "adesao_raw":              { "type": "string", "__example__": "950.00" },
+        "adesao_desconto_raw":     { "type": "string", "__example__": "760.00" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Confirme sua cotação" },
+          { "type": "TextBody", "text": "Olá, ${data.nome}! Confira os detalhes abaixo:" },
+          { "type": "TextBody", "text": "Veículo: ${data.marca} ${data.modelo} ${data.ano}" },
+          { "type": "TextBody", "text": "Placa: ${data.placa}  |  FIPE: ${data.fipe_valor_display}" },
+          { "type": "TextBody", "text": "Mensalidade: ${data.mensalidade_display}" },
+          { "type": "TextBody", "text": "Adesão com desconto: ${data.adesao_desconto_display}" },
+          { "type": "TextBody", "text": "E-mail: ${data.email}  |  Telefone: ${data.telefone}" },
+          {
+            "type": "Form",
+            "name": "form_confirmacao",
+            "children": [
+              {
+                "type": "Footer",
+                "label": "Confirmar cotação",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "nome":                "${data.nome}",
+                    "cpf":                 "${data.cpf}",
+                    "email":               "${data.email}",
+                    "telefone":            "${data.telefone}",
+                    "placa":               "${data.placa}",
+                    "marca":               "${data.marca}",
+                    "modelo":              "${data.modelo}",
+                    "ano":                 "${data.ano}",
+                    "fipe_value":          "${data.fipe_value}",
+                    "fipe_codigo":         "${data.fipe_codigo}",
+                    "categoria":           "${data.categoria}",
+                    "tipo_uso":            "${data.tipo_uso}",
+                    "mensalidade_raw":     "${data.mensalidade_raw}",
+                    "participacao_raw":    "${data.participacao_raw}",
+                    "adesao_raw":          "${data.adesao_raw}",
+                    "adesao_desconto_raw": "${data.adesao_desconto_raw}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+
+  ]
+}

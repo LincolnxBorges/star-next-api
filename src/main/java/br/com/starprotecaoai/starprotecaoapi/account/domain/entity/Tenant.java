@@ -66,6 +66,18 @@ public class Tenant extends BaseEntity {
     @Column(name = "email_from_name")
     private String emailFromName;
 
+    @Column(name = "whatsapp_waba_id", length = 64)
+    private String whatsappWabaId;
+
+    @Column(name = "whatsapp_flow_id", length = 64)
+    private String whatsappFlowId;
+
+    @Column(name = "whatsapp_access_token", columnDefinition = "TEXT")
+    private String whatsappAccessToken;
+
+    @Column(name = "whatsapp_app_secret", length = 255)
+    private String whatsappAppSecret;
+
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 

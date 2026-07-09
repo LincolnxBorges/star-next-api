@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepos
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.whatsapp.application.service.WhatsAppFlowTemplateService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -27,6 +28,7 @@ public class TenantService {
     private final TenantRepository tenantRepository;
     private final UserRepository userRepository;
     private final UserTenantRoleRepository userTenantRoleRepository;
+    private final WhatsAppFlowTemplateService whatsAppFlowTemplateService;
 
     @Transactional
     public TenantResponse create(CreateTenantRequest request, UUID ownerId) {
@@ -100,6 +102,7 @@ public class TenantService {
         if (request.name() != null) tenant.setName(request.name());
         if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
         if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
+        applyWhatsAppConfig(tenant, request);
 
         tenant = tenantRepository.save(tenant);
         return toResponse(tenant);
@@ -143,9 +146,48 @@ public class TenantService {
         if (request.emailFromAddress() != null) tenant.setEmailFromAddress(request.emailFromAddress().isBlank() ? null : request.emailFromAddress());
         if (request.emailFromName() != null) tenant.setEmailFromName(request.emailFromName().isBlank() ? null : request.emailFromName());
         if (request.active() != null) tenant.setActive(request.active());
+        applyWhatsAppConfig(tenant, request);
 
         tenant = tenantRepository.save(tenant);
         return toResponse(tenant);
+    }
+
+    /**
+     * Registra o Flow JSON na WABA do tenant e salva o flowId retornado.
+     * Pré-requisito: whatsappWabaId e whatsappAccessToken devem estar configurados.
+     * O Flow é criado em DRAFT — o admin deve revisá-lo e publicá-lo no Meta Flow Builder.
+     */
+    @Transactional
+    public TenantResponse registerWhatsAppFlow(UUID tenantId) {
+        Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+
+        if (tenant.getWhatsappWabaId() == null || tenant.getWhatsappWabaId().isBlank()) {
+            throw new IllegalStateException("Configure whatsappWabaId antes de registrar o Flow");
+        }
+        if (tenant.getWhatsappAccessToken() == null || tenant.getWhatsappAccessToken().isBlank()) {
+            throw new IllegalStateException("Configure whatsappAccessToken antes de registrar o Flow");
+        }
+
+        String flowId = whatsAppFlowTemplateService.registerAndUploadFlow(
+                tenant.getWhatsappWabaId(),
+                tenant.getWhatsappAccessToken(),
+                tenant.getName());
+
+        tenant.setWhatsappFlowId(flowId);
+        tenant = tenantRepository.save(tenant);
+        return toResponse(tenant);
+    }
+
+    private void applyWhatsAppConfig(Tenant tenant, UpdateTenantRequest request) {
+        if (request.whatsappWabaId() != null)
+            tenant.setWhatsappWabaId(request.whatsappWabaId().isBlank() ? null : request.whatsappWabaId());
+        if (request.whatsappFlowId() != null)
+            tenant.setWhatsappFlowId(request.whatsappFlowId().isBlank() ? null : request.whatsappFlowId());
+        if (request.whatsappAccessToken() != null)
+            tenant.setWhatsappAccessToken(request.whatsappAccessToken().isBlank() ? null : request.whatsappAccessToken());
+        if (request.whatsappAppSecret() != null)
+            tenant.setWhatsappAppSecret(request.whatsappAppSecret().isBlank() ? null : request.whatsappAppSecret());
     }
 
     private TenantResponse toResponse(Tenant tenant) {
@@ -158,7 +200,11 @@ public class TenantService {
                 tenant.getAddressComplement(), tenant.getAddressNeighborhood(),
                 tenant.getAddressCity(), tenant.getAddressState(), tenant.getAddressCep(),
                 tenant.getEmailFromAddress(), tenant.getEmailFromName(),
-                tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt()
+                tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt(),
+                tenant.getWhatsappWabaId(),
+                tenant.getWhatsappFlowId(),
+                tenant.getWhatsappAccessToken() != null && !tenant.getWhatsappAccessToken().isBlank(),
+                tenant.getWhatsappAppSecret() != null && !tenant.getWhatsappAppSecret().isBlank()
         );
     }
 

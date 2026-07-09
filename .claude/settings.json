@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/precommit-guard.sh",
+            "if": "Bash(git commit *)",
+            "statusMessage": "Pre-commit guard (segredos/.pem)",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/flyway-reminder.sh 2>/dev/null || true",
+            "statusMessage": "Checando migration Flyway",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
