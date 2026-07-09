@@ -8,7 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLook
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupResponse;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleResponse;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.*;
-import br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure.ExternalApiException;
+import br.com.starprotecaoai.starprotecaoapi.shared.exception.ExternalApiException;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure.PowerCrmClient;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.infrastructure.WdApiFipeClient;
 import lombok.RequiredArgsConstructor;
