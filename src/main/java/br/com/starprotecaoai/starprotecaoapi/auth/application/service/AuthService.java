@@ -120,8 +120,11 @@ public class AuthService {
             throw new IllegalArgumentException("Token de atualização expirado");
         }
 
-        storedToken.setRevoked(true);
-        refreshTokenRepository.save(storedToken);
+        // Revogação atômica (compare-and-swap): sob /refresh concorrente com o mesmo token, só uma
+        // requisição atualiza 1 linha; as demais recebem 0 e são rejeitadas (sem rotação dupla).
+        if (refreshTokenRepository.revokeIfActive(tokenHash) == 0) {
+            throw new IllegalArgumentException("Token de atualização foi revogado");
+        }
 
         User user = userRepository.findById(storedToken.getUserId())
                 .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
