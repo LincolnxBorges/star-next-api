@@ -23,4 +23,13 @@ public abstract class BaseEntity {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /**
+     * Optimistic locking. Duas atualizações concorrentes da mesma linha fazem a segunda falhar com
+     * {@code OptimisticLockingFailureException} (mapeado para HTTP 409), em vez de sobrescrever
+     * silenciosamente (lost update) — protege transições de status, rotação de token, round-robin, etc.
+     */
+    @Version
+    @Column(nullable = false)
+    private Long version;
 }
