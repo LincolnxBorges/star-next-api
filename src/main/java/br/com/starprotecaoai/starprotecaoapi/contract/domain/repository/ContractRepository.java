@@ -6,8 +6,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -27,8 +25,4 @@ public interface ContractRepository extends JpaRepository<Contract, UUID>, JpaSp
     long countByTenantIdAndStatus(UUID tenantId, ContractStatus status);
 
     long countByUnitIdAndStatus(UUID unitId, ContractStatus status);
-
-    @Query("SELECT COALESCE(MAX(CAST(SUBSTRING(c.contractNumber, 6) AS integer)), 0) " +
-           "FROM Contract c WHERE c.tenant.id = :tenantId AND c.contractNumber LIKE :yearPrefix")
-    int findMaxSequenceForTenantAndYear(@Param("tenantId") UUID tenantId, @Param("yearPrefix") String yearPrefix);
 }
