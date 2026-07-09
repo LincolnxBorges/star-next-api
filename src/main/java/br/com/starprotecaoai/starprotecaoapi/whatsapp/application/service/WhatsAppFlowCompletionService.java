@@ -83,7 +83,7 @@ public class WhatsAppFlowCompletionService {
             return;
         }
 
-        sessionService.completeSession(data.flowToken(), null);
+        sessionService.completeSession(data.flowToken(), quotation.id());
         sendConfirmationMessage(unit, tenant, fromPhone, data.nome(), quotation.id().toString().substring(0, 8).toUpperCase());
     }
 

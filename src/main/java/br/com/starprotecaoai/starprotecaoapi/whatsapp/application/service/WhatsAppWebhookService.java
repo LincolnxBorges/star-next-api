@@ -148,7 +148,7 @@ public class WhatsAppWebhookService {
 
     private Unit findUnit(String phoneNumberId) {
         if (phoneNumberId == null || phoneNumberId.isBlank()) return null;
-        return unitRepository.findByWhatsappPhoneNumberIdAndWhatsappEnabledTrue(phoneNumberId)
+        return unitRepository.findByWhatsappPhoneNumberIdWithTenant(phoneNumberId)
                 .orElseGet(() -> {
                     log.warn("Nenhuma unit ativa encontrada para phoneNumberId={}", phoneNumberId);
                     return null;

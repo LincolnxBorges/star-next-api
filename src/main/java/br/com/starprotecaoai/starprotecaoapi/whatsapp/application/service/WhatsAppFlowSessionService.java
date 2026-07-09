@@ -2,7 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.whatsapp.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
-import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.domain.entity.WhatsAppFlowSession;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.domain.enums.FlowSessionStatus;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.domain.repository.WhatsAppFlowSessionRepository;
@@ -30,6 +30,7 @@ public class WhatsAppFlowSessionService {
 
     private final WhatsAppFlowSessionRepository sessionRepository;
     private final WhatsAppCloudApiClient cloudApiClient;
+    private final QuotationRepository quotationRepository;
 
     /**
      * Ponto de entrada para uma mensagem recebida de um cliente.
@@ -85,13 +86,15 @@ public class WhatsAppFlowSessionService {
     }
 
     @Transactional
-    public void completeSession(String flowToken, Quotation quotation) {
+    public void completeSession(String flowToken, UUID quotationId) {
         sessionRepository.findByFlowToken(flowToken).ifPresentOrElse(
                 session -> {
                     session.setStatus(FlowSessionStatus.COMPLETED);
-                    session.setQuotation(quotation);
+                    if (quotationId != null) {
+                        session.setQuotation(quotationRepository.getReferenceById(quotationId));
+                    }
                     sessionRepository.save(session);
-                    log.info("Sessão {} concluída, cotação={}", flowToken, quotation.getId());
+                    log.info("Sessão {} concluída, cotação={}", flowToken, quotationId);
                 },
                 () -> log.warn("Sessão não encontrada para flowToken={}", flowToken)
         );
