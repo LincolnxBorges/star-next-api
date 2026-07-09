@@ -60,6 +60,12 @@ public class CustomerService {
             return toResponse(customer, findMainAddress(customer.getId()));
         }
 
+        return insertNewCustomer(tenant, unit, email, cpf, request);
+    }
+
+    /** Cria um novo Customer com endereço principal. Compartilhado por {@link #create} e {@link #findOrCreateByEmail}. */
+    private CustomerResponse insertNewCustomer(Tenant tenant, Unit unit, String email, String cpf,
+                                               CreateCustomerRequest request) {
         Customer customer = Customer.builder()
                 .tenant(tenant)
                 .unit(unit)
@@ -76,9 +82,30 @@ public class CustomerService {
         return toResponse(customer, address);
     }
 
+    /**
+     * Find-or-create <b>não-destrutivo</b>, usado pelo fluxo de cotação — inclusive o público (sem autenticação).
+     * Se já existe um Customer na unidade (por e-mail ou CPF), retorna-o <b>sem alterar nenhum campo</b>: um lead
+     * anônimo nunca sobrescreve nome/telefone/CPF/endereço de um associado existente (P0 da auditoria). Só cria um
+     * novo Customer quando nenhum é encontrado. Difere de {@link #create}, que faz upsert (uso administrativo).
+     */
     @Transactional
     public CustomerResponse findOrCreateByEmail(UUID tenantId, UUID unitId, CreateCustomerRequest request) {
-        return create(tenantId, unitId, request);
+        Tenant tenant = findTenantOrThrow(tenantId);
+        Unit unit = findUnitOrThrow(unitId, tenantId);
+
+        String email = normalizeEmail(request.email());
+        String cpf = blankToNull(request.cpf());
+
+        Optional<Customer> existing = customerRepository.findByEmailAndUnitId(email, unitId);
+        if (existing.isEmpty() && cpf != null) {
+            existing = customerRepository.findByCpfAndUnitId(cpf, unitId);
+        }
+        if (existing.isPresent()) {
+            Customer customer = existing.get();
+            return toResponse(customer, findMainAddress(customer.getId()));
+        }
+
+        return insertNewCustomer(tenant, unit, email, cpf, request);
     }
 
     @Transactional(readOnly = true)
