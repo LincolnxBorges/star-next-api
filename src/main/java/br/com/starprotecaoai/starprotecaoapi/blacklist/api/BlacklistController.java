@@ -31,7 +31,7 @@ public class BlacklistController {
     public ResponseEntity<List<BlacklistEntryResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(blacklistService.listActive(unitId));
     }
 
@@ -42,7 +42,7 @@ public class BlacklistController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody CreateBlacklistEntryRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(blacklistService.create(tenantId, unitId, request));
     }
@@ -54,7 +54,7 @@ public class BlacklistController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID entryId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         blacklistService.delete(unitId, entryId);
         return ResponseEntity.noContent().build();
     }

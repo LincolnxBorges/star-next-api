@@ -40,7 +40,7 @@ public class ContractController {
             @RequestParam(required = false) UUID customerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(contractService.list(unitId, status, customerId, userDetails, pageable));
     }
 
@@ -52,7 +52,7 @@ public class ContractController {
             @PathVariable UUID unitId,
             @PathVariable UUID contractId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(contractService.getById(unitId, contractId, userDetails));
     }
 
@@ -64,7 +64,7 @@ public class ContractController {
             @PathVariable UUID unitId,
             @PathVariable UUID contractId,
             @Valid @RequestBody UpdateContractStatusRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(contractService.updateStatus(unitId, contractId, request));
     }
 }

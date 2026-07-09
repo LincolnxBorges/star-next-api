@@ -40,7 +40,7 @@ public class QuotationController {
             @PathVariable UUID unitId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody CreateQuotationRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(quotationService.create(tenantId, unitId, userDetails.getUserId(), request));
     }
@@ -55,7 +55,7 @@ public class QuotationController {
             @RequestParam(required = false) UUID sellerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(quotationService.list(unitId, status, sellerId, userDetails, pageable));
     }
 
@@ -67,7 +67,7 @@ public class QuotationController {
             @PathVariable UUID unitId,
             @PathVariable UUID quotationId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(quotationService.getById(unitId, quotationId, userDetails));
     }
 
@@ -79,7 +79,7 @@ public class QuotationController {
             @PathVariable UUID unitId,
             @PathVariable UUID quotationId,
             @Valid @RequestBody UpdateQuotationStatusRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(quotationService.updateStatus(unitId, quotationId, request));
     }
 }

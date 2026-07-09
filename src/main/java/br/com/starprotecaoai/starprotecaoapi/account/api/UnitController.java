@@ -69,7 +69,7 @@ public class UnitController {
     @GetMapping("/{unitId}")
     public ResponseEntity<UnitResponse> getById(
             @PathVariable UUID tenantId, @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(unitService.getById(tenantId, unitId));
     }
 
@@ -79,7 +79,7 @@ public class UnitController {
     public ResponseEntity<UnitResponse> update(
             @PathVariable UUID tenantId, @PathVariable UUID unitId,
             @Valid @RequestBody UpdateUnitRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(unitService.update(tenantId, unitId, request));
     }
 
@@ -88,7 +88,7 @@ public class UnitController {
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<Void> deactivate(
             @PathVariable UUID tenantId, @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         unitService.deactivate(tenantId, unitId);
         return ResponseEntity.noContent().build();
     }
@@ -99,16 +99,17 @@ public class UnitController {
     public ResponseEntity<SellerResponse> createSeller(
             @PathVariable UUID tenantId, @PathVariable UUID unitId,
             @Valid @RequestBody CreateSellerRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(sellerService.create(tenantId, unitId, request));
     }
 
     @Operation(summary = "Listar vendedores da unidade")
     @GetMapping("/{unitId}/sellers")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
     public ResponseEntity<List<SellerResponse>> listSellers(
             @PathVariable UUID tenantId, @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sellerService.listByUnit(tenantId, unitId));
     }
 
@@ -118,7 +119,7 @@ public class UnitController {
     public ResponseEntity<List<SellerWithGoalResponse>> listSellersWithGoals(
             @PathVariable UUID tenantId, @PathVariable UUID unitId,
             @RequestParam int month, @RequestParam int year) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(sellerGoalService.listSellersWithGoalsByUnit(tenantId, unitId, month, year));
     }
 }

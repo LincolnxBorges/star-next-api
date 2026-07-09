@@ -39,7 +39,7 @@ public class CustomerInteractionController {
             @PathVariable UUID customerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody CreateCustomerInteractionRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(interactionService.create(unitId, customerId, userDetails.getUserId(), request));
     }
@@ -52,7 +52,7 @@ public class CustomerInteractionController {
             @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(interactionService.list(unitId, customerId, pageable));
     }
 }

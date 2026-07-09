@@ -32,7 +32,7 @@ public class PricingRuleController {
     public ResponseEntity<List<PricingRuleResponse>> list(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(pricingRuleService.listActive(unitId));
     }
 
@@ -43,7 +43,7 @@ public class PricingRuleController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody CreatePricingRuleRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pricingRuleService.create(tenantId, unitId, request));
     }
@@ -56,7 +56,7 @@ public class PricingRuleController {
             @PathVariable UUID unitId,
             @PathVariable UUID ruleId,
             @Valid @RequestBody UpdatePricingRuleRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(pricingRuleService.update(unitId, ruleId, request));
     }
 
@@ -67,7 +67,7 @@ public class PricingRuleController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID ruleId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         pricingRuleService.delete(unitId, ruleId);
         return ResponseEntity.noContent().build();
     }

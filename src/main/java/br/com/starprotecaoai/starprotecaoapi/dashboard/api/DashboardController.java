@@ -31,7 +31,11 @@ public class DashboardController {
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) UUID unitId) {
 
-        tenantAccessValidator.validateAccess(tenantId);
+        if (unitId != null) {
+            tenantAccessValidator.validateUnitAccess(tenantId, unitId);
+        } else {
+            tenantAccessValidator.validateAccess(tenantId);
+        }
 
         YearMonth now = YearMonth.now();
         int resolvedMonth = month != null ? month : now.getMonthValue();

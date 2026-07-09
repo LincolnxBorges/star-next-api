@@ -33,7 +33,7 @@ public class CustomerController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody CreateCustomerRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(customerService.create(tenantId, unitId, request));
     }
@@ -46,7 +46,7 @@ public class CustomerController {
             @PathVariable UUID unitId,
             @RequestParam(required = false) String search,
             Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(customerService.list(unitId, search, pageable));
     }
 
@@ -57,7 +57,7 @@ public class CustomerController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(customerService.getById(unitId, customerId));
     }
 
@@ -69,7 +69,7 @@ public class CustomerController {
             @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @Valid @RequestBody UpdateCustomerRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(customerService.update(unitId, customerId, request));
     }
 
@@ -80,7 +80,7 @@ public class CustomerController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         customerService.delete(unitId, customerId);
         return ResponseEntity.noContent().build();
     }
@@ -95,7 +95,7 @@ public class CustomerController {
             @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @Valid @RequestBody CreateCustomerAddressRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(customerService.addAddress(unitId, customerId, request));
     }
@@ -107,7 +107,7 @@ public class CustomerController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID customerId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(customerService.listAddresses(unitId, customerId));
     }
 
@@ -120,7 +120,7 @@ public class CustomerController {
             @PathVariable UUID customerId,
             @PathVariable UUID addressId,
             @Valid @RequestBody UpdateCustomerAddressRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(customerService.updateAddress(unitId, customerId, addressId, request));
     }
 
@@ -132,7 +132,7 @@ public class CustomerController {
             @PathVariable UUID unitId,
             @PathVariable UUID customerId,
             @PathVariable UUID addressId) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         customerService.deleteAddress(unitId, customerId, addressId);
         return ResponseEntity.noContent().build();
     }

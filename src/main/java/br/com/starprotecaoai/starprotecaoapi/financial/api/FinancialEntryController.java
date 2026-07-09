@@ -41,7 +41,7 @@ public class FinancialEntryController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @Valid @RequestBody CreateFinancialEntryRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(financialEntryService.create(tenantId, unitId, request));
     }
@@ -58,7 +58,7 @@ public class FinancialEntryController {
             @RequestParam(required = false) UUID contractId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "dueDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(
                 financialEntryService.list(unitId, status, type, direction, contractId, userDetails, pageable));
     }
@@ -71,7 +71,7 @@ public class FinancialEntryController {
             @PathVariable UUID unitId,
             @PathVariable UUID entryId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(financialEntryService.getById(unitId, entryId, userDetails));
     }
 
@@ -83,7 +83,7 @@ public class FinancialEntryController {
             @PathVariable UUID unitId,
             @PathVariable UUID entryId,
             @Valid @RequestBody UpdateFinancialEntryStatusRequest request) {
-        tenantAccessValidator.validateAccess(tenantId);
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(financialEntryService.updateStatus(unitId, entryId, request));
     }
 }
