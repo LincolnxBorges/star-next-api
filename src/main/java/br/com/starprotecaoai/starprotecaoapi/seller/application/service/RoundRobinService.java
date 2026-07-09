@@ -36,16 +36,9 @@ public class RoundRobinService {
 
     @Transactional
     public RoundRobinConfigResponse getConfigWithQueue(UUID tenantId, UUID unitId) {
-        Unit unit = findUnitOrThrow(unitId, tenantId);
+        findUnitOrThrow(unitId, tenantId);
 
-        RoundRobinConfig config = roundRobinConfigRepository.findByUnitId(unitId)
-                .orElseGet(() -> {
-                    RoundRobinConfig newConfig = RoundRobinConfig.builder()
-                            .tenantId(tenantId)
-                            .unit(unit)
-                            .build();
-                    return roundRobinConfigRepository.save(newConfig);
-                });
+        RoundRobinConfig config = getOrCreateConfig(tenantId, unitId);
 
         List<SellerUnitAssignment> queueAssignments = sellerUnitAssignmentRepository.findActiveWithPositionOrdered(unitId);
         List<SellerUnitAssignment> roundRobinOrder = sellerUnitAssignmentRepository.findActiveInRoundRobinOrder(unitId);
@@ -67,8 +60,7 @@ public class RoundRobinService {
     public RoundRobinConfigResponse updateConfig(UUID tenantId, UUID unitId, UpdateRoundRobinConfigRequest request) {
         findUnitOrThrow(unitId, tenantId);
 
-        RoundRobinConfig config = roundRobinConfigRepository.findByUnitId(unitId)
-                .orElseThrow(() -> new EntityNotFoundException("Round-robin config not found"));
+        RoundRobinConfig config = getOrCreateConfig(tenantId, unitId);
 
         if (request.method() != null) config.setMethod(request.method());
         if (request.pendingLeadLimit() != null) config.setPendingLeadLimit(request.pendingLeadLimit());
@@ -155,6 +147,20 @@ public class RoundRobinService {
     private Unit findUnitOrThrow(UUID unitId, UUID tenantId) {
         return unitRepository.findByIdAndTenantId(unitId, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
+    }
+
+    /**
+     * A config de round-robin é conceitualmente sempre existente (tem defaults). Retorna a da unidade,
+     * criando-a de forma race-safe se ainda não houver — assim {@code updateConfig} nunca dá 404 por falta
+     * de GET prévio e dois primeiros acessos concorrentes na unidade nova não colidem no {@code UNIQUE(unit_id)}.
+     */
+    private RoundRobinConfig getOrCreateConfig(UUID tenantId, UUID unitId) {
+        return roundRobinConfigRepository.findByUnitId(unitId)
+                .orElseGet(() -> {
+                    roundRobinConfigRepository.insertIfAbsent(tenantId, unitId);
+                    return roundRobinConfigRepository.findByUnitId(unitId)
+                            .orElseThrow(() -> new IllegalStateException("Falha ao criar configuração de round-robin"));
+                });
     }
 
     private ConfigResponse toConfigResponse(RoundRobinConfig config) {
