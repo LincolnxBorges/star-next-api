@@ -28,6 +28,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void optimisticLock_maps_to_409() {
+        var resp = handler.handleOptimisticLock(
+                new org.springframework.dao.OptimisticLockingFailureException("row changed"));
+        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
     void malformedBody_maps_to_400() {
         var resp = handler.handleUnreadableBody(
                 new HttpMessageNotReadableException("bad json", (org.springframework.http.HttpInputMessage) null));
