@@ -4,16 +4,19 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  (5 de 6 correções de causa-raiz concluídas — todas na `main`)
-> - **Fix #1 — `validateUnitAccess`** (PR #1). Resolve **8 P0 + 2 P1** de IDOR de `unitId`.
-> - **Fix #2 — bean `RoleHierarchy`** (PR #3). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN bloqueado por `@PreAuthorize`. Verificado em runtime.
-> - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7). Resolve **3 P2** (evento antes do commit, `@EventListener`, executor sem política de rejeição).
-> - **Fix #5 — `GlobalExceptionHandler` completo** (PR #9). Resolve **1 P1 + 3 P2** (rebaixamento 4xx→500, IllegalState/DateTime, dep. invertida).
-> - **Fix #4 — `@Version` + numeração atômica** (PRs #10/#11). Resolve **4 P2** (lost-update em transições de status; race de contract/claim number).
-> - **Fluxo público de cotação** (Fix #6, parcial): **1 P0** (PII não-destrutiva, PR #5) + **1 P1** (pricing server-side, PR #6).
+> ### ✅ Status de correção  —  **37 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 6/28 P1 · 🟡 20/74 P2
+> **5 correções de causa-raiz completas (#1–#5); a #6 quase — só falta a validação de sessão do Flow server-side.**
+> - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
+> - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
+> - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7): 3 P2.
+> - **Fix #4 — `@Version` + numeração atômica** (PRs #10/#11): 4 P2 (lost-update + race de contract/claim number).
+> - **Fix #5 — `GlobalExceptionHandler` completo** (PR #9): 1 P1 + 3 P2.
+> - **Fix #6 — não confiar em dado do cliente / segredos** (parcial): PII não-destrutiva (PR #5, 1 P0), pricing server-side (PR #6, 1 P1), credenciais Meta cifradas em repouso (PR #16, 1 P2). _Falta: validação de sessão do Flow server-side._
+> - **P0 do WhatsApp Flows** (PR #15): 2 P0 (LazyInit no webhook + NPE `completeSession`).
+> - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
+> - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **2 P0** (WhatsApp Flows: LazyInit + NPE `completeSession`), a parte WhatsApp/credenciais do **#6**,
-> follow-ups de concorrência (refresh token, round-robin) e os demais P1/P2. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 22 P1 e 54 P2 — incl. validação de sessão do Flow (#6), família-de-tokens de refresh, e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -171,17 +174,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `whatsapp`
 
-#### P0 · LazyInitializationException ao acessar Tenant fora de transação quebra todo o processamento de webhook
+#### ✅ RESOLVIDO · P0 · LazyInitializationException ao acessar Tenant fora de transação quebra todo o processamento de webhook
 
 `whatsapp/application/service/WhatsAppWebhookService.java:59` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/whatsapp-flows-p0`** (PR #15, 2026-07-09) — finder `findByWhatsappPhoneNumberIdWithTenant` com `JOIN FETCH u.tenant` (tenant eager, sem LazyInit) + `try/catch` no controller (webhook sempre responde 200 à Meta). Teste `WhatsAppFlowFixesTest`.
 
 - **Problema:** processRawEvent não é @Transactional e open-in-view=false (application-dev/prod.properties linha 8). Unit.tenant é FetchType.LAZY (Unit.java:15-17). A Unit é carregada por unitRepository.findByWhatsappPhoneNumberIdAndWhatsappEnabledTrue (transação read-only do próprio repositório, que fecha ao retornar), então unit.getTenant() devolve um proxy detached e tenant.getWhatsappAppSecret() na linha 59 lança LazyInitializationException. O mesmo vale para tenant.getWhatsappFlowId() (linha 93) e tenant.getWhatsappAccessToken() nos envios. Como o controller (WhatsAppWebhookController.receive:62) não captura exceções — apesar do comentário 'Meta exige 200 OK imediato' — o webhook responde 500 e a Meta entra em ciclo de reentrega, podendo desabilitar o webhook.
 - **Cenário de falha:** Qualquer mensagem de WhatsApp recebida em produção (profile prod, open-in-view=false): webhook POST → findUnit carrega Unit → transação do repositório fecha → tenant.getWhatsappAppSecret() → LazyInitializationException 'could not initialize proxy - no Session' → 500 para a Meta → reentregas repetidas; nenhuma cotação via Flow jamais é criada.
 - **Correção:** Anotar processRawEvent com @Transactional(readOnly=false) ou criar um finder com JOIN FETCH (ex: @Query("SELECT u FROM Unit u JOIN FETCH u.tenant WHERE u.whatsappPhoneNumberId = :id AND u.whatsappEnabled = true")). Adicionalmente, envolver webhookService.processRawEvent em try/catch no controller para honrar o contrato de 200 imediato da Meta.
 
-#### P0 · NPE garantido em completeSession(flowToken, null) — cotação criada é revertida e webhook responde 500
+#### ✅ RESOLVIDO · P0 · NPE garantido em completeSession(flowToken, null) — cotação criada é revertida e webhook responde 500
 
 `whatsapp/application/service/WhatsAppFlowSessionService.java:94` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/whatsapp-flows-p0`** (PR #15, 2026-07-09) — assinatura `completeSession(String flowToken, UUID quotationId)`, vínculo via `getReferenceById` (persiste o `quotation_id` da V36 que nunca era gravado), log null-safe; caller passa `quotation.id()`. Sem NPE → a cotação não é mais revertida.
 
 - **Problema:** O único caller, WhatsAppFlowCompletionService.process (linha 87), chama sessionService.completeSession(data.flowToken(), null) — passa null porque só tem o DTO QuotationResponse, não a entidade. Dentro de completeSession, a linha 94 faz log.info("Sessão {} concluída, cotação={}", flowToken, quotation.getId()) → NullPointerException. Como process é @Transactional e a NPE ocorre fora do try/catch que envolve apenas quotationService.create (linhas 76-84), a transação inteira é revertida — a Quotation recém-criada é desfeita, a sessão nunca vira COMPLETED, a mensagem de confirmação nunca é enviada e o webhook devolve 500 (reentrega da Meta repete o ciclo). Efeito colateral adicional: o vínculo session.quotation (coluna quotation_id da V36) nunca é persistido em nenhum caminho do código.
 - **Cenário de falha:** Usuário conclui o Flow → nfm_reply chega → cotação criada com sucesso → completeSession(token, null) → NPE em quotation.getId() → rollback da cotação → 500 → Meta reenvia o webhook → novo ciclo criar-e-reverter (com FIPE/customer side effects repetidos).
@@ -233,9 +240,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** 1) Admin desativa o usuário X (PATCH user, active=false). 2) X ainda possui um refresh token válido (TTL não expirado). 3) X chama POST /api/v1/auth/refresh — recebe novo access token + novo refresh token com TTL cheio. 4) Repete o passo 3 indefinidamente: a desativação nunca surte efeito. Mesmo cenário para tenant suspenso por inadimplência: todos os usuários do tenant continuam operando.
 - **Correção:** Em refresh(), após carregar o User, lançar IllegalArgumentException se !user.isActive(); em loginAsTenantUser, validar também Tenant.isActive(). Adicionalmente, chamar refreshTokenRepository.revokeAllByUserId(userId) quando UserService desativar um usuário (idealmente via listener, seguindo o padrão do projeto).
 
-#### P1 · Rotação do refresh token com read-then-write não atômico — race permite reutilização concorrente do mesmo token
+#### ✅ RESOLVIDO · P1 · Rotação do refresh token com read-then-write não atômico — race permite reutilização concorrente do mesmo token
 
 `auth/application/service/AuthService.java:123` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/concurrency-followups`** (PR #14, 2026-07-09) — revoke atômico `revokeIfActive` (`UPDATE ... SET revoked=true WHERE token_hash=? AND revoked=false`); só uma `/refresh` concorrente atualiza 1 linha, as demais recebem 0 e são rejeitadas (também rejeita replay de token já revogado). Teste `RefreshTokenRotationTest`.
 
 - **Problema:** refresh() faz findByTokenHash (linha 112), checa isRevoked() em memória (linha 115) e só depois seta revoked=true e salva (linhas 123-124). Sob READ_COMMITTED (default do Postgres), duas requisições concorrentes com o MESMO refresh token passam ambas pela checagem antes de qualquer commit: ambas 'rotacionam' e ambas recebem pares de tokens novos e válidos. A entidade RefreshToken não tem @Version (sem lock otimista) e não há UPDATE condicional. Isso quebra a garantia de single-use da rotação: um atacante que roubou o token pode usá-lo em corrida com o cliente legítimo e ambos obtêm sessões válidas, sem qualquer sinal de comprometimento.
 - **Cenário de falha:** Atacante captura o refresh token do usuário e dispara POST /auth/refresh no mesmo instante em que o app legítimo renova. As duas transações leem revoked=false, as duas emitem novos access+refresh tokens. Atacante fica com uma sessão renovável em paralelo, indistinguível da legítima.
@@ -477,17 +486,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** SELLER lotado na unidade A chama GET /tenants/{T}/units/{B}/sellers e obtém nome, e-mail e telefone de todos os vendedores da unidade B — dados que o modelo de escopo por unidade deveria ocultar.
 - **Correção:** Adicionar @PreAuthorize apropriado (ex.: listSellers restrito a OWNER/ADMIN/MANAGER) e/ou validar unitId contra os unit_ids do CustomUserDetails para roles não administrativas.
 
-#### P2 · generateSlug pode produzir slug vazio para nomes sem caracteres latinos
+#### ✅ RESOLVIDO · P2 · generateSlug pode produzir slug vazio para nomes sem caracteres latinos
 
 `account/application/service/TenantService.java:211` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — fallback `"tenant"` quando o slug normalizado fica vazio (o caller já garante unicidade com sufixo UUID).
 
 - **Problema:** generateSlug remove tudo que não for [a-z0-9\s-]. Um name @NotBlank composto só de emoji, CJK ou símbolos (ex.: "中文公司" ou "🚗🚗") vira slug "" — o tenant é salvo com slug vazio (coluna NOT NULL aceita string vazia), quebrando o lookup público /tenants/slug/{slug} (path vazio não roteia). O segundo tenant nessas condições vira "-xxxxxxxx" (começando com hífen). O mesmo código está duplicado em UnitService.generateSlug (linha 107).
 - **Cenário de falha:** POST /api/v1/tenants com name="中文公司" → 201 com slug=""; o frontend white-label não consegue resolver o tenant por slug e GET /tenants/slug/ retorna 404/405.
 - **Correção:** Após normalizar, se o slug ficar vazio usar um fallback (ex.: "tenant-" + 8 chars aleatórios); extrair generateSlug duplicado para util compartilhado.
 
-#### P2 · whatsappAccessToken e whatsappAppSecret do tenant armazenados em texto claro no banco
+#### ✅ RESOLVIDO · P2 · whatsappAccessToken e whatsappAppSecret do tenant armazenados em texto claro no banco
 
 `account/domain/entity/Tenant.java:75` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/encrypt-meta-credentials`** (PR #16, 2026-07-09) — cifragem em repouso via `EncryptedStringConverter` (AES-256-GCM, chave `app.encryption.key`←`ENCRYPTION_KEY`), prefixo `enc:` p/ migração transparente; V40 alarga `whatsapp_app_secret`→TEXT. Testes `EncryptionServiceTest`/`TenantCredentialEncryptionTest`.
 
 - **Problema:** O access token da Meta (columnDefinition TEXT, linha 75-76) e o app secret (linha 78-79) — credenciais que permitem enviar mensagens e assinar webhooks em nome do tenant — são persistidos sem criptografia em colunas comuns. O TenantResponse corretamente não os expõe (só flags), mas qualquer dump/backup do banco ou acesso SQL de leitura vaza credenciais ativas de todos os tenants.
 - **Cenário de falha:** Backup do Postgres ou credencial read-only comprometida → atacante extrai whatsapp_access_token de todos os tenants e passa a enviar mensagens/ler a WABA das operadoras.
@@ -635,9 +648,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Dois vendedores/admins convertem cotações diferentes do mesmo tenant no mesmo instante: ambos leem MAX=41, ambos tentam gravar 2026-0042; o segundo commit falha com 409 sem relação com dado duplicado do usuário, a cotação dele volta a APPROVED, mas o associado já recebeu e-mail/WhatsApp de "cotação convertida".
 - **Correção:** Usar uma sequence do Postgres por tenant/ano (tabela de contadores com SELECT ... FOR UPDATE) ou retry em cima da DataIntegrityViolationException dentro de nova transação. Alternativa simples: @Lock(PESSIMISTIC_WRITE) na query de MAX ou advisory lock por tenantId.
 
-#### P2 · Filtro customerId silenciosamente ignorado quando status também é informado (else-if em vez de and)
+#### ✅ RESOLVIDO · P2 · Filtro customerId silenciosamente ignorado quando status também é informado (else-if em vez de and)
 
 `contract/application/service/ContractService.java:68` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — `else if` trocado por dois `if` independentes; `status` e `customerId` passam a compor juntos na Specification.
 
 - **Problema:** Em list(), os filtros são mutuamente exclusivos: `if (status != null) {...} else if (customerId != null) {...}`. Se o cliente da API passa os dois query params, o customerId é descartado sem erro nem aviso. Não há razão de negócio para a exclusividade — são Specifications componíveis e deveriam ser combinadas com .and() (o próprio repositório tem finders separados por status e por customer, evidenciando que os dois eixos de filtro são esperados).
 - **Cenário de falha:** GET /contracts?status=ACTIVE&customerId=<uuid-do-associado-X> retorna TODOS os contratos ativos da unidade, não só os do associado X. Um frontend que monta a tela "contratos ativos do associado" exibe contratos de outros clientes; um consumidor SELLER não vaza dados (ownedBySeller ainda aplica), mas MANAGER/ADMIN recebem resultado errado e podem agir sobre o contrato do associado errado.
@@ -689,17 +704,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Vendedor mal-intencionado com role SELLER pagina GET /customers?size=200 da unidade e copia toda a carteira de associados (dados pessoais) de colegas antes de sair da empresa; também pode editar telefone/e-mail de clientes de outros vendedores via PUT.
 - **Correção:** Decidir e implementar o escopo: ou restringir SELLER aos clientes com cotação/contrato próprio (Specification juntando Quotation.seller, no padrão ownedBySeller dos outros módulos), ou documentar formalmente que a base de clientes é compartilhada por unidade e remover SELLER do PUT.
 
-#### P2 · GET /customers sem @PageableDefault: paginação sem ordenação estável pode repetir/pular registros entre páginas
+#### ✅ RESOLVIDO · P2 · GET /customers sem @PageableDefault: paginação sem ordenação estável pode repetir/pular registros entre páginas
 
 `customer/api/CustomerController.java:48` · _Qualidade/Arquitetura_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — `@PageableDefault(sort = "createdAt", direction = DESC)` no handler.
 
 - **Problema:** O padrão do projeto é Pageable + @PageableDefault(sort = "createdAt", direction = DESC) — seguido em CustomerInteractionController.java:54 mas não no list de clientes, que recebe Pageable cru. Sem ORDER BY, o Postgres não garante ordem estável entre execuções, e páginas consecutivas podem repetir ou omitir clientes.
 - **Cenário de falha:** Frontend pagina GET /customers?page=0&size=20 e depois page=1 sem sort explícito; entre as duas queries o plano/ordem física muda e um cliente aparece nas duas páginas enquanto outro some — bug intermitente de UI difícil de reproduzir.
 - **Correção:** Adicionar @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) no parâmetro Pageable, como nos demais controllers.
 
-#### P2 · CepController sem @PreAuthorize, fora do padrão de autorização por endpoint
+#### ✅ RESOLVIDO · P2 · CepController sem @PreAuthorize, fora do padrão de autorização por endpoint
 
 `customer/api/CepController.java:22` · _Qualidade/Arquitetura_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — `@PreAuthorize("hasAnyRole('OWNER','ADMIN','MANAGER','SELLER')")` no endpoint de lookup de CEP.
 
 - **Problema:** Todos os endpoints do projeto declaram @PreAuthorize("hasAnyRole(...)"); GET /api/v1/cep/{cep} não tem nenhum. Como /api/v1/cep/** não está no permitAll do SecurityConfig, exige autenticação (risco baixo — dado público de CEP), mas é o único endpoint do módulo sem autorização explícita e sem rate limiting, funcionando como proxy aberto ao ViaCep para qualquer JWT válido.
 - **Cenário de falha:** Qualquer usuário autenticado (de qualquer tenant/role) pode martelar o endpoint em loop, consumindo threads do backend (agravado pela ausência de timeout no CepLookupService) e a cota/reputação do serviço ViaCep em nome da plataforma.
@@ -753,9 +772,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Requisição 1 marca PAGO (seta paidAt) e requisição 2 marca CANCELADO ao mesmo tempo: ambas leem status=PENDENTE, ambas validam, tx2 commita por último → lançamento final CANCELADO com paidAt nulo, mas a trilha de auditoria registra DUAS mudanças a partir de PENDENTE (PENDENTE→PAGO e PENDENTE→CANCELADO), e um evento de pagamento foi publicado para um lançamento que terminou cancelado. Mesmo problema com dois PAGO simultâneos: auditoria duplicada.
 - **Correção:** Adicionar @Version ao BaseEntity (ou lock pessimista via findById com @Lock(PESSIMISTIC_WRITE) no updateStatus) para que a segunda transação falhe com OptimisticLockException/conflito em vez de sobrescrever silenciosamente.
 
-#### P2 · cancellationReason sem @Size(max=255) — payload longo vira 409 em vez de 400
+#### ✅ RESOLVIDO · P2 · cancellationReason sem @Size(max=255) — payload longo vira 409 em vez de 400
 
 `financial/application/dto/UpdateFinancialEntryStatusRequest.java:8` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — `@Size(max = 255)` no `cancellationReason` (casa com a coluna VARCHAR(255)) → 400 de validação em vez de 409 do banco.
 
 - **Problema:** A coluna cancellation_reason é VARCHAR(255) (V37, linha 13) e o service só valida comprimento mínimo (>= 10 após trim, linha 118 do service). Não há @Size(max = 255) no DTO nem length check no service, então uma reason com mais de 255 caracteres passa toda a validação de negócio e estoura no flush do JPA. O service também persiste a string sem trim, apesar de validar o mínimo sobre o valor trimado.
 - **Cenário de falha:** PUT .../status com {"status":"CANCELADO","cancellationReason":"<300 caracteres>"} → validação de mínimo passa, financialEntryRepository.save() lança DataIntegrityViolationException no commit → GlobalExceptionHandler devolve 409 Conflict (semântica errada; deveria ser 400 de validação de entrada), e o evento de status pode já ter sido publicado dentro da transação que vai abortar.
@@ -825,9 +846,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `pricing`
 
-#### P2 · UpdatePricingRuleRequest sem Bean Validation — valores negativos viram 409 (ou passam) em vez de 400
+#### ✅ RESOLVIDO · P2 · UpdatePricingRuleRequest sem Bean Validation — valores negativos viram 409 (ou passam) em vez de 400
 
 `pricing/application/dto/UpdatePricingRuleRequest.java:7` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-batch`** (PR #13, 2026-07-09) — `@PositiveOrZero` nos campos monetários (update segue parcial) → valor negativo vira 400.
 
 - **Problema:** O record de update não tem nenhuma constraint (@PositiveOrZero etc.), diferentemente do CreatePricingRuleRequest. monthlyFee/rangeMin negativos só são barrados pela check constraint chk_pricing_positive do banco, que estoura como DataIntegrityViolationException → 409 com mensagem genérica, fora do padrão de validação (400 com detalhe do campo). participationQuota negativa não é validada em lugar nenhum (nem no create, nem no banco) e é persistida.
 - **Cenário de falha:** PUT .../pricing-rules/{id} com {"monthlyFee": -100} retorna 409 Conflict (constraint do banco) em vez de 400 Bad Request; {"participationQuota": -500} é aceito e persiste, e a cota de participação negativa aparece nas cotações calculadas via calculatePricing.
@@ -881,9 +904,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `seller`
 
-#### P2 · PUT round-robin config retorna 404 se chamado antes do primeiro GET; GET cria registro (escrita em leitura) com corrida no UNIQUE(unit_id)
+#### ✅ RESOLVIDO · P2 · PUT round-robin config retorna 404 se chamado antes do primeiro GET; GET cria registro (escrita em leitura) com corrida no UNIQUE(unit_id)
 
 `seller/application/service/RoundRobinService.java:70` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/concurrency-followups`** (PR #14, 2026-07-09) — `getOrCreateConfig` race-safe via `INSERT ... ON CONFLICT (unit_id) DO NOTHING`, usado em `getConfigWithQueue` e `updateConfig` (mata o 404 do PUT-sem-GET e o 409 de GETs concorrentes). Teste `RoundRobinConfigCreationTest`.
 
 - **Problema:** getConfigWithQueue cria a RoundRobinConfig lazicamente (linhas 41-48), mas updateConfig exige que ela já exista e lança EntityNotFoundException (linhas 70-71). O ciclo de vida fica inconsistente: a existência da config depende de alguém ter feito GET antes. Além disso, criar a config dentro de um GET significa efeito colateral de escrita em requisição de leitura, e dois GETs concorrentes na mesma unidade nova disparam dois INSERTs — o UNIQUE(unit_id) da V19 faz um deles falhar com DataIntegrityViolationException (409) numa operação de leitura.
 - **Cenário de falha:** Cliente de API (ou frontend novo) chama PUT /api/v1/tenants/{t}/units/{u}/round-robin numa unidade recém-criada sem GET prévio → 404 'Round-robin config not found', embora o recurso seja conceitualmente sempre existente (tem defaults). Alternativamente, dois GETs simultâneos na unidade nova → um retorna 409.
