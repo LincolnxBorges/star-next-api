@@ -4,15 +4,18 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  (2 de 6 correções de causa-raiz concluídas — ambas na `main`)
-> - **Fix #1 — `validateUnitAccess` — concluído** (PR #1, `ce6650a`+`bb93a47`). Resolve **8 P0 + 2 P1** de
->   IDOR de `unitId` (blacklist, contract, customer, dashboard, pricing, quotation, sinistro, vehicle,
->   financial, seller).
-> - **Fix #2 — bean `RoleHierarchy` — concluído** (PR #3, `cb5fa95`). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN
+> ### ✅ Status de correção  (3 de 6 correções de causa-raiz concluídas)
+> - **Fix #1 — `validateUnitAccess` — na `main`** (PR #1). Resolve **8 P0 + 2 P1** de IDOR de `unitId`
+>   (blacklist, contract, customer, dashboard, pricing, quotation, sinistro, vehicle, financial, seller).
+> - **Fix #2 — bean `RoleHierarchy` — na `main`** (PR #3). Resolve **1 P1 + 2 P2** de PLATFORM_ADMIN
 >   bloqueado por `@PreAuthorize` (CustomUserDetails, audit-logs, pricing). Verificado em runtime.
+> - **Fluxo público de cotação — na `main`** (Fix #6, parcial): **1 P0** (PII não-destrutiva, PR #5) + **1 P1**
+>   (pricing recomputado server-side, PR #6).
+> - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7, aguardando merge). Resolve **3 P2** (evento antes do
+>   commit, listeners `@EventListener`, `notificationExecutor` sem política de rejeição).
 >
-> Restam **3 P0** (upsert público de PII + 2 de WhatsApp Flows), as correções de causa-raiz **#3–#6** e os
-> demais P1/P2. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
+> Restam **2 P0** (WhatsApp Flows: LazyInit + NPE `completeSession`), as correções de causa-raiz **#4–#5**,
+> a parte WhatsApp/credenciais do **#6** e os demais P1/P2. Cada achado resolvido traz uma nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -26,10 +29,10 @@ Os handlers chamam `tenantAccessValidator.validateAccess(tenantId)`, que só con
 
 1. **✅ `validateUnitAccess(tenantId, unitId)` obrigatório** — _resolveu: 8 P0 + 2 P1._ **Feito em `ce6650a`.** Criado no `TenantAccessValidator` (confere `Unit.tenant.id == tenantId` via `existsByIdAndTenantId` e, p/ MANAGER/SELLER, `unitId ∈ unit_ids` do JWT) e chamado em todo handler namespaced por unidade. Tornar a skill `star-multitenant-review` gate de PR.
 2. **✅ Bean `RoleHierarchy`** — _resolveu: 403 indevidos (PLATFORM_ADMIN) — 1 P1 + 2 P2._ **Feito em `cb5fa95` (PR #3).** `PLATFORM_ADMIN > OWNER > ADMIN > MANAGER > SELLER` publicado no `SecurityConfig` — no Spring Security 7.0.3 basta o bean (method security auto-detecta), fazendo o bypass já existente no validator funcionar em todo `@PreAuthorize`. Verificado em runtime (audit-logs → 200).
-3. **Efeitos de status via `@TransactionalEventListener(AFTER_COMMIT)`** — _resolve: notificação fantasma._ E-mail/WhatsApp nunca antes do commit; auditoria síncrona permanece. Default da skill `star-event-listener`.
+3. **✅ Efeitos de status via `@TransactionalEventListener(AFTER_COMMIT)`** — _resolveu: notificação fantasma — 3 P2._ **Feito no PR #7.** Contract/Sinistro notification listeners → `@TransactionalEventListener(AFTER_COMMIT)` + `@Async`; auditoria síncrona permanece; `notificationExecutor` com rejection handler + shutdown gracioso.
 4. **`@Version` no `BaseEntity`** — _resolve: lost updates + races._ Resolve transições de status, rotação de refresh token e round-robin. Trocar `MAX+1` de número de contrato/sinistro por sequence ou `SELECT … FOR UPDATE`.
 5. **Completar o `GlobalExceptionHandler`** — _resolve: 500 falsos no Sentry._ Handlers p/ `HttpMessageNotReadable`, type mismatch, `ConstraintViolation`, `IllegalStateException`→409, `DateTimeException`→400. Mover `ExternalApiException` p/ `shared/exception`.
-6. **Não confiar em dado do cliente** — _resolve: fluxo público + WhatsApp._ Recomputar pricing server-side; sessão do WhatsApp Flow server-side; upsert por e-mail/CPF não-destrutivo; cifrar credenciais Meta em repouso.
+6. **🟡 Não confiar em dado do cliente** — _fluxo público ✅ (PRs #5/#6); WhatsApp/credenciais pendente._ **Feito:** upsert por e-mail/CPF não-destrutivo (P0) + pricing recomputado server-side (P1) no fluxo público. **Pendente:** sessão do WhatsApp Flow server-side; cifrar credenciais Meta em repouso.
 
 ---
 
@@ -134,9 +137,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `shared`
 
-#### P0 · Endpoint público de cotação permite sobrescrever PII de qualquer Customer existente (upsert por e-mail sem autenticação)
+#### ✅ RESOLVIDO · P0 · Endpoint público de cotação permite sobrescrever PII de qualquer Customer existente (upsert por e-mail sem autenticação)
 
 `shared/api/PublicController.java:74` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `26efe9e`** (PR #5, `fix/public-quotation-pii`, 2026-07-09) — `CustomerService.findOrCreateByEmail` virou find-or-create **não-destrutivo**: não delega mais ao `create` (upsert); se já existe Customer na unidade (por e-mail ou CPF), retorna-o **sem alterar nenhum campo**. Helper `insertNewCustomer` extraído; `CustomerService.create` (CRUD autenticado) intocado. Teste `CustomerServiceFindOrCreateTest`.
 
 - **Problema:** createQuotation (POST /api/v1/public/units/{unitId}/quotations, permitAll) monta um CreateQuotationRequest e chama quotationService.create, que delega a CustomerService.findOrCreateByEmail → create. O create faz UPSERT: se já existe customer com aquele e-mail na unidade (customerRepository.findByEmailAndUnitId), ele executa setName/setPhone/setCpf com os dados vindos do request público e salva. Ou seja, um request anônimo com o e-mail de um associado existente reescreve nome, telefone e CPF desse associado no banco do tenant. O unitId necessário é público (exposto por GET /api/v1/public/units/slug/{slug}).
 - **Cenário de falha:** Atacante obtém unitId via /api/v1/public/units/slug/{slug} e faz POST /api/v1/public/units/{unitId}/quotations com customerEmail="associado@real.com", customerName="Hacked", customerPhone="000". O Customer existente com esse e-mail tem name/phone/cpf sobrescritos — corrupção de dados de PII sem autenticação; notificações futuras (e-mail/WhatsApp) do associado passam a ir para o telefone do atacante.
@@ -370,9 +375,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Lead A (João, tel X) cria cotação sem e-mail → Customer "João" criado. Lead B (Maria, tel Y) cria cotação sem e-mail → mesmo Customer é renomeado para "Maria"/tel Y. A cotação de João agora aponta para um cliente chamado Maria; o vendedor liga para Y achando que é o dono da cotação de João.
 - **Correção:** Gerar e-mail placeholder único por lead (ex. lead+{uuid}@semcadastro.com) ou permitir email NULL no fluxo de lead e pular o lookup por e-mail quando ausente.
 
-#### P1 · Endpoint público de cotação confia em valores de preço enviados pelo cliente (monthlyFee, adesao, fipeValue)
+#### ✅ RESOLVIDO · P1 · Endpoint público de cotação confia em valores de preço enviados pelo cliente (monthlyFee, adesao, fipeValue)
 
 `shared/api/PublicController.java:86` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `5ca6e6a`** (PR #6, `fix/public-quotation-pricing`, 2026-07-09) — `createQuotation` recomputa tudo no servidor via `VehicleLookupService.lookup(placa)` (FIPE + blacklist + limite + regra) e monta a cotação a partir do `VehicleResponse`/`PricingCalculationResult` autoritativos, ignorando valores do payload; lookup falho → 400. `PublicQuotationRequest` enxugado (removidos fipeValue/monthlyFee/adesao/etc.; +`clientCategory` opcional) — não dá mais para injetar preço. Teste `PublicControllerTest`.
 
 - **Problema:** createQuotation repassa request.monthlyFee(), adesao(), adesaoComDesconto() e fipeValue() direto para QuotationService.create, que persiste esses valores na Quotation sem recalcular. O fluxo esperado é: lookupVehicle calcula o preço no servidor (PricingRuleService) e o cliente devolve os números — mas nada valida que os números devolvidos são os calculados. Qualquer pessoa pode POSTar uma cotação com monthlyFee=0.01 e fipeValue arbitrário.
 - **Cenário de falha:** Lead malicioso envia monthlyFee=0.01 e adesao=0.01. A cotação entra PENDING com esses valores; se o aprovador não conferir manualmente contra a tabela (a UI exibe os valores persistidos como se fossem calculados), a cotação vira contrato com mensalidade de 1 centavo.
@@ -642,9 +649,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Estado residual (ex.: contrato criado mas cotação revertida por falha parcial anterior, ou dupla submissão em janela de corrida onde a primeira já commitou) faz o cliente receber 500 Internal Server Error em vez de um 4xx explicável, e o incidente aparece como erro de servidor no monitoramento.
 - **Correção:** Trocar por IllegalArgumentException (→400) ou lançar exceção própria mapeada para 409, alinhando com o mapeamento documentado do GlobalExceptionHandler.
 
-#### P2 · Evento publicado antes do commit — notificação @Async pode ser enviada para transação que sofre rollback
+#### ✅ RESOLVIDO · P2 · Evento publicado antes do commit — notificação @Async pode ser enviada para transação que sofre rollback
 
 `contract/application/service/ContractService.java:120` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/notification-after-commit`** (PR #7, 2026-07-09) — os listeners de notificação (Contract/Sinistro) passaram a `@TransactionalEventListener(phase = AFTER_COMMIT)` + `@Async`, então e-mail/WhatsApp só disparam **após o commit** da transação de mudança de status. O `AuditLogListener` permanece `@EventListener` síncrono (grava na mesma transação). Teste `NotificationListenerWiringTest`.
 
 - **Problema:** updateStatus publica ContractStatusChangedEvent dentro do método @Transactional, e o ContractNotificationListener é @Async("notificationExecutor") + @EventListener simples (ContractNotificationListener.java:18-19) — dispara no publish, não após o commit. Qualquer falha entre o publishEvent e o commit (flush tardio, violação de constraint, queda de conexão) reverte a mudança de status no banco, mas o e-mail/WhatsApp de "contrato suspenso/cancelado" já foi enviado ao associado. A auditoria síncrona não sofre disso (roda na mesma transação e reverte junto).
 - **Cenário de falha:** Admin cancela um contrato; o commit falha (ex.: timeout de conexão no flush). O contrato permanece ACTIVE no banco, mas o associado recebe e-mail informando que seu contrato foi CANCELLED — dano reputacional e ticket de suporte.
@@ -762,17 +771,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `notification`
 
-#### P2 · Listeners de notificação usam @EventListener em vez de @TransactionalEventListener(AFTER_COMMIT) — notificação dispara antes do commit
+#### ✅ RESOLVIDO · P2 · Listeners de notificação usam @EventListener em vez de @TransactionalEventListener(AFTER_COMMIT) — notificação dispara antes do commit
 
 `notification/application/listener/ContractNotificationListener.java:19` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/notification-after-commit`** (PR #7, 2026-07-09) — `ContractNotificationListener` e `SinistroNotificationListener` migrados para `@TransactionalEventListener(phase = AFTER_COMMIT)` + `@Async`; auditoria segue síncrona.
 
 - **Problema:** ContractNotificationListener e SinistroNotificationListener (mesma linha 19 em ambos) anotam o handler com @Async("notificationExecutor") + @EventListener simples. Os eventos são publicados DENTRO de métodos @Transactional (ContractService.updateStatus, linha 120, anotado @Transactional na linha 89; SinistroService.updateStatus, linha 164, @Transactional na linha 137), e a submissão ao executor acontece no momento do publishEvent — ou seja, o e-mail (Resend) e o WhatsApp são enviados antes de a transação commitar. Se a transação sofrer rollback depois do publish, o associado é notificado de uma mudança de status que nunca existiu no banco.
 - **Cenário de falha:** Em SinistroService.updateStatus, o publishEvent (linha 164) é seguido de sinistroDocumentRepository.findAllBySinistroId + toResponse; se qualquer um desses lançar exceção (ou o commit falhar por erro de flush/conexão), a transação faz rollback, o sinistro continua EM_ANALISE no banco, mas o cliente já recebeu e-mail e WhatsApp dizendo 'Seu sinistro foi aprovado'.
 - **Correção:** Trocar @EventListener por @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT) nos dois listeners (mantendo @Async). O AuditLogListener síncrono pode permanecer como está, pois participa da mesma transação.
 
-#### P2 · notificationExecutor sem política de rejeição — saturação da fila derruba (com rollback) a requisição de mudança de status
+#### ✅ RESOLVIDO · P2 · notificationExecutor sem política de rejeição — saturação da fila derruba (com rollback) a requisição de mudança de status
 
 `notification/infrastructure/AsyncConfig.java:16` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/notification-after-commit`** (PR #7, 2026-07-09) — `notificationExecutor` ganhou `RejectedExecutionHandler` que **loga-e-descarta** (em vez de estourar `TaskRejectedException`) + shutdown gracioso (`setWaitForTasksToCompleteOnShutdown(true)` + `setAwaitTerminationSeconds(30)`). Combinado com o AFTER_COMMIT, o submit assíncrono ocorre pós-commit — uma rejeição nunca reverte a mudança de status.
 
 - **Problema:** O ThreadPoolTaskExecutor (core 2, max 5, queue 100) usa a AbortPolicy padrão e não configura RejectedExecutionHandler nem setWaitForTasksToCompleteOnShutdown/awaitTermination. Com @Async, a submissão da task ocorre sincronamente na thread do publisher (a thread HTTP dentro do método @Transactional); quando pool+fila saturam, o submit lança TaskRejectedException, que propaga para ContractService/SinistroService.updateStatus — a transação da mudança de status sofre rollback e o cliente recebe HTTP 500, mesmo a operação de negócio sendo válida. Além disso, cai no handler genérico do GlobalExceptionHandler (500), fora do padrão de erros do projeto. No shutdown (deploy no Fly.io), tasks enfileiradas são descartadas silenciosamente.
 - **Cenário de falha:** Resend/WhatsApp fora do ar com timeouts longos → as 5 threads ficam presas em I/O e a fila de 100 enche; a 106ª mudança de status do dia falha com 500 e é revertida no banco por causa de um subsistema de notificação que deveria ser fire-and-forget.
