@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.account.domain.entity;
 
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.EncryptedStringConverter;
 import jakarta.persistence.*;
 import lombok.*;
 import java.util.ArrayList;
@@ -72,10 +73,12 @@ public class Tenant extends BaseEntity {
     @Column(name = "whatsapp_flow_id", length = 64)
     private String whatsappFlowId;
 
+    @Convert(converter = EncryptedStringConverter.class)
     @Column(name = "whatsapp_access_token", columnDefinition = "TEXT")
     private String whatsappAccessToken;
 
-    @Column(name = "whatsapp_app_secret", length = 255)
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "whatsapp_app_secret", columnDefinition = "TEXT")
     private String whatsappAppSecret;
 
     @Column(name = "owner_id", nullable = false)
