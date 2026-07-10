@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **51 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 24/74 P2
+> ### ✅ Status de correção  —  **52 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 25/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 12 P1 e 50 P2 — incl. família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 12 P1 e 49 P2 — incl. os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login) e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -564,9 +564,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `auth`
 
-#### P2 · Sem detecção de reuso de refresh token revogado — replay pós-rotação não revoga a família de tokens
+#### ✅ RESOLVIDO · P2 · Sem detecção de reuso de refresh token revogado — replay pós-rotação não revoga a família de tokens
 
 `auth/application/service/AuthService.java:115` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/refresh-token-reuse-detection`** (PR #25, 2026-07-10) — no branch `isRevoked()`, apresentar um refresh token já rotacionado passa a ser tratado como comprometimento (BCP OAuth 2.1): `refreshTokenRepository.revokeAllByUserId(userId)` revoga toda a família da sessão e loga o evento (`log.warn`), antes de lançar. O branch da corrida (`revokeIfActive == 0`) permanece só rejeitando — é double-submit legítimo, não reuso. Teste `AuthServiceRefreshReuseTest` (reuso revoga a família; corrida não).
 
 - **Problema:** Quando um token já revogado é apresentado (linha 115), o service apenas lança IllegalArgumentException (400). A apresentação de um token rotacionado é o sinal clássico de roubo (o legítimo já o trocou); a prática padrão de rotação (RFC 6749 BCP / OAuth 2.1) é tratar reuso como comprometimento e revogar todos os tokens do usuário (revokeAllByUserId já existe no repositório e não é usado aqui). Hoje o atacante que perdeu a corrida pode continuar tentando sem nenhuma consequência para a sessão roubada.
 - **Cenário de falha:** Token roubado é usado pelo atacante depois que o cliente legítimo já renovou: API responde 400 e a cadeia ativa do atacante (se ele renovou primeiro — ver finding da race) ou do usuário segue intocada; nenhum alerta, nenhuma revogação em cascata.

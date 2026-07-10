@@ -16,6 +16,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitA
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AuthService {
 
@@ -113,6 +115,13 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalArgumentException("Token de atualização inválido"));
 
         if (storedToken.isRevoked()) {
+            // Apresentar um refresh token JÁ revogado (rotacionado) é o sinal clássico de roubo: o cliente
+            // legítimo nunca reapresenta um token trocado. Pela BCP de rotação (OAuth 2.1), trata-se como
+            // comprometimento — revoga toda a família de tokens do usuário, forçando novo login em todos os
+            // dispositivos. (O branch da corrida em revokeIfActive abaixo é double-submit legítimo, não reuso.)
+            log.warn("Reuso de refresh token revogado detectado para user {} — revogando todos os tokens da sessão",
+                    storedToken.getUserId());
+            refreshTokenRepository.revokeAllByUserId(storedToken.getUserId());
             throw new IllegalArgumentException("Token de atualização foi revogado");
         }
 
