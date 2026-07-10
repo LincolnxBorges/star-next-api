@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -85,5 +87,40 @@ public class StorageService {
                 .build();
 
         s3Client.deleteObject(deleteRequest);
+    }
+
+    /**
+     * Remove o objeto só DEPOIS do commit da transação corrente. Evita o metadado órfão (linha no
+     * banco apontando p/ objeto inexistente) quando um delete faz rollback após o {@code delete} no S3.
+     * Sem transação ativa, remove imediatamente (best-effort).
+     */
+    public void deleteAfterCommit(String relativePath) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    delete(relativePath);
+                }
+            });
+        } else {
+            delete(relativePath);
+        }
+    }
+
+    /**
+     * Remove o objeto se a transação corrente sofrer ROLLBACK — compensação de um upload cujo INSERT
+     * (ou qualquer passo posterior) não persistiu, deixando o objeto órfão no bucket. No commit, não faz nada.
+     */
+    public void deleteOnRollback(String relativePath) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        delete(relativePath);
+                    }
+                }
+            });
+        }
     }
 }

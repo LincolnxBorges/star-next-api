@@ -53,6 +53,8 @@ public class FileService {
         }
 
         String storedPath = storageService.store(file, subPath);
+        // Se o INSERT abaixo (ou o commit) falhar, remove o objeto recém-gravado — sem órfão no bucket.
+        storageService.deleteOnRollback(storedPath);
 
         FileResource resource = FileResource.builder()
                 .tenantId(tenantId)
@@ -82,8 +84,10 @@ public class FileService {
     @Transactional
     public void delete(UUID tenantId, UUID fileId) {
         FileResource resource = findOrThrow(fileId, tenantId);
-        storageService.delete(resource.getStoredPath());
         fileResourceRepository.delete(resource);
+        // Só apaga do S3 após o commit: se a transação der rollback, o arquivo continua íntegro
+        // (evita a linha órfã apontando p/ objeto inexistente → 500 no download).
+        storageService.deleteAfterCommit(resource.getStoredPath());
     }
 
     private FileResource findOrThrow(UUID fileId, UUID tenantId) {

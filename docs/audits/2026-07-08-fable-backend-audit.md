@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **58 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 31/74 P2  ·  🔸 2 parciais
+> ### ✅ Status de correção  —  **60 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 12 P1 e 43 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, nem achados que dependam de decisão de produto pendente). **2 parciais** (🔸): consistência transacional S3 (órfão de upload + ordering do deleteDocument) aguarda PR dedicado de `afterCommit`. Cada achado resolvido traz nota inline.
+> Restam **0 P0**, 12 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -1016,11 +1016,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Associado acessa documento de sinistro atrás de proxy corporativo; o PDF com CNH fica no cache compartilhado por 1 ano. Tenant exclui o arquivo (LGPD) → DELETE remove do bucket, mas qualquer usuário do mesmo proxy ainda obtém o documento do cache.
 - **Correção:** Usar Cache-Control: private (ou no-store para documentos sensíveis); considerar exigir autenticação no download e emitir presigned URLs de curta duração para casos que precisem ser públicos (ex. logo do tenant).
 
-#### 🔸 PARCIAL · P2 · Upload grava no S3 antes do commit da transação — objetos órfãos em caso de rollback (ex. folder > 100 chars)
+#### ✅ RESOLVIDO · P2 · Upload grava no S3 antes do commit da transação — objetos órfãos em caso de rollback (ex. folder > 100 chars)
 
 `shared/application/service/FileService.java:48` · _Bug/Correção_
 
-> 🔸 **Parcial em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — o gatilho concreto do relatório está fechado: `folder` é validado (tamanho ≤100 + `safePathSegment`) **antes** do `store()`, então o INSERT não falha mais depois do PUT no S3. **Falta** (PR dedicado): mover as operações S3 para `afterCommit`/compensação por rollback para eliminar o órfão no caso geral de qualquer falha de commit — junto com o ordering do `deleteDocument`.
+> ✅ **Resolvido em 2 PRs** — (PR #27) `folder` validado (≤100 + `safePathSegment`) antes do `store()`, matando o gatilho concreto; (PR #28, `fix/s3-transaction-consistency`, 2026-07-10) `StorageService.deleteOnRollback` registra uma `TransactionSynchronization` que apaga o objeto recém-gravado se a transação sofrer rollback — elimina o órfão no caso geral. Aplicado em `FileService.upload` e `SinistroService.addDocument`. Teste `StorageServiceTransactionTest`.
 
 - **Problema:** upload() (@Transactional) chama storageService.store() e depois fileResourceRepository.save(). O parâmetro folder não é validado em tamanho (coluna folder VARCHAR(100), storedPath VARCHAR(500) na V31): um folder longo faz o INSERT falhar com DataIntegrityViolationException DEPOIS do PUT no S3 — a transação faz rollback, mas o objeto fica órfão no bucket para sempre. O inverso ocorre em delete() (linha 78): o objeto S3 é apagado antes do DELETE no banco; se a transação falhar no commit, sobra uma linha em file_resources apontando para objeto inexistente (download passa a dar 500 NoSuchKey em vez de 404).
 - **Cenário de falha:** POST /files com folder de 150 caracteres: arquivo é gravado no S3, INSERT viola varchar(100) → 409 ao cliente, rollback do DB, objeto órfão no bucket (custo/lixo acumulado; irrecuperável pois não há registro). 
@@ -1066,11 +1066,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Usuário sobe arquivo com nome 'laudo".pdf"; x="a.html' — no download, o header vira attachment; filename="laudo".pdf"; x="a.html", corrompendo o parsing do Content-Disposition; browsers podem salvar com nome/extensão inesperados (vetor de reflected file download). Nomes com acento (comuns em pt-BR, ex.: 'boletim_ocorrência.pdf') produzem header fora da RFC.
 - **Correção:** Usar ContentDisposition.attachment().filename(document.getOriginalFilename(), StandardCharsets.UTF_8).build() do Spring, que escapa e emite filename* corretamente.
 
-#### 🔸 PARCIAL · P2 · deleteDocument apaga o arquivo do storage antes do delete no banco e permite excluir evidências de sinistro encerrado
+#### ✅ RESOLVIDO · P2 · deleteDocument apaga o arquivo do storage antes do delete no banco e permite excluir evidências de sinistro encerrado
 
 `sinistro/application/service/SinistroService.java:220` · _Bug/Correção_
 
-> 🔸 **Parcial em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — a metade de **integridade** está fechada: `deleteDocument` ganhou a mesma guarda de status do `addDocument` (bloqueia excluir documentos de sinistro PAGO/NEGADO), com teste `SinistroServiceDeleteDocumentTest`. **Falta** (PR dedicado): inverter a ordem storage×banco via `afterCommit` — mesmo trabalho de consistência transacional do órfão de upload.
+> ✅ **Resolvido em 2 PRs** — (PR #27) guarda de status no `deleteDocument` (bloqueia excluir documentos de sinistro PAGO/NEGADO), teste `SinistroServiceDeleteDocumentTest`; (PR #28, `fix/s3-transaction-consistency`, 2026-07-10) o delete no banco vem primeiro e o objeto S3 só é apagado via `StorageService.deleteAfterCommit` (`TransactionSynchronization.afterCommit`) — rollback deixa banco e arquivo consistentes. Aplicado em `SinistroService.deleteDocument` e `FileService.delete`. Teste `StorageServiceTransactionTest`/`FileServiceDeleteTest`.
 
 - **Problema:** Dentro da @Transactional, storage.delete(storedPath) roda antes de sinistroDocumentRepository.delete (linhas 220-223). Se o delete no banco falhar ou a transação sofrer rollback por qualquer motivo posterior, o arquivo já foi removido do S3 mas a linha em sinistro_documents permanece — metadado órfão. Além disso, addDocument bloqueia anexos em sinistro PAGO/NEGADO (linha 184-186), mas deleteDocument não tem a mesma guarda: documentos de um sinistro já pago (evidências que justificaram o pagamento) podem ser apagados permanentemente por ADMIN/MANAGER.
 - **Cenário de falha:** 1) Rollback da transação após o storage.delete (ex.: falha de conexão no commit): o registro reaparece no banco apontando para arquivo inexistente; o próximo download lança erro do StorageService → 500. 2) MANAGER exclui o laudo de um sinistro PAGO meses depois — o dossiê que embasou o pagamento some sem trilha do conteúdo.
