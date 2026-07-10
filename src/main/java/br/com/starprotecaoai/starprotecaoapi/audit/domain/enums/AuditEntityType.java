@@ -4,5 +4,6 @@ public enum AuditEntityType {
     SINISTRO,
     CONTRACT,
     QUOTATION,
-    FINANCIAL_ENTRY
+    FINANCIAL_ENTRY,
+    SELLER
 }

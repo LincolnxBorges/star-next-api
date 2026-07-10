@@ -27,7 +27,7 @@ public interface SellerUnitAssignmentRepository extends JpaRepository<SellerUnit
             SELECT sua FROM SellerUnitAssignment sua
             JOIN sua.seller s
             WHERE sua.unit.id = :unitId AND s.status = 'ACTIVE' AND sua.roundRobinPosition IS NOT NULL
-            ORDER BY s.lastAssignmentAt ASC NULLS FIRST, sua.roundRobinPosition ASC, s.createdAt ASC
+            ORDER BY sua.roundRobinPosition ASC, s.createdAt ASC
             """)
     List<SellerUnitAssignment> findActiveInRoundRobinOrder(UUID unitId);
 

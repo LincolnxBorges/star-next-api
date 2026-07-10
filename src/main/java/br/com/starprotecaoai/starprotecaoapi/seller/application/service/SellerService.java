@@ -15,10 +15,12 @@ import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.event.SellerStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,6 +45,7 @@ public class SellerService {
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public SellerResponse create(UUID tenantId, CreateSellerRequest request) {
@@ -170,6 +173,9 @@ public class SellerService {
     public SellerResponse changeStatus(UUID tenantId, UUID sellerId, ChangeSellerStatusRequest request) {
         Seller seller = findSellerOrThrow(sellerId, tenantId);
 
+        SellerStatus oldStatus = seller.getStatus();
+        validateStatusTransition(oldStatus, request.status());
+
         if (request.status() == SellerStatus.INACTIVE || request.status() == SellerStatus.VACATION) {
             // Remove from round-robin in all units
             List<SellerUnitAssignment> assignments = sellerUnitAssignmentRepository.findAllBySellerId(sellerId);
@@ -193,7 +199,28 @@ public class SellerService {
 
         seller.setStatus(request.status());
         seller = sellerRepository.save(seller);
+
+        eventPublisher.publishEvent(new SellerStatusChangedEvent(
+                seller.getId(), oldStatus, request.status(), tenantId));
+
         return toResponse(seller);
+    }
+
+    /**
+     * Máquina de estados do vendedor: de ACTIVE sai para INACTIVE/VACATION; INACTIVE/VACATION voltam
+     * para ACTIVE (e VACATION pode ser desligado direto). Rejeita no-op (mesmo→mesmo, que reembaralhava
+     * a fila) e transições sem sentido, no padrão validateStatusTransition dos demais services.
+     */
+    private void validateStatusTransition(SellerStatus current, SellerStatus next) {
+        boolean valid = switch (current) {
+            case ACTIVE -> next == SellerStatus.INACTIVE || next == SellerStatus.VACATION;
+            case INACTIVE -> next == SellerStatus.ACTIVE;
+            case VACATION -> next == SellerStatus.ACTIVE || next == SellerStatus.INACTIVE;
+        };
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    "Transição de status inválida: " + current + " → " + next);
+        }
     }
 
     @Transactional
