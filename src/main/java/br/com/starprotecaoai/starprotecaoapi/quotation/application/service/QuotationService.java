@@ -161,6 +161,15 @@ public class QuotationService {
                                           UpdateQuotationStatusRequest request, CustomUserDetails userDetails) {
         Quotation quotation = findQuotationScopedOrThrow(quotationId, unitId, userDetails);
 
+        // Cotação vencida não pode avançar (aprovar/converter): o preço foi calculado sobre um FIPE que
+        // pode estar defasado (regra de negócio: expira em 7 dias). Rejeitar/manter status é permitido.
+        boolean advancing = request.status() == QuotationStatus.APPROVED
+                || request.status() == QuotationStatus.CONVERTED;
+        if (advancing && quotation.getExpiresAt() != null
+                && quotation.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new IllegalArgumentException("Cotação expirada; não pode ser aprovada ou convertida");
+        }
+
         validateStatusTransition(quotation.getStatus(), request.status());
 
         if (request.status() == QuotationStatus.REJECTED) {

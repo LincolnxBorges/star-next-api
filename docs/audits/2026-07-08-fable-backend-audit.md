@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **60 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **62 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 18/28 P1 · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 12 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 10 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -332,9 +332,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `pricing`
 
-#### P1 · Faixas sobrepostas são aceitas em create/update, mas findMatchingRule retorna Optional — cotação quebra com 500
+#### ✅ RESOLVIDO · P1 · Faixas sobrepostas são aceitas em create/update, mas findMatchingRule retorna Optional — cotação quebra com 500
 
 `pricing/domain/repository/PricingRuleRepository.java:25` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/quotation-pricing-integrity`** (PR #29, 2026-07-10) — `PricingRuleService.create`/`update` validam sobreposição via `findOverlapping` (faixas ativas da mesma unit+categoria com `rangeMin < novoMax AND rangeMax > novoMin`, `excludeId` no update) → **400** em vez de aceitar. Defesa extra: `findMatchingRule` passou a usar `findMatchingRules` (List, `ORDER BY rangeMin`) e pega a primeira — dado legado ambíguo não estoura mais `IncorrectResultSizeDataAccessException`→500 na cotação. Sem migration (validação app-level, não `EXCLUDE gist`). Teste `PricingRuleServiceTest`.
 
 - **Problema:** create() (PricingRuleService.java:46) e update() (linha 75) validam apenas rangeMin < rangeMax de cada regra isolada; não há checagem de sobreposição com outras regras ativas da mesma unit+categoria, nem constraint de exclusão na migration V21. Porém findMatchingRule é uma @Query que retorna Optional<PricingRule>: se duas regras ativas casam o mesmo fipeValue, o Spring Data lança IncorrectResultSizeDataAccessException, que não é mapeada no GlobalExceptionHandler (cai no handler genérico Exception → 500). Os consumidores são o fluxo de cotação (VehicleLookupService:108) e o WhatsApp Flow (WhatsAppFlowsExchangeService:161).
 - **Cenário de falha:** Admin cadastra para a mesma unidade/categoria NORMAL as regras [0, 50000) e [30000, 80000) — ambas aceitas. Uma consulta de placa com fipeValue=40000 faz findMatchingRule retornar 2 linhas → IncorrectResultSizeDataAccessException → HTTP 500 na cotação e erro no Flow do WhatsApp, derrubando a jornada self-service até alguém corrigir as regras manualmente.
@@ -352,9 +354,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Um SELLER cria uma cotação (auto-atribuída), e em seguida chama `PUT /quotations/{id}/status` com APPROVED e depois CONVERTED — aprova a própria venda e gera contrato sem passar por nenhum MANAGER. Também pode rejeitar/aprovar cotações de colegas da unidade (os IDs vêm da listagem, que para SELLER só mostra as próprias, mas IDs vazam por outros canais e o endpoint não checa dono).
 - **Correção:** Remover 'SELLER' do @PreAuthorize de updateStatus (alinhando com Contract/Sinistro), ou, se SELLER precisar transicionar, passar `userDetails` ao service e aplicar `ownedBySeller(resolveSellerIdOrThrow(...))` na carga da entidade, restringindo quais transições um SELLER pode executar.
 
-#### P1 · Expiração da cotação nunca é aplicada — status EXPIRED é código morto e cotação vencida pode ser aprovada/convertida
+#### ✅ RESOLVIDO · P1 · Expiração da cotação nunca é aplicada — status EXPIRED é código morto e cotação vencida pode ser aprovada/convertida
 
 `quotation/application/service/QuotationService.java:206` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/quotation-pricing-integrity`** (PR #29, 2026-07-10) — `updateStatus` rejeita transições de **avanço** (APPROVED/CONVERTED) quando `expiresAt < now` (→ 400 "Cotação expirada"), fechando o cenário de aprovar/converter cotação vencida com FIPE defasado. REJECTED segue permitido. Teste `QuotationServiceScopeTest`. Nota: marcar PENDING vencidas como `EXPIRED` via `@Scheduled` (cosmético, não exploitável) fica como enhancement opcional.
 
 - **Problema:** `expiresAt` é gravado como now()+7 dias na criação (linha 120) e `QuotationStatus.EXPIRED` existe no enum e no CHECK da migration V23, mas nenhum código no repositório jamais seta EXPIRED (grep no projeto inteiro: só o enum e o CHECK) — não há scheduler nem verificação. `validateStatusTransition` (linha 206) e `updateStatus` (linha 169) ignoram completamente `expiresAt`, então PENDING→APPROVED→CONVERTED continua válido para sempre.
 - **Cenário de falha:** Cotação criada em janeiro com FIPE de janeiro fica PENDING; em julho um usuário a aprova e converte — o contrato nasce com mensalidade/adesão calculadas sobre valor FIPE de 6 meses atrás, violando a regra de negócio documentada de expiração em 7 dias.
