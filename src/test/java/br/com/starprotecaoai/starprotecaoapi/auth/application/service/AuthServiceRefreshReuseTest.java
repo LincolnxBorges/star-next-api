@@ -80,4 +80,24 @@ class AuthServiceRefreshReuseTest {
         // corrida legítima NÃO deve derrubar todas as sessões do usuário
         verify(refreshTokenRepository, never()).revokeAllByUserId(any());
     }
+
+    @Test
+    void deactivatedUser_cannotRefresh() {
+        RefreshToken active = RefreshToken.builder()
+                .userId(userId)
+                .tokenHash("h")
+                .expiresAt(OffsetDateTime.now().plusDays(7))
+                .revoked(false)
+                .build();
+        when(refreshTokenRepository.findByTokenHash(any())).thenReturn(Optional.of(active));
+        when(refreshTokenRepository.revokeIfActive(any())).thenReturn(1);
+        // usuário desativado após emitir o token
+        when(userRepository.findById(userId)).thenReturn(Optional.of(
+                br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User.builder()
+                        .email("x@x.com").active(false).build()));
+
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest("token")))
+                .isInstanceOf(InvalidCredentialsException.class)
+                .hasMessageContaining("desativada");
+    }
 }

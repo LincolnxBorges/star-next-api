@@ -10,6 +10,10 @@ import java.util.UUID;
 
 public interface UserTenantRoleRepository extends JpaRepository<UserTenantRole, UUID> {
     Optional<UserTenantRole> findByUserIdAndTenantId(UUID userId, UUID tenantId);
+    // Escopados a memberships ATIVAS: um usuário "removido" (membership.active=false) não deve mais
+    // ser listado nem operável — só a reativação via create() volta a enxergá-lo.
+    Optional<UserTenantRole> findByUserIdAndTenantIdAndActiveTrue(UUID userId, UUID tenantId);
+    Page<UserTenantRole> findAllByTenantIdAndActiveTrue(UUID tenantId, Pageable pageable);
     Page<UserTenantRole> findAllByTenantId(UUID tenantId, Pageable pageable);
     List<UserTenantRole> findAllByUserId(UUID userId);
     boolean existsByUserIdAndTenantId(UUID userId, UUID tenantId);
