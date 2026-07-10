@@ -4,7 +4,6 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
-import br.com.starprotecaoai.starprotecaoapi.contract.application.service.ContractService;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerInteractionRequest;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerRequest;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerResponse;
@@ -60,7 +59,6 @@ public class QuotationService {
     private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
-    private final ContractService contractService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
@@ -185,6 +183,8 @@ public class QuotationService {
         quotation.setStatus(request.status());
         quotation = quotationRepository.save(quotation);
 
+        // A criação do contrato no CONVERTED é um efeito colateral tratado por ContractCreationListener
+        // (síncrono, no módulo contract) — não acopla aqui, eliminando a dependência quotation→contract.
         eventPublisher.publishEvent(new QuotationStatusChangedEvent(
                 quotation.getId(),
                 quotation.getVehicle().getPlate(),
@@ -196,10 +196,6 @@ public class QuotationService {
                 request.status(),
                 quotation.getTenant().getId(),
                 quotation.getUnit().getId()));
-
-        if (request.status() == QuotationStatus.CONVERTED) {
-            contractService.createFromQuotation(quotation);
-        }
 
         return toResponse(quotation);
     }
