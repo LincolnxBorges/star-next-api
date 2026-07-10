@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerRespon
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerWithGoalResponse;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerGoalService;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.SellerService;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -49,17 +51,34 @@ public class UnitController {
     @Operation(summary = "Listar unidades")
     @GetMapping
     public ResponseEntity<Page<UnitResponse>> list(
-            @PathVariable UUID tenantId, Pageable pageable) {
+            @PathVariable UUID tenantId, Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(unitService.listByTenant(tenantId, pageable));
+        // OWNER/ADMIN/PLATFORM_ADMIN enxergam todas as unidades do tenant; MANAGER/SELLER só as suas
+        // (claim unit_ids do JWT), conforme o invariante de escopo por unidade.
+        Page<UnitResponse> units = seesAllUnits(userDetails)
+                ? unitService.listByTenant(tenantId, pageable)
+                : unitService.listByTenantScoped(tenantId, userDetails.getUnitIds(), pageable);
+        return ResponseEntity.ok(units);
     }
 
     @Operation(summary = "Buscar unidade por slug")
     @GetMapping("/slug/{slug}")
     public ResponseEntity<UnitResponse> getBySlug(
             @PathVariable UUID tenantId, @PathVariable String slug) {
-        tenantAccessValidator.validateAccess(tenantId);
-        return ResponseEntity.ok(unitService.getBySlug(tenantId, slug));
+        UnitResponse unit = unitService.getBySlug(tenantId, slug);
+        // Valida tenant + pertencimento da unidade ao usuário (MANAGER/SELLER restritos aos unit_ids).
+        tenantAccessValidator.validateUnitAccess(tenantId, unit.id());
+        return ResponseEntity.ok(unit);
+    }
+
+    private boolean seesAllUnits(CustomUserDetails userDetails) {
+        if (userDetails == null) {
+            return false;
+        }
+        return userDetails.isPlatformAdmin()
+                || "OWNER".equals(userDetails.getRole())
+                || "ADMIN".equals(userDetails.getRole());
     }
 
     @Operation(summary = "Buscar unidade por ID")

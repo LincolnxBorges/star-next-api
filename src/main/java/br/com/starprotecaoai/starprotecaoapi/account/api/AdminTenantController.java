@@ -41,7 +41,7 @@ public class AdminTenantController {
     @Operation(summary = "Buscar tenant por ID")
     @GetMapping("/{tenantId}")
     public ResponseEntity<TenantResponse> getById(@PathVariable UUID tenantId) {
-        return ResponseEntity.ok(tenantService.getById(tenantId));
+        return ResponseEntity.ok(tenantService.adminGetById(tenantId));
     }
 
     @Operation(summary = "Criar tenant")
@@ -64,7 +64,7 @@ public class AdminTenantController {
     @Operation(summary = "Desativar tenant")
     @DeleteMapping("/{tenantId}")
     public ResponseEntity<Void> delete(@PathVariable UUID tenantId) {
-        tenantService.delete(tenantId);
+        tenantService.adminDelete(tenantId);
         return ResponseEntity.noContent().build();
     }
 }

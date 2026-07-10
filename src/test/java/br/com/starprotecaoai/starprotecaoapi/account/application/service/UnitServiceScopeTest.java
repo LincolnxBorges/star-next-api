@@ -1,0 +1,53 @@
+package br.com.starprotecaoai.starprotecaoapi.account.application.service;
+
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.*;
+
+/**
+ * Garante o escopo por unidade da listagem para roles MANAGER/SELLER: sem unit_ids não consulta o
+ * banco (página vazia); com unit_ids consulta filtrando exatamente por esses ids.
+ */
+@ExtendWith(MockitoExtension.class)
+class UnitServiceScopeTest {
+
+    @Mock UnitRepository unitRepository;
+
+    @InjectMocks UnitService service;
+
+    private final UUID tenantId = UUID.randomUUID();
+
+    @Test
+    void scopedListWithNoUnitIdsReturnsEmptyWithoutQuery() {
+        Page<?> result = service.listByTenantScoped(tenantId, List.of(), Pageable.unpaged());
+
+        assertTrue(result.isEmpty());
+        verify(unitRepository, never())
+                .findAllByTenantIdAndActiveAndIdIn(any(), anyBoolean(), any(), any());
+    }
+
+    @Test
+    void scopedListQueriesOnlyTheGivenUnitIds() {
+        List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID());
+        Pageable pageable = Pageable.unpaged();
+        when(unitRepository.findAllByTenantIdAndActiveAndIdIn(tenantId, true, ids, pageable))
+                .thenReturn(Page.empty());
+
+        service.listByTenantScoped(tenantId, ids, pageable);
+
+        verify(unitRepository).findAllByTenantIdAndActiveAndIdIn(tenantId, true, ids, pageable);
+    }
+}

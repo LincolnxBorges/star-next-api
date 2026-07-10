@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+import java.util.Collection;
 import java.util.UUID;
 
 @Service
@@ -65,6 +66,19 @@ public class UnitService {
     @Transactional(readOnly = true)
     public Page<UnitResponse> listByTenant(UUID tenantId, Pageable pageable) {
         return unitRepository.findAllByTenantIdAndActive(tenantId, true, pageable)
+                .map(this::toResponse);
+    }
+
+    /**
+     * Listagem escopada às unidades do usuário (claim {@code unit_ids} do JWT) — usada por roles
+     * MANAGER/SELLER, que só enxergam as próprias unidades. Lista de unidades vazia → página vazia.
+     */
+    @Transactional(readOnly = true)
+    public Page<UnitResponse> listByTenantScoped(UUID tenantId, Collection<UUID> unitIds, Pageable pageable) {
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return unitRepository.findAllByTenantIdAndActiveAndIdIn(tenantId, true, unitIds, pageable)
                 .map(this::toResponse);
     }
 

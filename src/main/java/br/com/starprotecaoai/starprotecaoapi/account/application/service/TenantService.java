@@ -69,6 +69,18 @@ public class TenantService {
         return toResponse(tenant);
     }
 
+    /**
+     * Variante para o PLATFORM_ADMIN: busca sem o filtro {@code active=true}, de modo que o admin
+     * consiga abrir o detalhe de um tenant desativado (consistente com {@code listAll}/{@code adminUpdate},
+     * que já enxergam inativos). O filtro por ativo fica só na rota de tenant-user ({@link #getById}).
+     */
+    @Transactional(readOnly = true)
+    public TenantResponse adminGetById(UUID tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        return toResponse(tenant);
+    }
+
     @Transactional(readOnly = true)
     public PublicTenantResponse getBySlug(String slug) {
         Tenant tenant = tenantRepository.findBySlug(slug)
@@ -112,6 +124,19 @@ public class TenantService {
     @Transactional
     public void delete(UUID tenantId) {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
+                .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
+        tenant.setActive(false);
+        tenantRepository.save(tenant);
+    }
+
+    /**
+     * Desativação pelo PLATFORM_ADMIN: busca sem o filtro {@code active=true}, tornando a operação
+     * idempotente (desativar um tenant já inativo é no-op, 204 em vez de 404), consistente com
+     * {@link #adminGetById}. O filtro por ativo fica só na rota de tenant-user ({@link #delete}).
+     */
+    @Transactional
+    public void adminDelete(UUID tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
         tenant.setActive(false);
         tenantRepository.save(tenant);
