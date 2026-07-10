@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **44 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 9/28 P1 · 🟡 24/74 P2
+> ### ✅ Status de correção  —  **47 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 12/28 P1 · 🟡 24/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 20 P1 e 50 P2 — incl. dashboard SELLER tenant-wide (PR à parte), vazamento público do TenantResponse, família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 16 P1 e 50 P2 — incl. cluster de identidade do Customer (CPF sem normalização, upsert silencioso, main=true duplicado), família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -214,9 +214,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** ADMIN faz DELETE /tenants/{T}/users/{U} (204). GET /tenants/{T}/users ainda lista U como membro. Depois tenta POST /tenants/{T}/users com o mesmo e-mail para re-adicionar → 400 'Usuário já é membro deste tenant'. U não consegue logar (membership.active=false em AuthService linha 85) e ninguém consegue reativá-lo.
 - **Correção:** Filtrar active=true em findAllByTenantId/findByUserIdAndTenantId (ou variantes dedicadas) e, no create(), reativar a membership inativa existente (setActive(true) + role) em vez de lançar erro.
 
-#### P1 · Endpoints públicos /tenants/slug/** e /tenants/domain/** expõem TenantResponse completo (CNPJ, e-mail, telefone, endereço, ownerId, WABA ID) sem autenticação
+#### ✅ RESOLVIDO · P1 · Endpoints públicos /tenants/slug/** e /tenants/domain/** expõem TenantResponse completo (CNPJ, e-mail, telefone, endereço, ownerId, WABA ID) sem autenticação
 
 `account/api/TenantController.java:48` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/public-tenant-response-leak`** (PR #23, 2026-07-10) — novo DTO enxuto `PublicTenantResponse` (id, slug, name, logoUrl, primaryColor, customDomain) devolvido por `getBySlug`/`getByDomain` (via `toPublicResponse`), em vez do `TenantResponse` completo. PII/dados de negócio e config de WhatsApp deixam de sair sem autenticação. Teste `TenantPublicResponseTest` (serializa e prova ausência de cnpj/ownerId/email/phone/address/whatsapp no JSON público). Mesma correção fecha o achado-irmão do módulo `config`.
 
 - **Problema:** GET /api/v1/tenants/slug/{slug} e /domain/{domain} são permitAll no SecurityConfig (linhas 38-39) — existem para branding do frontend (logo/cor). Porém TenantService.getBySlug/getByDomain devolvem o mesmo TenantResponse completo dos endpoints autenticados: cnpj, phone, email, endereço completo, emailFromAddress/Name, ownerId (UUID do usuário dono), whatsappWabaId, whatsappFlowId e flags de credenciais configuradas. Qualquer pessoa não autenticada enumera slugs e coleta PII/dados de negócio de todas as operadoras.
 - **Cenário de falha:** curl anônimo GET /api/v1/tenants/slug/associacao-x → 200 com CNPJ, telefone, e-mail, endereço da operadora, UUID do owner (útil para ataques subsequentes) e o WABA ID do WhatsApp Business.
@@ -252,9 +254,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `config`
 
-#### P1 · Rotas públicas /tenants/slug/** e /tenants/domain/** expõem TenantResponse completo (CNPJ, endereço, e-mail, ownerId) sem autenticação
+#### ✅ RESOLVIDO · P1 · Rotas públicas /tenants/slug/** e /tenants/domain/** expõem TenantResponse completo (CNPJ, endereço, e-mail, ownerId) sem autenticação
 
 `config/SecurityConfig.java:38` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/public-tenant-response-leak`** (PR #23, 2026-07-10) — mesmo fix do achado-irmão do módulo `account`: as rotas seguem `permitAll` (necessárias p/ white-label), mas agora servem só o `PublicTenantResponse` de branding. Ver a nota no achado de `account/api/TenantController.java`.
 
 - **Problema:** O `permitAll` de `/api/v1/tenants/slug/**` e `/api/v1/tenants/domain/**` (SecurityConfig.java:38-39) existe para whitelabel (logo, cor, nome), mas os handlers públicos `TenantController.getBySlug/getByDomain` (account/api/TenantController.java:48-57) devolvem o `TenantResponse` integral: `cnpj`, `phone`, `email`, endereço completo, `emailFromAddress`, `ownerId` (UUID do usuário dono), `whatsappWabaId` e `whatsappFlowId`. Compare com `PublicController.getUnitBySlug`, que corretamente usa um DTO reduzido (`UnitPublicResponse` com id/slug/name/logo/cor). Qualquer anônimo pode enumerar slugs e coletar dados cadastrais/PII de todas as operadoras, além do WABA ID (útil para engenharia social contra a integração WhatsApp). Os segredos em si (access token/app secret) não vazam — só flags — mas a superfície pública devolve muito mais do que branding.
 - **Cenário de falha:** Atacante itera `GET /api/v1/tenants/slug/{palavras-comuns}` sem token → recebe CNPJ, telefone, e-mail, endereço completo, ownerId e whatsappWabaId de cada operadora → base para phishing direcionado/spoofing de remetente (emailFromAddress) e enumeração de tenants da plataforma.

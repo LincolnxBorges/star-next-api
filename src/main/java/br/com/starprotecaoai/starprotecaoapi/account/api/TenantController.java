@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.account.api;
 
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateTenantRequest;
+import br.com.starprotecaoai.starprotecaoapi.account.application.dto.PublicTenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.TenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateTenantRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.TenantService;
@@ -44,15 +45,15 @@ public class TenantController {
         return ResponseEntity.ok(tenantService.getMyTenants(userDetails.getUserId()));
     }
 
-    @Operation(summary = "Buscar tenant por slug (público)")
+    @Operation(summary = "Buscar tenant por slug (público — só branding)")
     @GetMapping("/slug/{slug}")
-    public ResponseEntity<TenantResponse> getBySlug(@PathVariable String slug) {
+    public ResponseEntity<PublicTenantResponse> getBySlug(@PathVariable String slug) {
         return ResponseEntity.ok(tenantService.getBySlug(slug));
     }
 
-    @Operation(summary = "Buscar tenant por domínio customizado (público)")
+    @Operation(summary = "Buscar tenant por domínio customizado (público — só branding)")
     @GetMapping("/domain/{domain}")
-    public ResponseEntity<TenantResponse> getByDomain(@PathVariable String domain) {
+    public ResponseEntity<PublicTenantResponse> getByDomain(@PathVariable String domain) {
         return ResponseEntity.ok(tenantService.getByDomain(domain));
     }
 
