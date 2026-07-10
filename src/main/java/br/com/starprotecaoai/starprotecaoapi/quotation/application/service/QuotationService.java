@@ -99,9 +99,9 @@ public class QuotationService {
         } else if (authorId != null) {
             // If the author is a seller, assign to themselves
             seller = sellerRepository.findByUserIdAndTenantId(authorId, tenantId)
-                    .orElseGet(() -> roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository));
+                    .orElseGet(() -> roundRobinService.assignNextSeller(tenantId, unitId));
         } else {
-            seller = roundRobinService.assignNextSeller(tenantId, unitId, quotationRepository);
+            seller = roundRobinService.assignNextSeller(tenantId, unitId);
         }
 
         // Build and save quotation

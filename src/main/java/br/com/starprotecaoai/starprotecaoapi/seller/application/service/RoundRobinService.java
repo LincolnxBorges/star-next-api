@@ -33,6 +33,7 @@ public class RoundRobinService {
     private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
     private final SellerRepository sellerRepository;
     private final UnitRepository unitRepository;
+    private final QuotationRepository quotationRepository;
 
     @Transactional
     public RoundRobinConfigResponse getConfigWithQueue(UUID tenantId, UUID unitId) {
@@ -105,7 +106,7 @@ public class RoundRobinService {
     }
 
     @Transactional
-    public Seller assignNextSeller(UUID tenantId, UUID unitId, QuotationRepository quotationRepository) {
+    public Seller assignNextSeller(UUID tenantId, UUID unitId) {
         findUnitOrThrow(unitId, tenantId);
 
         RoundRobinConfig config = roundRobinConfigRepository.findByUnitId(unitId).orElse(null);

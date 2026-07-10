@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **72 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **78 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 39/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -15,8 +15,9 @@
 > - **P0 do WhatsApp Flows** (PR #15): 2 P0 (LazyInit no webhook + NPE `completeSession`).
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
+> - **Lote 1 — código morto / no-op** (PR #34): 6 P2 (finders paginados mortos em contract/sinistro, `listSellersByUnit` sem call site, enum `NotificationChannel`, `@Modifying` em service, DI de `assignNextSeller`).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **41 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: dashboard fuso/N+1, código morto). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **35 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: dashboard fuso/N+1, RBAC de escopo por vendedor). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -550,7 +551,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Backup do Postgres ou credencial read-only comprometida → atacante extrai whatsapp_access_token de todos os tenants e passa a enviar mensagens/ler a WABA das operadoras.
 - **Correção:** Criptografar em repouso (AttributeConverter com AES-GCM e chave em env/KMS) ou mover para um secret manager, mantendo no banco só a referência.
 
-#### P2 · Código morto: UserUnitService.listSellersByUnit nunca é chamado e UnitController injeta UserUnitService sem usar
+#### ✅ RESOLVIDO · P2 · Código morto: UserUnitService.listSellersByUnit nunca é chamado e UnitController injeta UserUnitService sem usar
+
+> ✅ **Resolvido em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — removidos `listSellersByUnit`/`toUserResponse`, o campo `userUnitService` e o import `UserResponse` do `UnitController`, e o finder órfão `findUsersByUnitIdAndTenantIdAndRole` (usado só pelo método morto).
 
 `account/application/service/UserUnitService.java:82` · _Qualidade/Arquitetura_
 
@@ -730,7 +733,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Admin cancela um contrato; o commit falha (ex.: timeout de conexão no flush). O contrato permanece ACTIVE no banco, mas o associado recebe e-mail informando que seu contrato foi CANCELLED — dano reputacional e ticket de suporte.
 - **Correção:** No listener de notificação, usar @TransactionalEventListener(phase = AFTER_COMMIT) combinado com @Async, mantendo @EventListener síncrono apenas para o AuditLogListener. Vale aplicar ao padrão equivalente de quotation e sinistro.
 
-#### P2 · Finders paginados mortos no ContractRepository (substituídos por Specifications)
+#### ✅ RESOLVIDO · P2 · Finders paginados mortos no ContractRepository (substituídos por Specifications)
+
+> ✅ **Resolvido em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — removidos `findAllByUnitId`/`findAllByUnitIdAndStatus`/`findAllByUnitIdAndCustomerId` e os imports `Page`/`Pageable` órfãos; mantidos `findByIdAndUnitId`, `existsByQuotationId` e os counts.
 
 `contract/domain/repository/ContractRepository.java:17` · _Qualidade/Arquitetura_
 
@@ -890,7 +895,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Operadora X (tenant) configura emailFromAddress='contato@operadorax.com.br' via PATCH do tenant e a API responde 200 refletindo o valor; os e-mails de status de contrato/sinistro dos associados dela continuam saindo com o remetente global app.notification.from-email — a configuração é silenciosamente inócua e a comunicação chega com marca de outra entidade.
 - **Correção:** Usar o tenantId já presente nos eventos para carregar o Tenant (ou propagar emailFromAddress/Name no próprio evento) e fazer fallback para NotificationConfig quando o tenant não tiver configuração; ou remover os campos/endpoint até a feature existir de fato.
 
-#### P2 · Enum NotificationChannel é código morto
+#### ✅ RESOLVIDO · P2 · Enum NotificationChannel é código morto
+
+> ✅ **Resolvido em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — enum removido (sem referências no código; canais hardcoded no `NotificationService`).
 
 `notification/domain/enums/NotificationChannel.java:3` · _Qualidade/Arquitetura_
 
@@ -992,7 +999,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Operadora configura method=LOAD_BALANCE e notifyWhenAllOverloaded=true; todos os vendedores atingem o pendingLeadLimit → assignNextSeller silenciosamente atribui ao primeiro da fila ignorando o limite, nenhuma notificação é emitida e o método de distribuição permanece o default — comportamento divergente do que a API reporta como configurado.
 - **Correção:** Implementar os métodos de distribuição e o alerta de sobrecarga, ou remover os campos do request/entidade (com migration) até que existam, evitando contrato de API mentiroso.
 
-#### P2 · assignNextSeller recebe QuotationRepository como parâmetro de método em vez de dependência injetada
+#### ✅ RESOLVIDO · P2 · assignNextSeller recebe QuotationRepository como parâmetro de método em vez de dependência injetada
+
+> ✅ **Resolvido parcialmente em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — `assignNextSeller` passou a **injetar** `QuotationRepository` via construtor (`@RequiredArgsConstructor`), removendo o repositório da assinatura do caso de uso. **Pendente (Lote 5 — round-robin):** o lock pessimista/`@Version` para serializar a atribuição por unidade e evitar lost-update no rodízio.
 
 `seller/application/service/RoundRobinService.java:116` · _Qualidade/Arquitetura_
 
@@ -1126,7 +1135,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Um novo endpoint (ex.: GET /documents/{docId}/metadata) reutiliza findDocumentOrThrow por parecer o método pronto — e passa a servir metadados de documentos de qualquer unit/tenant apenas com o par sinistroId+docId, sem nenhum scoping.
 - **Correção:** Unificar num único método de service (ex.: DocumentDownload download(unitId, sinistroId, docId) retornando record com resource+filename+contentType), que valida o escopo antes de qualquer acesso, e remover findDocumentOrThrow da API pública do service.
 
-#### P2 · Código morto no SinistroRepository: quatro finders paginados não usados
+#### ✅ RESOLVIDO · P2 · Código morto no SinistroRepository: quatro finders paginados não usados
+
+> ✅ **Resolvido em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — removidos os quatro finders (`findAllByUnitId`/`AndStatus`/`AndContractId`/`AndType`) e os imports `Page`/`Pageable`/`SinistroType` órfãos; mantidos `findByIdAndUnitId`, os `countBy*` e a `@Query` de sequência.
 
 `sinistro/domain/repository/SinistroRepository.java:18` · _Qualidade/Arquitetura_
 
@@ -1188,7 +1199,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Backup do Postgres vaza (ou leitura indevida da tabela tenants) → atacante obtém access tokens de todas as WABAs e app_secrets → envia mensagens em nome de todas as operadoras e forja webhooks HMAC-válidos para injetar cotações.
 - **Correção:** Cifrar as colunas em nível de aplicação (AES-GCM com chave em variável de ambiente, via AttributeConverter JPA) — hash não serve pois o token precisa ser usado. Garantir também que esses campos nunca sejam serializados em DTOs de resposta do tenant.
 
-#### P2 · @Modifying (anotação de repositório Spring Data) aplicada a método de service — no-op enganoso
+#### ✅ RESOLVIDO · P2 · @Modifying (anotação de repositório Spring Data) aplicada a método de service — no-op enganoso
+
+> ✅ **Resolvido em `fix/dead-code-noop-batch-p2`** (PR #34, 2026-07-10) — removida a anotação `@Modifying` (e seu import) de `expireOldSessions`, mantendo apenas `@Scheduled` + `@Transactional`.
 
 `whatsapp/application/service/WhatsAppFlowSessionService.java:107` · _Qualidade/Arquitetura_
 

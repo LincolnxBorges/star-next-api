@@ -9,7 +9,6 @@ import br.com.starprotecaoai.starprotecaoapi.whatsapp.domain.repository.WhatsApp
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.infrastructure.WhatsAppCloudApiClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,7 +117,6 @@ public class WhatsAppFlowSessionService {
     /** Expira sessões PENDING cujo prazo já venceu. Roda a cada hora. */
     @Scheduled(fixedDelay = 3_600_000)
     @Transactional
-    @Modifying
     public void expireOldSessions() {
         int expired = sessionRepository.expirePendingSessions(
                 FlowSessionStatus.EXPIRED, FlowSessionStatus.PENDING, OffsetDateTime.now());
