@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **78 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 39/74 P2
+> ### ✅ Status de correção  —  **81 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 42/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,8 +16,9 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 > - **Lote 1 — código morto / no-op** (PR #34): 6 P2 (finders paginados mortos em contract/sinistro, `listSellersByUnit` sem call site, enum `NotificationChannel`, `@Modifying` em service, DI de `assignNextSeller`).
+> - **Lote 2A — dashboard/perf** (PR #35): 3 P2 (janela do período meio-aberta no fuso de negócio, agregações `GROUP BY` + `JOIN FETCH` matando o N+1, vendedores escopados por unidade).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **35 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: dashboard fuso/N+1, RBAC de escopo por vendedor). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **32 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: N+1 de listagem financial/sinistro, auth hardening, RBAC de escopo por vendedor). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -795,7 +796,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** GET /api/v1/tenants/{id}/dashboard?month=13&year=2026 → HTTP 500 + evento no Sentry, quando o contrato do projeto (IllegalArgumentException→400) exige 400 Bad Request para entrada inválida.
 - **Correção:** Validar no controller com `@RequestParam @Min(1) @Max(12) Integer month` + `@Validated` na classe (e mapear ConstraintViolationException→400 no handler), ou envolver YearMonth.of em try/catch relançando IllegalArgumentException.
 
-#### P2 · Janela do período perde o último segundo do mês e usa fuso misto (UTC vs. default da JVM)
+#### ✅ RESOLVIDO · P2 · Janela do período perde o último segundo do mês e usa fuso misto (UTC vs. default da JVM)
+
+> ✅ **Resolvido em `fix/dashboard-perf-aggregation-p2`** (PR #35, 2026-07-10) — janela meio-aberta `[1º instante do mês, 1º instante do mês seguinte)` (`createdAt >= start AND < end`) montada no fuso de negócio (`app.business-zone`, default `America/Sao_Paulo`), no service e no default de mês/ano do controller.
 
 `dashboard/application/service/DashboardService.java:39` · _Bug/Correção_
 
@@ -803,7 +806,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Cotação convertida em 31/07 23:59:59.500 UTC não entra nas estatísticas de julho nem de agosto (some do dashboard). Operador consulta o dashboard às 21:30 locais do dia 31/07: o default vira agosto e/ou cotações criadas na noite do dia 31 local aparecem no mês 'errado'.
 - **Correção:** Usar limites meio-abertos: `start = atDay(1).atStartOfDay().atOffset(UTC)` e `end = plusMonths(1)` idem, trocando o Between por `>= start AND < end` (GreaterThanEqual/LessThan). Definir explicitamente o fuso de negócio (ex.: America/Sao_Paulo) para montar os limites e para o YearMonth.now() do default.
 
-#### P2 · Tempestade de queries: contagens por status em loop + N+1 por vendedor
+#### ✅ RESOLVIDO · P2 · Tempestade de queries: contagens por status em loop + N+1 por vendedor
+
+> ✅ **Resolvido em `fix/dashboard-perf-aggregation-p2`** (PR #35, 2026-07-10) — counts por status/vendedor trocados por agregações `GROUP BY` (`[status,count]` e `[sellerId,status,count]`) nos repos de Quotation/Sinistro; vendedores com `JOIN FETCH s.user` (mata o N+1 do nome); dupla contagem de CONVERTED removida. De `~(4+2S+N·(S+2))` para `~O(1)` queries. Service preenche zeros p/ status ausentes, preservando a forma da resposta.
 
 `dashboard/application/service/DashboardService.java:128` · _Qualidade/Arquitetura_
 
@@ -811,7 +816,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Tenant com 50 vendedores ativos e dashboard com auto-refresh no frontend: cada carga executa ~350 queries; sob concorrência esgota o pool de conexões e degrada a API inteira (endpoint autenticado, mas barato de martelar).
 - **Correção:** Criar @Query de agregação nos repositórios (ex.: `SELECT q.status, COUNT(q) FROM Quotation q WHERE ... GROUP BY q.status` e `SELECT q.seller.id, q.status, COUNT(q) ... GROUP BY q.seller.id, q.status`) e carregar sellers com `JOIN FETCH s.user`. Também elimina a dupla contagem de CONVERTED.
 
-#### P2 · Dashboard filtrado por unidade lista vendedores de todas as unidades do tenant
+#### ✅ RESOLVIDO · P2 · Dashboard filtrado por unidade lista vendedores de todas as unidades do tenant
+
+> ✅ **Resolvido em `fix/dashboard-perf-aggregation-p2`** (PR #35, 2026-07-10) — `buildSellerPerformance` escopa os vendedores à unidade via `findAllWithUserByTenantIdAndUnitIdAndStatus` (SellerUnitAssignment) quando `unitId` informado.
 
 `dashboard/application/service/DashboardService.java:131` · _Qualidade/Arquitetura_
 
