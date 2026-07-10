@@ -7,6 +7,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -26,4 +28,7 @@ public interface SinistroRepository extends JpaRepository<Sinistro, UUID>, JpaSp
     long countByTenantIdAndStatus(UUID tenantId, SinistroStatus status);
 
     long countByUnitIdAndStatus(UUID unitId, SinistroStatus status);
+
+    @Query("select count(s) from Sinistro s where s.contract.seller.id = :sellerId and s.status = :status")
+    long countBySellerViaContractAndStatus(@Param("sellerId") UUID sellerId, @Param("status") SinistroStatus status);
 }

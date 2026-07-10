@@ -6,6 +6,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -34,4 +36,11 @@ public interface QuotationRepository extends JpaRepository<Quotation, UUID>, Jpa
     long countByTenantIdAndSellerIdAndStatusAndCreatedAtBetween(UUID tenantId, UUID sellerId, QuotationStatus status, OffsetDateTime start, OffsetDateTime end);
 
     long countByUnitIdAndSellerIdAndStatusAndCreatedAtBetween(UUID unitId, UUID sellerId, QuotationStatus status, OffsetDateTime start, OffsetDateTime end);
+
+    long countBySellerIdAndStatus(UUID sellerId, QuotationStatus status);
+
+    long countBySellerIdAndStatusAndCreatedAtBetween(UUID sellerId, QuotationStatus status, OffsetDateTime start, OffsetDateTime end);
+
+    @Query("select count(distinct q.customer.id) from Quotation q where q.seller.id = :sellerId")
+    long countDistinctCustomersBySellerId(@Param("sellerId") UUID sellerId);
 }
