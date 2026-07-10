@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **81 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 42/74 P2
+> ### ✅ Status de correção  —  **83 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 44/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -17,8 +17,9 @@
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 > - **Lote 1 — código morto / no-op** (PR #34): 6 P2 (finders paginados mortos em contract/sinistro, `listSellersByUnit` sem call site, enum `NotificationChannel`, `@Modifying` em service, DI de `assignNextSeller`).
 > - **Lote 2A — dashboard/perf** (PR #35): 3 P2 (janela do período meio-aberta no fuso de negócio, agregações `GROUP BY` + `JOIN FETCH` matando o N+1, vendedores escopados por unidade).
+> - **Lote 2B — N+1 de listagem** (PR #36): 2 P2 (`@EntityGraph` do contract no financial; documentos em lote + `@EntityGraph` das associações no sinistro).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **32 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: N+1 de listagem financial/sinistro, auth hardening, RBAC de escopo por vendedor). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **30 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: RBAC de escopo por vendedor/unidade, auth hardening, round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
