@@ -11,6 +11,7 @@ import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.Customer
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -41,23 +42,16 @@ public class CustomerService {
         Unit unit = findUnitOrThrow(unitId, tenantId);
 
         String email = normalizeEmail(request.email());
-        String cpf = blankToNull(request.cpf());
+        String cpf = digitsOnly(blankToNull(request.cpf()));
 
-        // Upsert: find existing customer in the same unit by email or CPF
-        Optional<Customer> existing = customerRepository.findByEmailAndUnitId(email, unitId);
-        if (existing.isEmpty() && cpf != null) {
-            existing = customerRepository.findByCpfAndUnitId(cpf, unitId);
-        }
-
-        if (existing.isPresent()) {
-            Customer customer = existing.get();
-            customer.setName(request.name().trim());
-            customer.setEmail(email);
-            customer.setPhone(digitsOnly(request.phone()));
-            customer.setCpf(cpf);
-            customer = customerRepository.save(customer);
-            updateMainAddress(customer, request.address());
-            return toResponse(customer, findMainAddress(customer.getId()));
+        // POST /customers cria um NOVO associado. Se já existir um no tenant (por e-mail ou CPF),
+        // rejeita com 409 em vez de sobrescrever silenciosamente (a semântica find-or-create fica
+        // restrita a findOrCreateByEmail, usada pela cotação). Dedup por TENANT casa com os índices
+        // únicos idx_customers_tenant_email/cpf — evita o 409 do banco em tenants multi-unidade.
+        if (customerRepository.findByEmailAndTenantId(email, tenantId).isPresent()
+                || (cpf != null && customerRepository.findByCpfAndTenantId(cpf, tenantId).isPresent())) {
+            throw new DataIntegrityViolationException(
+                    "Já existe um associado com este e-mail ou CPF nesta operadora");
         }
 
         return insertNewCustomer(tenant, unit, email, cpf, request);
@@ -94,11 +88,13 @@ public class CustomerService {
         Unit unit = findUnitOrThrow(unitId, tenantId);
 
         String email = normalizeEmail(request.email());
-        String cpf = blankToNull(request.cpf());
+        String cpf = digitsOnly(blankToNull(request.cpf()));
 
-        Optional<Customer> existing = customerRepository.findByEmailAndUnitId(email, unitId);
+        // Dedup por TENANT: um associado existente em qualquer unidade da operadora é reutilizado,
+        // desbloqueando a criação de cotação numa outra unidade (antes quebrava com 409 do banco).
+        Optional<Customer> existing = customerRepository.findByEmailAndTenantId(email, tenantId);
         if (existing.isEmpty() && cpf != null) {
-            existing = customerRepository.findByCpfAndUnitId(cpf, unitId);
+            existing = customerRepository.findByCpfAndTenantId(cpf, tenantId);
         }
         if (existing.isPresent()) {
             Customer customer = existing.get();
@@ -127,7 +123,9 @@ public class CustomerService {
         Map<UUID, CustomerAddress> mainAddresses = customerAddressRepository
                 .findMainAddressesByCustomerIds(customerIds)
                 .stream()
-                .collect(Collectors.toMap(a -> a.getCustomer().getId(), Function.identity()));
+                // merge (a,b)->a: defensivo contra >1 endereço main por cliente (dado legado),
+                // que sem função de merge estouraria IllegalStateException e derrubaria a listagem toda
+                .collect(Collectors.toMap(a -> a.getCustomer().getId(), Function.identity(), (a, b) -> a));
 
         return customers.map(c -> toResponse(c, mainAddresses.get(c.getId())));
     }
@@ -139,7 +137,7 @@ public class CustomerService {
         if (request.name() != null) customer.setName(request.name().trim());
         if (request.email() != null) customer.setEmail(normalizeEmail(request.email()));
         if (request.phone() != null) customer.setPhone(digitsOnly(request.phone()));
-        if (request.cpf() != null) customer.setCpf(blankToNull(request.cpf()));
+        if (request.cpf() != null) customer.setCpf(digitsOnly(blankToNull(request.cpf())));
 
         customer = customerRepository.save(customer);
         return toResponse(customer, findMainAddress(customer.getId()));
@@ -214,23 +212,7 @@ public class CustomerService {
     }
 
     private CustomerAddress findMainAddress(UUID customerId) {
-        return customerAddressRepository.findByCustomerIdAndMainTrue(customerId).orElse(null);
-    }
-
-    private void updateMainAddress(Customer customer, CreateCustomerAddressRequest request) {
-        CustomerAddress address = findMainAddress(customer.getId());
-        if (address != null) {
-            address.setCep(digitsOnly(request.cep()));
-            address.setStreet(request.street());
-            address.setNumber(request.number());
-            address.setComplement(request.complement());
-            address.setNeighborhood(request.neighborhood());
-            address.setCity(request.city());
-            address.setState(request.state());
-            customerAddressRepository.save(address);
-        } else {
-            customerAddressRepository.save(buildAddress(customer, request, true));
-        }
+        return customerAddressRepository.findFirstByCustomerIdAndMainTrueOrderByCreatedAtDesc(customerId).orElse(null);
     }
 
     private CustomerAddress buildAddress(Customer customer, CreateCustomerAddressRequest request, boolean main) {

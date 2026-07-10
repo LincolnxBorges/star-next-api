@@ -18,6 +18,17 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
 
     Optional<Customer> findByCpfAndUnitId(String cpf, UUID unitId);
 
+    // Dedup por TENANT — casa com os índices únicos idx_customers_tenant_email/cpf (V12);
+    // exclui soft-deleted (deleted_at), como os próprios índices parciais.
+    @Query("SELECT c FROM Customer c WHERE c.tenant.id = :tenantId AND lower(c.email) = lower(:email) AND c.deletedAt IS NULL")
+    Optional<Customer> findByEmailAndTenantId(String email, UUID tenantId);
+
+    @Query("SELECT c FROM Customer c WHERE c.tenant.id = :tenantId AND c.cpf = :cpf AND c.deletedAt IS NULL")
+    Optional<Customer> findByCpfAndTenantId(String cpf, UUID tenantId);
+
+    @Query("SELECT c FROM Customer c WHERE c.id = :id AND c.tenant.id = :tenantId AND c.deletedAt IS NULL")
+    Optional<Customer> findByIdAndTenantId(UUID id, UUID tenantId);
+
     Page<Customer> findAllByUnitId(UUID unitId, Pageable pageable);
 
     @Query("""

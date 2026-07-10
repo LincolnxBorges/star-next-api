@@ -60,7 +60,7 @@ class CustomerServiceFindOrCreateTest {
                 .phone("11988887777")
                 .cpf("12345678900")
                 .build();
-        when(customerRepository.findByEmailAndUnitId("associado@real.com", unitId))
+        when(customerRepository.findByEmailAndTenantId("associado@real.com", tenantId))
                 .thenReturn(Optional.of(existing));
 
         CustomerResponse response = service.findOrCreateByEmail(
@@ -82,8 +82,8 @@ class CustomerServiceFindOrCreateTest {
     void findOrCreate_noExistingCustomer_createsNew() {
         when(tenantRepository.findByIdAndActive(tenantId, true)).thenReturn(Optional.of(new Tenant()));
         when(unitRepository.findByIdAndTenantId(unitId, tenantId)).thenReturn(Optional.of(new Unit()));
-        when(customerRepository.findByEmailAndUnitId(any(), any())).thenReturn(Optional.empty());
-        when(customerRepository.findByCpfAndUnitId(any(), any())).thenReturn(Optional.empty());
+        when(customerRepository.findByEmailAndTenantId(any(), any())).thenReturn(Optional.empty());
+        when(customerRepository.findByCpfAndTenantId(any(), any())).thenReturn(Optional.empty());
         when(customerRepository.save(any(Customer.class))).thenAnswer(i -> i.getArgument(0));
 
         CustomerResponse response = service.findOrCreateByEmail(

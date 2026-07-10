@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **47 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 12/28 P1 · 🟡 24/74 P2
+> ### ✅ Status de correção  —  **51 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 24/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 16 P1 e 50 P2 — incl. cluster de identidade do Customer (CPF sem normalização, upsert silencioso, main=true duplicado), família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 12 P1 e 50 P2 — incl. família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -266,33 +266,41 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `customer`
 
-#### P1 · Escopo do upsert (por unidade) diverge da unicidade do banco (por tenant): criar cliente existente em outra unidade sempre falha com 409
+#### ✅ RESOLVIDO · P1 · Escopo do upsert (por unidade) diverge da unicidade do banco (por tenant): criar cliente existente em outra unidade sempre falha com 409
 
 `customer/application/service/CustomerService.java:47` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/customer-identity-cluster`** (PR #24, 2026-07-10) — decisão de produto: identidade do associado é **por tenant** (casa com os índices `idx_customers_tenant_email/cpf`). O dedup migrou p/ `findByEmailAndTenantId`/`findByCpfAndTenantId`; `findOrCreateByEmail` (cotação) reencontra o associado em qualquer unidade da operadora, desbloqueando o fluxo multi-unidade. `QuotationService.findCustomerOrThrow` passou a buscar por tenant (`findByIdAndTenantId`) para referenciar o associado cross-unidade sem quebrar.
 
 - **Problema:** O dedup do create() busca por findByEmailAndUnitId/findByCpfAndUnitId (escopo unidade), mas as constraints reais são por TENANT: V12__create_customers_table.sql cria idx_customers_tenant_email UNIQUE em (tenant_id, lower(email)) e idx_customers_tenant_cpf UNIQUE em (tenant_id, cpf). Para um tenant com múltiplas unidades, um cliente já cadastrado na unidade 1 não é encontrado pelo lookup da unidade 2, o serviço tenta INSERT e o Postgres rejeita. Como QuotationService.create (linha 78) usa customerService.findOrCreateByEmail, a criação de cotação na unidade 2 para um associado existente na unidade 1 também quebra — fluxo de negócio central inutilizado para tenants multi-unidade.
 - **Cenário de falha:** Tenant T tem unidades U1 e U2; joao@x.com existe em U1. POST /tenants/T/units/U2/customers (ou criação de cotação em U2 com esse e-mail) → findByEmailAndUnitId(email, U2) vazio → INSERT → violação de idx_customers_tenant_email → DataIntegrityViolationException → 409 'Registro já existe ou restrição violada', sem caminho de contorno pela API.
 - **Correção:** Alinhar os dois escopos: ou o dedup passa a ser por tenant (findByEmailAndTenantId, movendo o cliente/ou associando à nova unidade), ou as constraints passam a ser por (unit_id, ...) via nova migration V38 — decisão de produto, mas hoje os dois lados se contradizem.
 
-#### P1 · CPF persistido sem normalização (digitsOnly), quebrando dedup, unicidade e busca
+#### ✅ RESOLVIDO · P1 · CPF persistido sem normalização (digitsOnly), quebrando dedup, unicidade e busca
 
 `customer/application/service/CustomerService.java:44` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/customer-identity-cluster`** (PR #24, 2026-07-10) — `create`/`update`/`findOrCreateByEmail` gravam `digitsOnly(blankToNull(cpf))`; migration **V41** normaliza os CPFs existentes p/ só-dígitos (à prova de colisão: só onde não gera duplicata no tenant). Dedup por CPF e `searchByUnitId` passam a casar formatações diferentes.
 
 - **Problema:** create() e update() (linha 115) gravam o CPF apenas com blankToNull (trim), enquanto o telefone recebe digitsOnly. O CPFValidator aceita tanto '123.456.789-09' quanto '12345678909' (valida sobre digitsOnly), então as duas formas chegam ao banco como strings distintas. Consequências: (1) o dedup findByCpfAndUnitId (linha 49) não casa formatações diferentes → o mesmo associado vira duas linhas, e o índice único idx_customers_tenant_cpf não impede porque compara a string crua; (2) searchByUnitId (CustomerRepository.java:29, c.cpf LIKE %:search%) não encontra o cliente quando o operador digita só dígitos e o registro foi salvo formatado (ou vice-versa).
 - **Cenário de falha:** Vendedor cria cliente com CPF '123.456.789-09'; depois outro fluxo (ex.: cotação via WhatsApp) envia '12345678909' com e-mail diferente → dedup por CPF falha → dois registros do mesmo associado no mesmo tenant, e a busca por '12345678909' não retorna o primeiro registro.
 - **Correção:** Aplicar digitsOnly(blankToNull(request.cpf())) em create/update (coluna VARCHAR(14) comporta os 11 dígitos) e criar migration para normalizar os CPFs existentes antes de confiar no índice único.
 
-#### P1 · POST /customers faz upsert silencioso: sobrescreve nome/telefone/CPF e endereço principal de cliente existente retornando 201
+#### ✅ RESOLVIDO · P1 · POST /customers faz upsert silencioso: sobrescreve nome/telefone/CPF e endereço principal de cliente existente retornando 201
 
 `customer/application/service/CustomerService.java:52` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/customer-identity-cluster`** (PR #24, 2026-07-10) — `create()` deixou de ser upsert: se já existe associado no tenant (por e-mail ou CPF), rejeita com **409** (`DataIntegrityViolationException`) em vez de sobrescrever a PII. A semântica find-or-create fica restrita a `findOrCreateByEmail` (cotação), que já é não-destrutiva (P0 do PR #5). Teste `CustomerServiceCreateTest`.
 
 - **Problema:** O endpoint de criação (CustomerController.java:29-39, sempre 201 CREATED) na verdade é um upsert: se achar cliente pelo e-mail OU CPF na unidade, substitui name, email, phone, cpf e TODO o endereço principal (updateMainAddress, linhas 193-207) pelos dados do request, sem qualquer confirmação, merge ou trilha (não há evento/auditoria no módulo). A semântica find-or-create existe para o fluxo de cotação (findOrCreateByEmail, linha 80, usado por QuotationService), mas vazou para o endpoint público de criação. Detalhe extra: se o match for por CPF, o e-mail do cliente existente é trocado pelo do request.
 - **Cenário de falha:** SELLER cadastra 'novo' cliente reutilizando por engano o e-mail de um associado existente da unidade → o cadastro original (nome, telefone, CPF e endereço principal usado em contratos ativos) é sobrescrito silenciosamente; a API responde 201 como se fosse registro novo e não há como recuperar os dados antigos.
 - **Correção:** Separar as semânticas: POST /customers deve falhar com 409/400 quando e-mail/CPF já existirem (deixando o PUT para atualizar), e o comportamento upsert ficar restrito a findOrCreateByEmail — que idealmente só preenche campos vazios em vez de sobrescrever. No mínimo, retornar 200 e publicar evento de auditoria quando atualizar registro existente.
 
-#### P1 · Múltiplos endereços main=true possíveis (sem constraint + race), derrubando getById e a listagem inteira da unidade com 500
+#### ✅ RESOLVIDO · P1 · Múltiplos endereços main=true possíveis (sem constraint + race), derrubando getById e a listagem inteira da unidade com 500
 
 `customer/application/service/CustomerService.java:103` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/customer-identity-cluster`** (PR #24, 2026-07-10) — migration **V41** deduplica os endereços main legados e cria `CREATE UNIQUE INDEX idx_customer_addresses_one_main ON customer_addresses(customer_id) WHERE main`. Defensivamente: `list()` usa `toMap(..., (a,b)->a)` e `findMainAddress` usa `findFirstByCustomerIdAndMainTrueOrderByCreatedAtDesc`. Testes `CustomerAddressMainIndexTest` (índice único+parcial existe) + suíte. Removido o `updateMainAddress` (morto após o create deixar de fazer upsert).
 
 - **Problema:** Não existe índice único parcial em customer_addresses(customer_id) WHERE main (V13 só cria índice comum), e updateMainAddress faz check-then-act sem lock: duas requisições concorrentes de create() para o mesmo cliente existente sem endereço main (findMainAddress → null nas duas) inserem dois registros main=true. A partir daí: (1) findByCustomerIdAndMainTrue retorna Optional e o Spring Data lança IncorrectResultSizeDataAccessException → 500 em getById/update/create; (2) em list(), Collectors.toMap (linha 103) sem merge function lança IllegalStateException 'Duplicate key' → 500 na listagem de TODOS os clientes da unidade — um único cliente corrompido quebra a tela principal.
 - **Cenário de falha:** Duas cotações WhatsApp simultâneas para o mesmo associado (que ainda não tem endereço main) chamam findOrCreateByEmail → ambas passam pelo findMainAddress null → dois endereços main=true. Depois disso GET /customers da unidade retorna 500 permanente até intervenção manual no banco.
