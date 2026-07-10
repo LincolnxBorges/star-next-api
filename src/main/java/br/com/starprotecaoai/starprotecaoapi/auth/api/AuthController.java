@@ -36,7 +36,7 @@ public class AuthController {
     @Operation(summary = "Realizar logout")
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@AuthenticationPrincipal CustomUserDetails userDetails) {
-        authService.logout(userDetails.getUserId());
+        authService.logout(userDetails.getUserId(), userDetails.getTenantId());
         return ResponseEntity.noContent().build();
     }
 }
