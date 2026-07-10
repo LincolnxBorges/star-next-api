@@ -76,6 +76,10 @@ public class VehicleLookupService {
         }
 
         BigDecimal fipeValue = parseFipeValue(bestFipeEntry.textoValor());
+        if (fipeValue == null || fipeValue.signum() <= 0) {
+            return VehicleLookupResponse.error(VehicleLookupError.FIPE_NOT_FOUND,
+                    "Valor FIPE inválido para este veículo", true);
+        }
         String brand = wdApiResponse.marca() != null ? wdApiResponse.marca() : extractBrand(powerCrmResponse.brand());
         String model = wdApiResponse.modelo() != null ? wdApiResponse.modelo() : extractModel(powerCrmResponse.brand());
         String year = wdApiResponse.anoModelo() != null ? wdApiResponse.anoModelo() : powerCrmResponse.year();
@@ -171,11 +175,16 @@ public class VehicleLookupService {
         return VehicleCategory.NORMAL;
     }
 
+    /**
+     * Converte "R$ 42.540,00" → 42540.00. Retorna {@code null} (em vez do antigo {@code ZERO}) quando o
+     * valor está em branco ou num formato inesperado — o ZERO silencioso passava no limite de categoria e
+     * casava uma regra de preço com faixa iniciando em 0, gerando cotação sobre R$ 0,00. O caller trata
+     * {@code null}/não-positivo como {@code FIPE_NOT_FOUND}.
+     */
     static BigDecimal parseFipeValue(String value) {
         if (value == null || value.isBlank()) {
-            return BigDecimal.ZERO;
+            return null;
         }
-        // "R$ 42.540,00" -> "42540.00"
         String cleaned = value
                 .replace("R$", "")
                 .replace(" ", "")
@@ -184,7 +193,8 @@ public class VehicleLookupService {
         try {
             return new BigDecimal(cleaned);
         } catch (NumberFormatException e) {
-            return BigDecimal.ZERO;
+            log.warn("Valor FIPE em formato inesperado, ignorando: '{}'", value);
+            return null;
         }
     }
 }

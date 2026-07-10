@@ -86,7 +86,11 @@ public class PublicController {
 
         CreateQuotationRequest quotationRequest = new CreateQuotationRequest(
                 request.customerName(),
-                request.customerEmail() != null ? request.customerEmail() : "lead@semcadastro.com",
+                // Placeholder ÚNICO por lead sem e-mail: um e-mail fixo colapsaria todos os leads sem
+                // e-mail da unidade num só Customer (o find-or-create casaria o mesmo registro).
+                request.customerEmail() != null
+                        ? request.customerEmail()
+                        : "lead+" + UUID.randomUUID() + "@semcadastro.com",
                 request.customerPhone(),
                 null,
                 new CreateCustomerAddressRequest(
