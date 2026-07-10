@@ -103,9 +103,10 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "description", required = false) String description) {
+            @RequestParam(value = "description", required = false) String description,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(sinistroService.addDocument(unitId, sinistroId, file, description));
+        return ResponseEntity.ok(sinistroService.addDocument(unitId, sinistroId, file, description, userDetails));
     }
 
     @GetMapping("/{sinistroId}/documents/{docId}/download")
@@ -115,11 +116,12 @@ public class SinistroController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
-            @PathVariable UUID docId) {
+            @PathVariable UUID docId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
 
-        SinistroDocument document = sinistroService.findDocumentOrThrow(sinistroId, docId);
-        Resource resource = sinistroService.downloadDocument(unitId, sinistroId, docId);
+        SinistroDocument document = sinistroService.findDocumentOrThrow(unitId, sinistroId, docId, userDetails);
+        Resource resource = sinistroService.downloadDocument(unitId, sinistroId, docId, userDetails);
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(document.getContentType()))

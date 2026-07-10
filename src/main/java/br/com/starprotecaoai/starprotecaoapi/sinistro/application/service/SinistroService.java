@@ -125,15 +125,7 @@ public class SinistroService {
 
     @Transactional(readOnly = true)
     public SinistroResponse getById(UUID unitId, UUID sinistroId, CustomUserDetails userDetails) {
-        Specification<Sinistro> spec = DataScopeSpecs.<Sinistro>inUnit(unitId)
-                .and(DataScopeSpecs.hasId(sinistroId));
-
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
-        }
-
-        Sinistro sinistro = sinistroRepository.findOne(spec)
-                .orElseThrow(() -> new EntityNotFoundException("Sinistro not found"));
+        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
         List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
         return toResponse(sinistro, docs);
     }
@@ -182,8 +174,9 @@ public class SinistroService {
     }
 
     @Transactional
-    public SinistroResponse addDocument(UUID unitId, UUID sinistroId, MultipartFile file, String description) {
-        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+    public SinistroResponse addDocument(UUID unitId, UUID sinistroId, MultipartFile file,
+                                        String description, CustomUserDetails userDetails) {
+        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
 
         if (sinistro.getStatus() == SinistroStatus.PAGO || sinistro.getStatus() == SinistroStatus.NEGADO) {
             throw new IllegalArgumentException("Não é possível adicionar documentos a sinistro encerrado");
@@ -228,8 +221,8 @@ public class SinistroService {
     }
 
     @Transactional(readOnly = true)
-    public Resource downloadDocument(UUID unitId, UUID sinistroId, UUID documentId) {
-        findSinistroOrThrow(sinistroId, unitId);
+    public Resource downloadDocument(UUID unitId, UUID sinistroId, UUID documentId, CustomUserDetails userDetails) {
+        findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
 
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
@@ -239,7 +232,10 @@ public class SinistroService {
                 .load(document.getStoredPath());
     }
 
-    public SinistroDocument findDocumentOrThrow(UUID sinistroId, UUID documentId) {
+    @Transactional(readOnly = true)
+    public SinistroDocument findDocumentOrThrow(UUID unitId, UUID sinistroId, UUID documentId,
+                                                CustomUserDetails userDetails) {
+        findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
         return sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
     }
@@ -274,6 +270,23 @@ public class SinistroService {
 
     private Sinistro findSinistroOrThrow(UUID sinistroId, UUID unitId) {
         return sinistroRepository.findByIdAndUnitId(sinistroId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Sinistro not found"));
+    }
+
+    /**
+     * Carrega o sinistro escopado por unidade e — quando o usuário é SELLER — restrito aos sinistros
+     * dos próprios contratos (`ownedBySellerViaContract`), como em {@code getById}. Impede que um
+     * SELLER anexe/baixe documentos de sinistros de outros vendedores da mesma unidade.
+     */
+    private Sinistro findSinistroScopedOrThrow(UUID sinistroId, UUID unitId, CustomUserDetails userDetails) {
+        Specification<Sinistro> spec = DataScopeSpecs.<Sinistro>inUnit(unitId)
+                .and(DataScopeSpecs.hasId(sinistroId));
+
+        if ("SELLER".equals(userDetails.getRole())) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        }
+
+        return sinistroRepository.findOne(spec)
                 .orElseThrow(() -> new EntityNotFoundException("Sinistro not found"));
     }
 
