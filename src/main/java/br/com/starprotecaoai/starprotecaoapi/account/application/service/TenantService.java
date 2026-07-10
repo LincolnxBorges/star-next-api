@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.account.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateTenantRequest;
+import br.com.starprotecaoai.starprotecaoapi.account.application.dto.PublicTenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.TenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateTenantRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
@@ -69,19 +70,19 @@ public class TenantService {
     }
 
     @Transactional(readOnly = true)
-    public TenantResponse getBySlug(String slug) {
+    public PublicTenantResponse getBySlug(String slug) {
         Tenant tenant = tenantRepository.findBySlug(slug)
                 .filter(Tenant::isActive)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
-        return toResponse(tenant);
+        return toPublicResponse(tenant);
     }
 
     @Transactional(readOnly = true)
-    public TenantResponse getByDomain(String domain) {
+    public PublicTenantResponse getByDomain(String domain) {
         Tenant tenant = tenantRepository.findByCustomDomain(domain)
                 .filter(Tenant::isActive)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
-        return toResponse(tenant);
+        return toPublicResponse(tenant);
     }
 
     @Transactional(readOnly = true)
@@ -188,6 +189,17 @@ public class TenantService {
             tenant.setWhatsappAccessToken(request.whatsappAccessToken().isBlank() ? null : request.whatsappAccessToken());
         if (request.whatsappAppSecret() != null)
             tenant.setWhatsappAppSecret(request.whatsappAppSecret().isBlank() ? null : request.whatsappAppSecret());
+    }
+
+    private PublicTenantResponse toPublicResponse(Tenant tenant) {
+        return new PublicTenantResponse(
+                tenant.getId(),
+                tenant.getSlug(),
+                tenant.getName(),
+                tenant.getLogoUrl(),
+                tenant.getPrimaryColor(),
+                tenant.getCustomDomain()
+        );
     }
 
     private TenantResponse toResponse(Tenant tenant) {
