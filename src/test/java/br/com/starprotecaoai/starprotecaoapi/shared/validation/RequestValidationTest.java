@@ -5,6 +5,10 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatu
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.UpdatePricingRuleRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -13,6 +17,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,5 +82,34 @@ class RequestValidationTest {
         // reason null é permitido (validado no service apenas p/ SUSPENDED/CANCELLED)
         var nullReason = new UpdateContractStatusRequest(ContractStatus.ACTIVE, null);
         assertThat(validator.validate(nullReason)).isEmpty();
+    }
+
+    @Test
+    void sinistro_futureDateAndNegativeAmounts_areRejected() {
+        var future = new CreateSinistroRequest(
+                UUID.randomUUID(), SinistroType.COLISAO, "Batida",
+                OffsetDateTime.now().plusDays(1), null, null);
+        assertThat(validator.validate(future)).isNotEmpty(); // occurredAt futuro
+
+        var negativeEstimate = new CreateSinistroRequest(
+                UUID.randomUUID(), SinistroType.COLISAO, "Batida",
+                OffsetDateTime.now(), null, new BigDecimal("-1"));
+        assertThat(validator.validate(negativeEstimate)).isNotEmpty();
+
+        var ok = new CreateSinistroRequest(
+                UUID.randomUUID(), SinistroType.COLISAO, "Batida",
+                OffsetDateTime.now(), null, new BigDecimal("1500.00"));
+        assertThat(validator.validate(ok)).isEmpty();
+    }
+
+    @Test
+    void sinistro_negativeApprovedAmount_isRejected() {
+        var negative = new UpdateSinistroStatusRequest(
+                SinistroStatus.APROVADO, new BigDecimal("-5000"), null);
+        assertThat(validator.validate(negative)).isNotEmpty();
+
+        // approvedAmount null é permitido na validação (exigido no service só ao APROVAR)
+        var nullAmount = new UpdateSinistroStatusRequest(SinistroStatus.EM_ANALISE, null, null);
+        assertThat(validator.validate(nullAmount)).isEmpty();
     }
 }

@@ -36,4 +36,24 @@ class SanitizerTest {
         assertThat(Sanitizer.headerFilename("   ")).isEqualTo("download");
         assertThat(Sanitizer.headerFilename("\"\"")).isEqualTo("download");
     }
+
+    @Test
+    void safePathSegment_neutralizesTraversalAndSeparators() {
+        // '..' e '/' não podem escapar do prefixo do tenant na key do S3
+        assertThat(Sanitizer.safePathSegment("../../etc/passwd")).doesNotContain("..").doesNotContain("/");
+        assertThat(Sanitizer.safePathSegment("a/b")).isEqualTo("a_b");
+        assertThat(Sanitizer.safePathSegment("x..y")).isEqualTo("x_y");
+    }
+
+    @Test
+    void safePathSegment_keepsSafeNamesAndExtension() {
+        assertThat(Sanitizer.safePathSegment("laudo_2026.pdf")).isEqualTo("laudo_2026.pdf");
+    }
+
+    @Test
+    void safePathSegment_truncatesAndFallsBack() {
+        assertThat(Sanitizer.safePathSegment("a".repeat(150))).hasSize(100);
+        assertThat(Sanitizer.safePathSegment(null)).isEqualTo("file");
+        assertThat(Sanitizer.safePathSegment("///")).isEqualTo("___");
+    }
 }

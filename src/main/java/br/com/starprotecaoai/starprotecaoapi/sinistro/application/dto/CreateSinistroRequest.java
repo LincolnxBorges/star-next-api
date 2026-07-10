@@ -3,6 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -12,7 +14,7 @@ public record CreateSinistroRequest(
     @NotNull UUID contractId,
     @NotNull SinistroType type,
     @NotBlank String description,
-    @NotNull OffsetDateTime occurredAt,
+    @NotNull @PastOrPresent OffsetDateTime occurredAt,
     String policeReportNumber,
-    BigDecimal estimatedAmount
+    @Positive BigDecimal estimatedAmount
 ) {}

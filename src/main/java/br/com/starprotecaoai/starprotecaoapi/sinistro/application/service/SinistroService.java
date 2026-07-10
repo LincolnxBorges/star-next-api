@@ -209,7 +209,13 @@ public class SinistroService {
 
     @Transactional
     public void deleteDocument(UUID unitId, UUID sinistroId, UUID documentId) {
-        findSinistroOrThrow(sinistroId, unitId);
+        Sinistro sinistro = findSinistroOrThrow(sinistroId, unitId);
+
+        // Mesma guarda do addDocument: não deixar apagar as evidências de um sinistro já encerrado
+        // (o dossiê que embasou o pagamento/negativa).
+        if (sinistro.getStatus() == SinistroStatus.PAGO || sinistro.getStatus() == SinistroStatus.NEGADO) {
+            throw new IllegalArgumentException("Não é possível excluir documentos de sinistro encerrado");
+        }
 
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
