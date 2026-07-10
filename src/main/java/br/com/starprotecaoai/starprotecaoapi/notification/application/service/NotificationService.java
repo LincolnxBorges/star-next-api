@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -22,7 +23,7 @@ public class NotificationService {
         this.whatsAppService = whatsAppService;
     }
 
-    public void notifySinistroStatusChange(String customerName, String customerEmail,
+    public void notifySinistroStatusChange(UUID tenantId, String customerName, String customerEmail,
                                             String customerPhone, String claimNumber,
                                             SinistroStatus newStatus) {
         String subject = sinistroEmailSubject(newStatus);
@@ -33,18 +34,15 @@ public class NotificationService {
                 "claimNumber", claimNumber,
                 "statusMessage", statusMessage
         );
-        emailService.ifPresentOrElse(
-                service -> service.send(customerEmail, subject, "sinistro-status", variables),
-                () -> log.warn("Email not configured, skipping notification to {}", customerEmail)
-        );
+        sendEmailSafe(tenantId, customerEmail, subject, "sinistro-status", variables);
 
         String whatsAppMessage = String.format(
                 "Ola %s! %s (Sinistro %s). Star Next.",
                 customerName, statusMessage, claimNumber);
-        whatsAppService.send(customerPhone, whatsAppMessage);
+        sendWhatsAppSafe(customerPhone, whatsAppMessage);
     }
 
-    public void notifyContractStatusChange(String customerName, String customerEmail,
+    public void notifyContractStatusChange(UUID tenantId, String customerName, String customerEmail,
                                             String customerPhone, String contractNumber,
                                             ContractStatus newStatus) {
         String subject = contractEmailSubject(newStatus);
@@ -55,15 +53,33 @@ public class NotificationService {
                 "contractNumber", contractNumber,
                 "statusMessage", statusMessage
         );
-        emailService.ifPresentOrElse(
-                service -> service.send(customerEmail, subject, "contract-status", variables),
-                () -> log.warn("Email not configured, skipping notification to {}", customerEmail)
-        );
+        sendEmailSafe(tenantId, customerEmail, subject, "contract-status", variables);
 
         String whatsAppMessage = String.format(
                 "Ola %s! %s (Contrato %s). Star Next.",
                 customerName, statusMessage, contractNumber);
-        whatsAppService.send(customerPhone, whatsAppMessage);
+        sendWhatsAppSafe(customerPhone, whatsAppMessage);
+    }
+
+    // Cada canal é isolado: a falha de um (ex.: template de e-mail quebrado) não pode suprimir o outro.
+
+    private void sendEmailSafe(UUID tenantId, String to, String subject, String template, Map<String, Object> vars) {
+        try {
+            emailService.ifPresentOrElse(
+                    service -> service.send(tenantId, to, subject, template, vars),
+                    () -> log.warn("Email not configured, skipping notification to {}", to)
+            );
+        } catch (Exception e) {
+            log.error("Falha ao enviar e-mail para {}: {}", to, e.getMessage());
+        }
+    }
+
+    private void sendWhatsAppSafe(String phone, String message) {
+        try {
+            whatsAppService.send(phone, message);
+        } catch (Exception e) {
+            log.error("Falha ao enviar WhatsApp para {}: {}", phone, e.getMessage());
+        }
     }
 
     private String sinistroEmailSubject(SinistroStatus status) {
