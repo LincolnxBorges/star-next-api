@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **70 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 26/28 P1 · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **72 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 2 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Os 2 P1 restantes são de WhatsApp público (HMAC fail-open + pricing round-trip). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **41 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: dashboard fuso/N+1, código morto). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -472,17 +472,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `whatsapp`
 
-#### P1 · Validação HMAC fail-open: assinatura é pulada quando o tenant não tem app_secret configurado
+#### ✅ RESOLVIDO · P1 · Validação HMAC fail-open: assinatura é pulada quando o tenant não tem app_secret configurado
 
 `whatsapp/application/service/WhatsAppWebhookService.java:124` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/whatsapp-public-security`** (PR #33, 2026-07-10) — `validateSignature` virou **fail-closed**: sem `app_secret` configurado no tenant, retorna `false` (log.warn) em vez de `true`. Webhook público sem HMAC verificável é rejeitado → não dá mais para forjar `nfm_reply`/mensagens pela conta Meta do tenant. Teste `WhatsAppWebhookSignatureTest`.
 
 - **Problema:** validateSignature retorna true quando appSecret é null/blank (linhas 122-125), violando o invariante 'webhook público valida HMAC-SHA256'. O endpoint /api/v1/public/whatsapp/webhook é permitAll (SecurityConfig:41, via /api/v1/public/**) e a Unit/Tenant são resolvidos a partir do phone_number_id do próprio body atacante-controlado (linha 54-55). whatsapp_app_secret é coluna nullable (V34) — qualquer tenant com Unit.whatsappEnabled=true mas app_secret ainda não configurado fica totalmente forjável.
 - **Cenário de falha:** Atacante descobre/enumera um phone_number_id de uma unit habilitada cujo tenant não configurou whatsapp_app_secret e faz POST sem assinatura no webhook público: (a) forja nfm_reply com response_json arbitrário criando cotações falsas com preços arbitrários no tenant da vítima; (b) forja mensagens de texto fazendo o sistema disparar Flows/mensagens pela conta Meta do tenant para números arbitrários (spam pago pelo tenant, risco de ban da WABA).
 - **Correção:** Fail-closed: se tenant.whatsappAppSecret for null/blank, rejeitar o evento (log.warn e return false). A ativação do WhatsApp de uma unit deveria exigir app_secret configurado no tenant (validação no fluxo de onboarding).
 
-#### P1 · Valores de precificação e FIPE são round-trip pelo dispositivo do cliente e persistidos sem recomputação server-side
+#### ✅ RESOLVIDO · P1 · Valores de precificação e FIPE são round-trip pelo dispositivo do cliente e persistidos sem recomputação server-side
 
 `whatsapp/application/service/WhatsAppFlowCompletionService.java:118` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/whatsapp-public-security`** (PR #33, 2026-07-10) — `buildQuotationRequest` recomputa veículo + pricing **no servidor** via `vehicleLookupService.lookup(placa)` (FIPE/blacklist/limite/regra) e monta a cotação a partir do `VehicleResponse`/`PricingCalculationResult` autoritativos, ignorando `fipe_value`/`mensalidade_raw`/`adesao_raw` do `response_json` (dispositivo do cliente); lookup falho → sem cotação. Mesmo padrão do PR #6 no endpoint HTTP público. Teste `WhatsAppFlowCompletionPricingTest`. _(A tela do exchange é apenas display; o valor persistido agora é sempre autoritativo.)_
 
 - **Problema:** buildQuotationRequest (linhas 112-121) persiste na Quotation os campos fipe_value, mensalidade_raw, participacao_raw, adesao_raw e adesao_desconto_raw vindos do nfm_reply.response_json — dados que originam no dispositivo do usuário final (o Flow devolve ao servidor o que a tela client-side carrega). O mesmo padrão existe no exchange: WhatsAppFlowsExchangeService.handleVeiculoScreen (linha 131/148) recalcula pricing a partir de um fipe_value fornecido pelo cliente, não do valor consultado na FIPE na tela anterior. A entidade WhatsAppFlowSession não armazena nenhum estado server-side (só token/telefone/status), então não há como validar. Agrava: parseBigDecimal cai para BigDecimal.ZERO em valor inválido, criando cotações com FIPE/mensalidade R$ 0,00 silenciosamente.
 - **Cenário de falha:** Cliente WhatsApp modificado (ou payload forjado combinado com o fail-open de HMAC) submete fipe_value=1.00 ou mensalidade_raw=0.01 no complete do Flow → Quotation criada no tenant com mensalidade adulterada que aparenta ter sido calculada pelo PricingRuleService; se o vendedor aprovar confiando no valor, o contrato nasce com preço errado.
