@@ -22,8 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -63,10 +66,8 @@ public class RoundRobinService {
 
         RoundRobinConfig config = getOrCreateConfig(tenantId, unitId);
 
-        if (request.method() != null) config.setMethod(request.method());
         if (request.pendingLeadLimit() != null) config.setPendingLeadLimit(request.pendingLeadLimit());
         if (request.skipOverloaded() != null) config.setSkipOverloaded(request.skipOverloaded());
-        if (request.notifyWhenAllOverloaded() != null) config.setNotifyWhenAllOverloaded(request.notifyWhenAllOverloaded());
 
         roundRobinConfigRepository.save(config);
 
@@ -78,6 +79,22 @@ public class RoundRobinService {
         findUnitOrThrow(unitId, tenantId);
 
         List<UUID> sellerIds = request.sellerIds();
+        Set<UUID> requested = new LinkedHashSet<>(sellerIds);
+        if (requested.size() != sellerIds.size()) {
+            throw new IllegalArgumentException("A lista de reordenação contém vendedores duplicados");
+        }
+
+        // A reordenação deve cobrir EXATAMENTE a fila ativa da unidade — senão sobrariam assignments
+        // com posições antigas colidindo com as novas.
+        List<SellerUnitAssignment> queue = sellerUnitAssignmentRepository.findActiveWithPositionOrdered(unitId);
+        Set<UUID> queueSellerIds = queue.stream()
+                .map(a -> a.getSeller().getId())
+                .collect(Collectors.toSet());
+        if (!requested.equals(queueSellerIds)) {
+            throw new IllegalArgumentException(
+                    "A reordenação deve conter exatamente os vendedores ativos da fila desta unidade");
+        }
+
         for (int i = 0; i < sellerIds.size(); i++) {
             SellerUnitAssignment assignment = sellerUnitAssignmentRepository
                     .findBySellerIdAndUnitId(sellerIds.get(i), unitId)
@@ -113,32 +130,40 @@ public class RoundRobinService {
         Integer pendingLimit = config != null ? config.getPendingLeadLimit() : null;
         boolean skipOverloaded = config != null && config.isSkipOverloaded();
 
-        List<SellerUnitAssignment> roundRobinOrder =
+        List<SellerUnitAssignment> queue =
                 sellerUnitAssignmentRepository.findActiveInRoundRobinOrder(unitId);
 
-        if (roundRobinOrder.isEmpty()) {
+        if (queue.isEmpty()) {
             throw new EntityNotFoundException("No active sellers in round-robin queue for this unit");
         }
 
-        Seller selectedSeller = null;
-        for (SellerUnitAssignment assignment : roundRobinOrder) {
-            Seller candidate = assignment.getSeller();
+        // A fila é ordenada estritamente por roundRobinPosition (a ordem manual manda). Escolhe o primeiro
+        // elegível, pulando os sobrecarregados quando skipOverloaded/pendingLeadLimit estão configurados.
+        SellerUnitAssignment selected = null;
+        for (SellerUnitAssignment assignment : queue) {
             if (skipOverloaded && pendingLimit != null) {
                 long pendingCount = quotationRepository.countByUnitIdAndSellerIdAndStatus(
-                        unitId, candidate.getId(), QuotationStatus.PENDING);
+                        unitId, assignment.getSeller().getId(), QuotationStatus.PENDING);
                 if (pendingCount >= pendingLimit) continue;
             }
-            selectedSeller = candidate;
+            selected = assignment;
             break;
         }
 
-        if (selectedSeller == null) {
-            selectedSeller = roundRobinOrder.getFirst().getSeller();
+        if (selected == null) {
+            selected = queue.getFirst(); // todos sobrecarregados → primeiro da fila (fallback)
         }
 
+        Seller selectedSeller = selected.getSeller();
         selectedSeller.setLastAssignmentAt(OffsetDateTime.now());
         selectedSeller.setAssignmentCount(selectedSeller.getAssignmentCount() + 1);
         sellerRepository.save(selectedSeller);
+
+        // Rotação posicional: o escolhido vai para o fim da fila (posição = max + 1), então o próximo
+        // lead cai no seguinte — mantém o rodízio respeitando a ordem manual configurada pelo admin.
+        int maxPosition = sellerUnitAssignmentRepository.findMaxRoundRobinPositionByUnitId(unitId);
+        selected.setRoundRobinPosition(maxPosition + 1);
+        sellerUnitAssignmentRepository.save(selected);
 
         return selectedSeller;
     }
@@ -167,10 +192,8 @@ public class RoundRobinService {
     private ConfigResponse toConfigResponse(RoundRobinConfig config) {
         return new ConfigResponse(
                 config.getId(),
-                config.getMethod(),
                 config.getPendingLeadLimit(),
-                config.isSkipOverloaded(),
-                config.isNotifyWhenAllOverloaded()
+                config.isSkipOverloaded()
         );
     }
 }

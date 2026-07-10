@@ -97,8 +97,10 @@ public class QuotationService {
                 throw new IllegalArgumentException("Vendedor não está associado a esta unidade");
             }
         } else if (authorId != null) {
-            // If the author is a seller, assign to themselves
+            // Auto-atribuição só se o autor for um vendedor ELEGÍVEL (ACTIVE + vinculado a esta unidade),
+            // mesmas regras do branch de sellerId explícito; caso contrário cai no round-robin.
             seller = sellerRepository.findByUserIdAndTenantId(authorId, tenantId)
+                    .filter(s -> isSellerEligibleForUnit(s, unitId))
                     .orElseGet(() -> roundRobinService.assignNextSeller(tenantId, unitId));
         } else {
             seller = roundRobinService.assignNextSeller(tenantId, unitId);
@@ -203,6 +205,12 @@ public class QuotationService {
     }
 
     // --- Private helpers ---
+
+    /** Vendedor elegível para receber a cotação nesta unidade: ativo e vinculado à unidade. */
+    private boolean isSellerEligibleForUnit(Seller seller, UUID unitId) {
+        return seller.getStatus() == SellerStatus.ACTIVE
+                && sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unitId);
+    }
 
     private void validateStatusTransition(QuotationStatus current, QuotationStatus target) {
         boolean valid = switch (current) {

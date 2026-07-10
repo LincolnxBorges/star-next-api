@@ -5,6 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.audit.domain.enums.AuditEntityType;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.event.SellerStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import lombok.RequiredArgsConstructor;
@@ -89,6 +90,20 @@ public class AuditLogListener {
                 event.newStatus().name(),
                 userId,
                 userName);
+    }
+
+    @EventListener
+    public void onSellerStatusChanged(SellerStatusChangedEvent event) {
+        auditLogService.log(
+                event.tenantId(),
+                AuditEntityType.SELLER,
+                event.sellerId(),
+                null, // seller não tem número legível — como FINANCIAL_ENTRY
+                "STATUS_CHANGED",
+                event.oldStatus().name(),
+                event.newStatus().name(),
+                getCurrentUserId(),
+                getCurrentUserName());
     }
 
     private UUID getCurrentUserId() {

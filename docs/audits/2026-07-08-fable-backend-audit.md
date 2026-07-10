@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **90 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 51/74 P2
+> ### ✅ Status de correção  —  **94 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 55/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -20,8 +20,9 @@
 > - **Lote 2B — N+1 de listagem** (PR #36): 2 P2 (`@EntityGraph` do contract no financial; documentos em lote + `@EntityGraph` das associações no sinistro).
 > - **Lote 3 — RBAC / escopo** (PR #38): 3 P2 (admin busca/desativa tenant inativo; listagem de unidades escopada por `unit_ids` p/ MANAGER/SELLER; SELLER removido da edição de cliente — base compartilhada por unidade).
 > - **Lote 4 — auth hardening** (PR #39): 4 P2 (login sem enumeração de contas; logout escopado por tenant; job `@Scheduled` de limpeza de `refresh_tokens` + `@EnableScheduling` + V42 dropa índice duplicado; JWT parseado 1× no filtro).
+> - **Lote 5 — round-robin / seller** (PR #40): 4 P2 (auto-atribuição valida ACTIVE+vínculo; `changeStatus` com `validateStatusTransition`+`SellerStatusChangedEvent`; reordenação com posição autoritativa+rotação posicional+validação; V43 remove config morta `method`/`notifyWhenAllOverloaded`).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **23 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **19 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: notification, robustez public, avulsos). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -965,7 +966,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Dois gestores abrem a mesma cotação PENDING; um clica em rejeitar e outro em aprovar quase simultaneamente. Ambas as requisições retornam 200, o audit log registra PENDING→REJECTED e PENDING→APPROVED (duas entradas com o mesmo oldStatus), e o estado final depende de qual commit chegou por último — uma cotação com rejectionReason preenchido pode terminar APPROVED.
 - **Correção:** Adicionar `@Version` em Quotation (com migration para a coluna) ou carregar com `@Lock(PESSIMISTIC_WRITE)` no finder usado por updateStatus, mapeando OptimisticLockException para 409 no GlobalExceptionHandler.
 
-#### P2 · Auto-atribuição de vendedor no create pula as checagens de ACTIVE e de vínculo com a unidade
+#### ✅ RESOLVIDO · P2 · Auto-atribuição de vendedor no create pula as checagens de ACTIVE e de vínculo com a unidade
+
+> ✅ **Resolvido em `fix/round-robin-seller-batch-p2`** (PR #40, 2026-07-10) — o branch de auto-atribuição filtra o vendedor por `isSellerEligibleForUnit` (ACTIVE + vinculado à unidade), mesmas regras do branch de `sellerId` explícito; se inelegível, cai no round-robin.
 
 `quotation/application/service/QuotationService.java:101` · _Bug/Correção_
 
@@ -1001,7 +1004,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Cliente de API (ou frontend novo) chama PUT /api/v1/tenants/{t}/units/{u}/round-robin numa unidade recém-criada sem GET prévio → 404 'Round-robin config not found', embora o recurso seja conceitualmente sempre existente (tem defaults). Alternativamente, dois GETs simultâneos na unidade nova → um retorna 409.
 - **Correção:** Aplicar o mesmo orElseGet de criação (ou upsert) em updateConfig, e tratar a corrida do lazy-create (capturar violação e reler).
 
-#### P2 · reorderQueue aceita subconjunto/duplicatas e gera posições colidindo; posição manual é só tiebreaker e mal afeta quem é o próximo
+#### ✅ RESOLVIDO · P2 · reorderQueue aceita subconjunto/duplicatas e gera posições colidindo; posição manual é só tiebreaker e mal afeta quem é o próximo
+
+> ✅ **Resolvido em `fix/round-robin-seller-batch-p2`** (PR #40, 2026-07-10) — **decisão do usuário: a posição manual manda na seleção.** `findActiveInRoundRobinOrder` ordena estritamente por `roundRobinPosition`; `assignNextSeller` faz **rotação posicional** (o escolhido vai para o fim da fila) mantendo o rodízio; `reorderQueue` valida que a lista é exatamente o conjunto da fila ativa (sem duplicatas nem subconjunto). Fila exibida e `isNext` agora consistentes com a seleção.
 
 `seller/application/service/RoundRobinService.java:88` · _Bug/Correção_
 
@@ -1009,7 +1014,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Fila com sellers A(1), B(2), C(3). Admin envia PUT /queue com sellerIds=[C, A] → C=1, A=2, B continua 2 → posições duplicadas e ordem de exibição indeterminada. Em seguida o admin coloca C na posição 1 esperando que ele receba o próximo lead, mas assignNextSeller escolhe quem tem lastAssignmentAt mais antigo — a reordenação não tem efeito prático e a UI mostra 'next' em outro seller.
 - **Correção:** Validar que sellerIds é exatamente o conjunto da fila ativa (sem duplicatas) e decidir a semântica: ou a posição manda na seleção (remover lastAssignmentAt do ORDER BY principal) ou remover os endpoints de reordenação.
 
-#### P2 · changeStatus de vendedor sem validateStatusTransition e sem publicação de ApplicationEvent (sem auditoria)
+#### ✅ RESOLVIDO · P2 · changeStatus de vendedor sem validateStatusTransition e sem publicação de ApplicationEvent (sem auditoria)
+
+> ✅ **Resolvido em `fix/round-robin-seller-batch-p2`** (PR #40, 2026-07-10) — `changeStatus` ganhou `validateStatusTransition` (máquina de estados ACTIVE↔INACTIVE/VACATION, rejeita no-op mesmo→mesmo que reembaralhava a fila) e publica `SellerStatusChangedEvent`, consumido pelo `AuditLogListener` (novo `AuditEntityType.SELLER`) — desativações/reativações agora deixam trilha de auditoria.
 
 `seller/application/service/SellerService.java:167` · _Qualidade/Arquitetura_
 
@@ -1017,7 +1024,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Admin desativa um vendedor com carteira de leads pendentes; nenhuma linha aparece no audit log e nenhuma notificação é disparada. Um PATCH repetido com status ACTIVE em seller já ativo realoca silenciosamente sua posição no round-robin para o fim de todas as filas.
 - **Correção:** Adicionar validateStatusTransition(current, next) no padrão dos demais services e publicar um SellerStatusChangedEvent consumido pelo AuditLogListener/NotificationService.
 
-#### P2 · Configurações method (LOAD_BALANCE/PERFORMANCE/SPEED) e notifyWhenAllOverloaded são gravadas via API mas nunca aplicadas
+#### ✅ RESOLVIDO · P2 · Configurações method (LOAD_BALANCE/PERFORMANCE/SPEED) e notifyWhenAllOverloaded são gravadas via API mas nunca aplicadas
+
+> ✅ **Resolvido em `fix/round-robin-seller-batch-p2`** (PR #40, 2026-07-10) — **decisão do usuário: remover a config morta.** Campos `method` e `notifyWhenAllOverloaded` removidos do request/response/entidade + migration **V43** dropa as colunas; enum `RoundRobinMethod` (morto) removido. A API deixa de mentir — só rodízio por posição + `skipOverloaded`/`pendingLeadLimit` valem.
 
 `seller/application/service/RoundRobinService.java:119` · _Qualidade/Arquitetura_
 

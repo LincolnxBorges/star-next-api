@@ -1,7 +1,5 @@
 package br.com.starprotecaoai.starprotecaoapi.seller.application.dto;
 
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.RoundRobinMethod;
-
 import java.util.List;
 import java.util.UUID;
 
@@ -11,10 +9,8 @@ public record RoundRobinConfigResponse(
 ) {
     public record ConfigResponse(
             UUID id,
-            RoundRobinMethod method,
             Integer pendingLeadLimit,
-            boolean skipOverloaded,
-            boolean notifyWhenAllOverloaded
+            boolean skipOverloaded
     ) {}
 
     public record QueueEntry(
