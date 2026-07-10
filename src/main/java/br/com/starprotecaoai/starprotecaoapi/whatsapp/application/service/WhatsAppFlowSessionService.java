@@ -57,7 +57,7 @@ public class WhatsAppFlowSessionService {
         }
 
         WhatsAppFlowSession session = createSession(unit, tenant, customerPhone);
-        cloudApiClient.sendFlowMessage(
+        String messageId = cloudApiClient.sendFlowMessage(
                 unit.getWhatsappPhoneNumberId(),
                 tenant.getWhatsappAccessToken(),
                 customerPhone,
@@ -65,6 +65,16 @@ public class WhatsAppFlowSessionService {
                 session.getFlowToken(),
                 FLOW_CTA_TEXT,
                 Map.of());
+
+        // Se o envio falhou (token expirado, Flow não publicado, rate limit — o client retorna null),
+        // remove a sessão recém-criada: senão ela fica PENDING por 2h e toda mensagem seguinte cai no
+        // ramo de "lembrete" apontando para um Flow que nunca chegou.
+        if (messageId == null) {
+            log.warn("Falha ao disparar Flow para {} na unit {} — removendo sessão PENDING órfã",
+                    customerPhone, unit.getId());
+            sessionRepository.delete(session);
+            return false;
+        }
 
         log.info("Novo Flow disparado para {} na unit {} (token={})",
                 customerPhone, unit.getId(), session.getFlowToken());
@@ -81,7 +91,10 @@ public class WhatsAppFlowSessionService {
                 .status(FlowSessionStatus.PENDING)
                 .expiresAt(OffsetDateTime.now().plus(SESSION_TTL))
                 .build();
-        return sessionRepository.save(session);
+        // saveAndFlush: sob duas mensagens quase simultâneas do mesmo cliente, o índice único parcial
+        // (customer_phone, unit_id) WHERE status='PENDING' (V44) faz a segunda falhar AQUI, antes de
+        // disparar um segundo Flow — em vez de só no commit.
+        return sessionRepository.saveAndFlush(session);
     }
 
     /**

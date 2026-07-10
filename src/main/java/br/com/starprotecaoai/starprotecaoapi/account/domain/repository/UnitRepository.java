@@ -12,6 +12,7 @@ import java.util.UUID;
 
 public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findByIdAndTenantId(UUID id, UUID tenantId);
+    Optional<Unit> findByIdAndActive(UUID id, boolean active);
     boolean existsByIdAndTenantId(UUID id, UUID tenantId);
     Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
     // Listagem escopada às unidades do usuário (unit_ids do JWT) para roles MANAGER/SELLER.

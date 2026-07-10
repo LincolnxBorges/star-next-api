@@ -68,6 +68,11 @@ public class WhatsAppFlowsExchangeService {
         }
 
         return switch (request.screen()) {
+            case null -> {
+                // payload data_exchange decifrável mas sem screen — não pode dar NPE no switch
+                log.warn("Screen ausente no data_exchange — ignorando");
+                yield FlowExchangeResponse.ping();
+            }
             case SCREEN_PLACA          -> handlePlacaScreen(request, session);
             case SCREEN_VEICULO        -> handleVeiculoScreen(request, session);
             case SCREEN_DADOS_PESSOAIS -> handleDadosPessoaisScreen(request, session);
