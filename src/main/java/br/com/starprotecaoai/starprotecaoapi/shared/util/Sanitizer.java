@@ -29,4 +29,23 @@ public final class Sanitizer {
         String cleaned = value.replaceAll("[\\p{Cntrl}\"\\\\/]", "").trim();
         return cleaned.isEmpty() ? "download" : cleaned;
     }
+
+    /**
+     * Torna seguro um segmento controlado pelo usuário antes de compô-lo numa key de storage (S3):
+     * whitelist {@code [A-Za-z0-9._-]} (qualquer outro caractere — inclusive {@code '/'} e caracteres
+     * de controle — vira {@code '_'}), colapsa sequências de pontos (mata {@code '..'} de path
+     * traversal) e trunca em 100. Defesa em profundidade contra escapar do prefixo do tenant no bucket.
+     * Retorna {@code "file"} quando nada sobra.
+     */
+    public static String safePathSegment(String value) {
+        if (value == null) {
+            return "file";
+        }
+        String cleaned = value.replaceAll("[^A-Za-z0-9._-]", "_")
+                .replaceAll("\\.{2,}", "_");
+        if (cleaned.length() > 100) {
+            cleaned = cleaned.substring(0, 100);
+        }
+        return cleaned.isBlank() ? "file" : cleaned;
+    }
 }

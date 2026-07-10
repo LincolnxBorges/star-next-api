@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **55 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 28/74 P2
+> ### ✅ Status de correção  —  **58 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 31/74 P2  ·  🔸 2 parciais
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 12 P1 e 46 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 12 P1 e 43 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, nem achados que dependam de decisão de produto pendente). **2 parciais** (🔸): consistência transacional S3 (órfão de upload + ordering do deleteDocument) aguarda PR dedicado de `afterCommit`. Cada achado resolvido traz nota inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -978,9 +978,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `shared`
 
-#### P2 · StorageService grava todos os arquivos (incl. documentos de sinistro) com ACL PUBLIC_READ no bucket S3
+#### ✅ RESOLVIDO · P2 · StorageService grava todos os arquivos (incl. documentos de sinistro) com ACL PUBLIC_READ no bucket S3
 
 `shared/infrastructure/StorageService.java:56` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — removidos `ObjectCannedACL.PUBLIC_READ` do `PutObjectRequest` e o `putObjectAcl` de reforço; objetos ficam **privados**, servidos só pelo proxy da API. Removido também o `getPublicUrl()` morto (retornava null, sem callers).
 
 - **Problema:** store() usa ObjectCannedACL.PUBLIC_READ no PutObjectRequest e ainda reforça com putObjectAcl logo depois (linhas 62-70). O SinistroService usa esse mesmo StorageService para documentos de sinistro (BO, fotos, CNH) — dados sensíveis ficam world-readable direto no bucket, fora do proxy da API. O irônico é que getPublicUrl() (linha 87) retorna null e tudo é servido via proxy /files/{id}, então a ACL pública não serve a nenhum caso de uso do código — é só superfície de exposição.
 - **Cenário de falha:** Bucket em provedor que honra ACLs (ou bucket com public access habilitado): qualquer pessoa que descubra/adivinhe a key (tenantId/pasta/uuid_nomeoriginal — o nome original vaza no sufixo) baixa documentos de sinistro de qualquer tenant direto do storage, sem passar pela API.
@@ -1014,17 +1016,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Associado acessa documento de sinistro atrás de proxy corporativo; o PDF com CNH fica no cache compartilhado por 1 ano. Tenant exclui o arquivo (LGPD) → DELETE remove do bucket, mas qualquer usuário do mesmo proxy ainda obtém o documento do cache.
 - **Correção:** Usar Cache-Control: private (ou no-store para documentos sensíveis); considerar exigir autenticação no download e emitir presigned URLs de curta duração para casos que precisem ser públicos (ex. logo do tenant).
 
-#### P2 · Upload grava no S3 antes do commit da transação — objetos órfãos em caso de rollback (ex. folder > 100 chars)
+#### 🔸 PARCIAL · P2 · Upload grava no S3 antes do commit da transação — objetos órfãos em caso de rollback (ex. folder > 100 chars)
 
 `shared/application/service/FileService.java:48` · _Bug/Correção_
+
+> 🔸 **Parcial em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — o gatilho concreto do relatório está fechado: `folder` é validado (tamanho ≤100 + `safePathSegment`) **antes** do `store()`, então o INSERT não falha mais depois do PUT no S3. **Falta** (PR dedicado): mover as operações S3 para `afterCommit`/compensação por rollback para eliminar o órfão no caso geral de qualquer falha de commit — junto com o ordering do `deleteDocument`.
 
 - **Problema:** upload() (@Transactional) chama storageService.store() e depois fileResourceRepository.save(). O parâmetro folder não é validado em tamanho (coluna folder VARCHAR(100), storedPath VARCHAR(500) na V31): um folder longo faz o INSERT falhar com DataIntegrityViolationException DEPOIS do PUT no S3 — a transação faz rollback, mas o objeto fica órfão no bucket para sempre. O inverso ocorre em delete() (linha 78): o objeto S3 é apagado antes do DELETE no banco; se a transação falhar no commit, sobra uma linha em file_resources apontando para objeto inexistente (download passa a dar 500 NoSuchKey em vez de 404).
 - **Cenário de falha:** POST /files com folder de 150 caracteres: arquivo é gravado no S3, INSERT viola varchar(100) → 409 ao cliente, rollback do DB, objeto órfão no bucket (custo/lixo acumulado; irrecuperável pois não há registro). 
 - **Correção:** Validar folder (tamanho <=100, whitelist de caracteres) antes do store; mover as operações S3 para depois do commit (TransactionSynchronization.afterCommit) ou aceitar a ordem atual apenas com job de reconciliação de órfãos. No delete, apagar do S3 após o commit.
 
-#### P2 · folder e originalFilename entram sem sanitização na key do S3 (segmentos '../', '/', tamanho ilimitado)
+#### ✅ RESOLVIDO · P2 · folder e originalFilename entram sem sanitização na key do S3 (segmentos '../', '/', tamanho ilimitado)
 
 `shared/infrastructure/StorageService.java:48` · _Segurança/Multi-tenant_ · **PLAUSÍVEL**
+
+> ✅ **Resolvido em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — novo `Sanitizer.safePathSegment()` (whitelist `[A-Za-z0-9._-]`, colapsa `..`, trunca em 100) aplicado ao `originalFilename` na composição da key (`StorageService.store`) e ao `folder` no `FileService.upload`. Defesa em profundidade contra escapar do prefixo do tenant. Teste `SanitizerTest`.
 
 - **Problema:** store() monta key = subPath + "/" + UUID + "_" + file.getOriginalFilename(), onde subPath inclui o parâmetro folder do request (FileService linha 44-46) e originalFilename vem do cliente. Nenhum dos dois é sanitizado: podem conter '/', '..', caracteres de controle. No S3 real as keys são literais (traversal não resolve), mas em provedores S3-compatíveis que normalizam paths (MinIO com FS antigo, gateways) ou numa futura implementação em filesystem, 'folder=../{outroTenantId}' escaparia do prefixo do tenant. O prefixo tenantId como única fronteira de isolamento no bucket merece defesa em profundidade.
 - **Cenário de falha:** Upload com folder="../11111111-2222-...-outrotenant" contra um storage S3-compatível que normaliza paths: objeto é gravado sob o prefixo de outro tenant, poluindo/colidindo com o namespace alheio.
@@ -1060,17 +1066,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Usuário sobe arquivo com nome 'laudo".pdf"; x="a.html' — no download, o header vira attachment; filename="laudo".pdf"; x="a.html", corrompendo o parsing do Content-Disposition; browsers podem salvar com nome/extensão inesperados (vetor de reflected file download). Nomes com acento (comuns em pt-BR, ex.: 'boletim_ocorrência.pdf') produzem header fora da RFC.
 - **Correção:** Usar ContentDisposition.attachment().filename(document.getOriginalFilename(), StandardCharsets.UTF_8).build() do Spring, que escapa e emite filename* corretamente.
 
-#### P2 · deleteDocument apaga o arquivo do storage antes do delete no banco e permite excluir evidências de sinistro encerrado
+#### 🔸 PARCIAL · P2 · deleteDocument apaga o arquivo do storage antes do delete no banco e permite excluir evidências de sinistro encerrado
 
 `sinistro/application/service/SinistroService.java:220` · _Bug/Correção_
+
+> 🔸 **Parcial em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — a metade de **integridade** está fechada: `deleteDocument` ganhou a mesma guarda de status do `addDocument` (bloqueia excluir documentos de sinistro PAGO/NEGADO), com teste `SinistroServiceDeleteDocumentTest`. **Falta** (PR dedicado): inverter a ordem storage×banco via `afterCommit` — mesmo trabalho de consistência transacional do órfão de upload.
 
 - **Problema:** Dentro da @Transactional, storage.delete(storedPath) roda antes de sinistroDocumentRepository.delete (linhas 220-223). Se o delete no banco falhar ou a transação sofrer rollback por qualquer motivo posterior, o arquivo já foi removido do S3 mas a linha em sinistro_documents permanece — metadado órfão. Além disso, addDocument bloqueia anexos em sinistro PAGO/NEGADO (linha 184-186), mas deleteDocument não tem a mesma guarda: documentos de um sinistro já pago (evidências que justificaram o pagamento) podem ser apagados permanentemente por ADMIN/MANAGER.
 - **Cenário de falha:** 1) Rollback da transação após o storage.delete (ex.: falha de conexão no commit): o registro reaparece no banco apontando para arquivo inexistente; o próximo download lança erro do StorageService → 500. 2) MANAGER exclui o laudo de um sinistro PAGO meses depois — o dossiê que embasou o pagamento some sem trilha do conteúdo.
 - **Correção:** Inverter a ordem (delete no banco primeiro, storage.delete após commit — ex.: TransactionSynchronization.afterCommit ou listener), e replicar em deleteDocument a mesma guarda de status encerrado usada em addDocument.
 
-#### P2 · Validação de entrada incompleta: occurredAt aceita data futura e valores monetários aceitam negativos
+#### ✅ RESOLVIDO · P2 · Validação de entrada incompleta: occurredAt aceita data futura e valores monetários aceitam negativos
 
 `sinistro/application/dto/CreateSinistroRequest.java:15` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/sinistro-storage-robustness`** (PR #27, 2026-07-10) — `@PastOrPresent` em `occurredAt`, `@Positive` em `estimatedAmount` (CreateSinistroRequest) e em `approvedAmount` (UpdateSinistroStatusRequest). `@Valid` já aplicado nos handlers → data futura/valor negativo agora falham com 400 na validação. Teste `RequestValidationTest`.
 
 - **Problema:** occurredAt só tem @NotNull — sem @PastOrPresent, aceita-se registrar um sinistro que 'ocorreu' no futuro. estimatedAmount (linha 17) e approvedAmount em UpdateSinistroStatusRequest.java:10 não têm @Positive/@DecimalMin — um valor aprovado negativo ou zero passa pela validação de updateStatus (que só checa null, SinistroService.java:146) e chega ao banco.
 - **Cenário de falha:** PUT /status com {"status":"APROVADO","approvedAmount":-5000} é aceito, o evento SinistroStatusChangedEvent dispara notificação ao associado com valor aprovado negativo, e o registro persiste corrompendo relatórios financeiros. POST com occurredAt em 2030 cria sinistro com data de ocorrência futura.

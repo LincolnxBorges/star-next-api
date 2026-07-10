@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.FileResource
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.entity.FileResource;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.repository.FileResourceRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -42,7 +43,13 @@ public class FileService {
 
         String subPath = tenantId.toString();
         if (folder != null && !folder.isBlank()) {
-            subPath += "/" + folder.trim();
+            // Valida o tamanho ANTES de gravar no S3: a coluna folder é VARCHAR(100), então um folder
+            // longo faria o INSERT falhar DEPOIS do PUT e deixaria um objeto órfão no bucket.
+            if (folder.trim().length() > 100) {
+                throw new IllegalArgumentException("folder excede o máximo de 100 caracteres");
+            }
+            folder = Sanitizer.safePathSegment(folder.trim());
+            subPath += "/" + folder;
         }
 
         String storedPath = storageService.store(file, subPath);

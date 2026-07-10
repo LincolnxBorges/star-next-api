@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.shared.infrastructure;
 
 import br.com.starprotecaoai.starprotecaoapi.shared.config.StorageConfig;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -45,29 +46,22 @@ public class StorageService {
     }
 
     public String store(MultipartFile file, String subPath) {
-        String filename = UUID.randomUUID() + "_" + file.getOriginalFilename();
+        // Sanitiza só o nome do arquivo (controlado pelo cliente); subPath é montado server-side
+        // (tenantId/pasta) e pode conter '/'.
+        String filename = UUID.randomUUID() + "_" + Sanitizer.safePathSegment(file.getOriginalFilename());
         String key = subPath + "/" + filename;
 
         try {
+            // Objetos ficam PRIVADOS: são servidos exclusivamente pelo proxy da API (/files/{id} e
+            // download de documento de sinistro). ACL pública deixava dados sensíveis (CNH/BO/fotos)
+            // world-readable direto no bucket, sem passar pela autorização da API.
             PutObjectRequest putRequest = PutObjectRequest.builder()
                     .bucket(storageConfig.getBucket())
                     .key(key)
                     .contentType(file.getContentType())
-                    .acl(ObjectCannedACL.PUBLIC_READ)
                     .build();
 
             s3Client.putObject(putRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
-
-            // Explicitly set ACL after upload (some S3-compatible providers ignore inline ACL)
-            try {
-                s3Client.putObjectAcl(PutObjectAclRequest.builder()
-                        .bucket(storageConfig.getBucket())
-                        .key(key)
-                        .acl(ObjectCannedACL.PUBLIC_READ)
-                        .build());
-            } catch (Exception ignored) {
-                // ACL may not be supported, object still uploaded
-            }
 
             return key;
         } catch (IOException e) {
@@ -82,12 +76,6 @@ public class StorageService {
                 .build();
 
         return new InputStreamResource(s3Client.getObject(getRequest));
-    }
-
-    public String getPublicUrl(String key) {
-        // Tigris public bucket access requires specific configuration.
-        // Fall back to serving via our own API proxy endpoint.
-        return null;
     }
 
     public void delete(String relativePath) {
