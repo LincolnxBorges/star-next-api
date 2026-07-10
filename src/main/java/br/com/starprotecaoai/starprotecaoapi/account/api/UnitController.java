@@ -3,9 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.account.api;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateUnitRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UnitResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateUnitRequest;
-import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UserResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.service.UnitService;
-import br.com.starprotecaoai.starprotecaoapi.account.application.service.UserUnitService;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.CreateSellerRequest;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerResponse;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.dto.SellerWithGoalResponse;
@@ -33,7 +31,6 @@ import java.util.UUID;
 public class UnitController {
 
     private final UnitService unitService;
-    private final UserUnitService userUnitService;
     private final SellerGoalService sellerGoalService;
     private final SellerService sellerService;
     private final TenantAccessValidator tenantAccessValidator;
