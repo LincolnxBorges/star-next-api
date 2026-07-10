@@ -15,6 +15,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenan
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
 import br.com.starprotecaoai.starprotecaoapi.shared.exception.InvalidCredentialsException;
+import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,17 +44,35 @@ public class AuthService {
     private final JwtConfig jwtConfig;
     private final PasswordEncoder passwordEncoder;
 
+    /**
+     * Hash bcrypt de decoy, computado uma vez com o próprio encoder. Usado para rodar {@code matches}
+     * mesmo quando o e-mail não existe, mantendo o custo (timing) do login igual para e-mail existente
+     * e inexistente — sem isso, o findByEmail que falha cedo vira oráculo de enumeração de contas.
+     */
+    private String decoyPasswordHash;
+
+    @PostConstruct
+    void initDecoyHash() {
+        this.decoyPasswordHash = passwordEncoder.encode("account-enumeration-decoy");
+    }
+
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> new InvalidCredentialsException("Email ou senha inválidos"));
+        User user = userRepository.findByEmail(request.email()).orElse(null);
+
+        // Verifica a senha PRIMEIRO (sempre rodando bcrypt, mesmo sem usuário, contra o hash decoy) e
+        // com a MESMA mensagem genérica para e-mail inexistente e senha errada — não vaza existência da
+        // conta por mensagem nem por timing. O status da conta só é revelado após a senha correta.
+        boolean passwordMatches = user != null
+                ? passwordEncoder.matches(request.password(), user.getPasswordHash())
+                : passwordEncoder.matches(request.password(), decoyPasswordHash);
+
+        if (user == null || !passwordMatches) {
+            throw new InvalidCredentialsException("Email ou senha inválidos");
+        }
 
         if (!user.isActive()) {
             throw new IllegalArgumentException("Conta de usuário desativada");
-        }
-
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException("Email ou senha inválidos");
         }
 
         if (user.isPlatformAdmin() && request.tenantId() == null) {
@@ -158,9 +177,14 @@ public class AuthService {
         return loginAsTenantUser(user, storedToken.getTenantId());
     }
 
+    /**
+     * Logout escopado à sessão do tenant corrente: revoga apenas os refresh tokens do usuário
+     * naquele tenant (ou os sem tenant, no caso do PLATFORM_ADMIN), preservando as sessões do
+     * usuário em outros tenants/dispositivos.
+     */
     @Transactional
-    public void logout(UUID userId) {
-        refreshTokenRepository.revokeAllByUserId(userId);
+    public void logout(UUID userId, UUID tenantId) {
+        refreshTokenRepository.revokeAllByUserIdAndTenantId(userId, tenantId);
     }
 
     private void saveRefreshToken(String rawToken, UUID userId, UUID tenantId) {

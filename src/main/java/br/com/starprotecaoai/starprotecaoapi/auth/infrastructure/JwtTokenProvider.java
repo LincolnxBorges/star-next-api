@@ -55,15 +55,6 @@ public class JwtTokenProvider {
                 .getPayload();
     }
 
-    public boolean isTokenValid(String token) {
-        try {
-            parseAccessToken(token);
-            return true;
-        } catch (JwtException | IllegalArgumentException e) {
-            return false;
-        }
-    }
-
     public UUID extractUserId(Claims claims) {
         return UUID.fromString(claims.getSubject());
     }

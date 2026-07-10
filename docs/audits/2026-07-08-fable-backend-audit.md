@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **86 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 47/74 P2
+> ### ✅ Status de correção  —  **90 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 51/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -19,8 +19,9 @@
 > - **Lote 2A — dashboard/perf** (PR #35): 3 P2 (janela do período meio-aberta no fuso de negócio, agregações `GROUP BY` + `JOIN FETCH` matando o N+1, vendedores escopados por unidade).
 > - **Lote 2B — N+1 de listagem** (PR #36): 2 P2 (`@EntityGraph` do contract no financial; documentos em lote + `@EntityGraph` das associações no sinistro).
 > - **Lote 3 — RBAC / escopo** (PR #38): 3 P2 (admin busca/desativa tenant inativo; listagem de unidades escopada por `unit_ids` p/ MANAGER/SELLER; SELLER removido da edição de cliente — base compartilhada por unidade).
+> - **Lote 4 — auth hardening** (PR #39): 4 P2 (login sem enumeração de contas; logout escopado por tenant; job `@Scheduled` de limpeza de `refresh_tokens` + `@EnableScheduling` + V42 dropa índice duplicado; JWT parseado 1× no filtro).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **27 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: auth hardening, round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **23 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -610,7 +611,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Token roubado é usado pelo atacante depois que o cliente legítimo já renovou: API responde 400 e a cadeia ativa do atacante (se ele renovou primeiro — ver finding da race) ou do usuário segue intocada; nenhum alerta, nenhuma revogação em cascata.
 - **Correção:** No branch isRevoked(), chamar refreshTokenRepository.revokeAllByUserId(storedToken.getUserId()) antes de lançar a exceção, e logar o evento (candidato a AuditLog).
 
-#### P2 · Login revela status da conta antes de verificar a senha (enumeração de contas)
+#### ✅ RESOLVIDO · P2 · Login revela status da conta antes de verificar a senha (enumeração de contas)
+
+> ✅ **Resolvido em `fix/auth-hardening-batch-p2`** (PR #39, 2026-07-10) — a senha é verificada PRIMEIRO, sempre rodando bcrypt (contra um hash decoy computado no `@PostConstruct` quando o e-mail não existe), com a mesma mensagem genérica para e-mail inexistente e senha errada. O status "desativado" só é revelado após a senha correta — sem oráculo de mensagem nem de timing.
 
 `auth/application/service/AuthService.java:48` · _Segurança/Multi-tenant_
 
@@ -618,7 +621,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** POST /auth/login com {email: alvo@x.com, password: 'qualquer'} → resposta 'Conta de usuário desativada' confirma que o e-mail existe na base sem conhecer a senha; medição de latência distingue e-mails existentes dos inexistentes.
 - **Correção:** Verificar a senha primeiro (ou sempre executar um matches contra um hash dummy quando o e-mail não existe) e só então checar isActive, retornando a mesma mensagem genérica em todos os casos de falha.
 
-#### P2 · Logout revoga todas as sessões do usuário em todos os tenants e dispositivos
+#### ✅ RESOLVIDO · P2 · Logout revoga todas as sessões do usuário em todos os tenants e dispositivos
+
+> ✅ **Resolvido em `fix/auth-hardening-batch-p2`** (PR #39, 2026-07-10) — `logout(userId, tenantId)` revoga só os tokens do tenant da sessão via novo `revokeAllByUserIdAndTenantId` (null-safe p/ PLATFORM_ADMIN); `AuthController` passa o `tenantId` do `CustomUserDetails`. Sessões em outros tenants/dispositivos são preservadas.
 
 `auth/application/service/AuthService.java:137` · _Bug/Correção_
 
@@ -626,7 +631,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Usuário pertence aos tenants A e B e está logado nos dois (abas/dispositivos distintos). Faz logout do painel do tenant A → o refresh token da sessão do tenant B também é revogado; na próxima renovação a sessão B cai com 'Token de atualização inválido'.
 - **Correção:** Receber o refresh token (ou o tenantId da sessão) no logout e revogar apenas a cadeia correspondente — ex.: revokeAllByUserIdAndTenantId(userId, tenantId) — mantendo um endpoint separado de 'logout de todos os dispositivos' se o comportamento global for desejado.
 
-#### P2 · Tabela refresh_tokens cresce sem limite — nenhuma limpeza de tokens expirados/revogados
+#### ✅ RESOLVIDO · P2 · Tabela refresh_tokens cresce sem limite — nenhuma limpeza de tokens expirados/revogados
+
+> ✅ **Resolvido em `fix/auth-hardening-batch-p2`** (PR #39, 2026-07-10) — `RefreshTokenRepository.deleteAllByExpiresAtBefore` + job diário `RefreshTokenCleanupJob` (`@Scheduled`, cron configurável) removem tokens expirados; `@EnableScheduling` adicionado ao app (os `@Scheduled` estavam dormentes, incluindo a expiração de sessões WhatsApp). Migration **V42** dropa o índice `idx_rt_token_hash` duplicado. (Revogados dentro do TTL ficam para a detecção de reuso e caem ao expirar.)
 
 `auth/domain/repository/RefreshTokenRepository.java:10` · _Bug/Correção_
 
@@ -634,7 +641,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Operação com ~1000 usuários ativos e access token curto: milhões de linhas mortas em poucos meses; vacuum e índices cada vez maiores, sem nenhum mecanismo para conter o crescimento.
 - **Correção:** Adicionar um deleteAllByExpiresAtBefore(OffsetDateTime) e um job @Scheduled diário para remover tokens expirados/revogados; remover o índice idx_rt_token_hash duplicado numa próxima migration.
 
-#### P2 · JWT parseado duas vezes por requisição no filtro de autenticação
+#### ✅ RESOLVIDO · P2 · JWT parseado duas vezes por requisição no filtro de autenticação
+
+> ✅ **Resolvido em `fix/auth-hardening-batch-p2`** (PR #39, 2026-07-10) — o filtro parseia o JWT **uma vez** dentro de `try/catch (JwtException | IllegalArgumentException)`, reusando as `Claims`; `isTokenValid` removido do fluxo (e do `JwtTokenProvider`, pois era o único uso). Metade da verificação HMAC/parse no hot path.
 
 `auth/infrastructure/JwtAuthenticationFilter.java:36` · _Qualidade/Arquitetura_
 
