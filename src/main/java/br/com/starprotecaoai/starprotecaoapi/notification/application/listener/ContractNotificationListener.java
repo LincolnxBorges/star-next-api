@@ -21,6 +21,7 @@ public class ContractNotificationListener {
     public void onStatusChanged(ContractStatusChangedEvent event) {
         log.info("Contract {} status changed: {} -> {}", event.contractNumber(), event.oldStatus(), event.newStatus());
         notificationService.notifyContractStatusChange(
+                event.tenantId(),
                 event.customerName(),
                 event.customerEmail(),
                 event.customerPhone(),

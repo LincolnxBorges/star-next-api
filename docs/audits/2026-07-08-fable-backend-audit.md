@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **94 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 55/74 P2
+> ### ✅ Status de correção  —  **96 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 57/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -21,8 +21,9 @@
 > - **Lote 3 — RBAC / escopo** (PR #38): 3 P2 (admin busca/desativa tenant inativo; listagem de unidades escopada por `unit_ids` p/ MANAGER/SELLER; SELLER removido da edição de cliente — base compartilhada por unidade).
 > - **Lote 4 — auth hardening** (PR #39): 4 P2 (login sem enumeração de contas; logout escopado por tenant; job `@Scheduled` de limpeza de `refresh_tokens` + `@EnableScheduling` + V42 dropa índice duplicado; JWT parseado 1× no filtro).
 > - **Lote 5 — round-robin / seller** (PR #40): 4 P2 (auto-atribuição valida ACTIVE+vínculo; `changeStatus` com `validateStatusTransition`+`SellerStatusChangedEvent`; reordenação com posição autoritativa+rotação posicional+validação; V43 remove config morta `method`/`notifyWhenAllOverloaded`).
+> - **Lote 6 — notification** (PR #41): 2 P2 (isolamento de canais — falha de e-mail não suprime WhatsApp; remetente white-label por tenant no e-mail com fallback global).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **19 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: notification, robustez public, avulsos). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **17 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: robustez public, avulsos). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -906,7 +907,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Resend/WhatsApp fora do ar com timeouts longos → as 5 threads ficam presas em I/O e a fila de 100 enche; a 106ª mudança de status do dia falha com 500 e é revertida no banco por causa de um subsistema de notificação que deveria ser fire-and-forget.
 - **Correção:** Definir executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardPolicy()) (ou CallerRunsPolicy) e setWaitForTasksToCompleteOnShutdown(true) + setAwaitTerminationSeconds. Resolver o achado do AFTER_COMMIT também tira a submissão de dentro da transação.
 
-#### P2 · EmailService.send captura apenas ResendException — erro de template estoura e impede o envio do WhatsApp
+#### ✅ RESOLVIDO · P2 · EmailService.send captura apenas ResendException — erro de template estoura e impede o envio do WhatsApp
+
+> ✅ **Resolvido em `fix/notification-batch-p2`** (PR #41, 2026-07-10) — `EmailService.send` passou a capturar `Exception` (não só `ResendException`), contendo erros de template/builder; além disso o `NotificationService` isola cada canal (`sendEmailSafe`/`sendWhatsAppSafe`) para que a falha de um não suprima o outro.
 
 `notification/application/service/EmailService.java:43` · _Bug/Correção_
 
@@ -914,7 +917,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Um typo em templates/email/sinistro-status.html (arquivo que está modificado na working tree) faz templateEngine.process lançar TemplateProcessingException → o associado não recebe nem o e-mail nem a mensagem de WhatsApp da aprovação do sinistro, sem nenhum alerta além de um stack trace em log de thread async.
 - **Correção:** Capturar Exception (ou RuntimeException) em EmailService.send, ou isolar cada canal em try/catch dentro do NotificationService para que a falha de um canal não suprima o outro.
 
-#### P2 · Config de remetente por tenant (V33) existe e é editável via API, mas o envio de e-mail ignora e usa remetente global
+#### ✅ RESOLVIDO · P2 · Config de remetente por tenant (V33) existe e é editável via API, mas o envio de e-mail ignora e usa remetente global
+
+> ✅ **Resolvido em `fix/notification-batch-p2`** (PR #41, 2026-07-10) — o `tenantId` (já presente nos eventos) é propagado pelos listeners → `NotificationService` → `EmailService`, que resolve o remetente do tenant (`emailFromAddress`/`emailFromName` da V33) com fallback para o global (`NotificationConfig`). O white-label de e-mail passa a funcionar de fato. (Escopo: e-mail; o remetente por tenant do WhatsApp segue global — parte mais ampla, fora deste achado.)
 
 `notification/application/service/EmailService.java:32` · _Qualidade/Arquitetura_
 
