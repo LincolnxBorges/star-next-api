@@ -1,6 +1,5 @@
 package br.com.starprotecaoai.starprotecaoapi.account.api;
 
-import br.com.starprotecaoai.starprotecaoapi.account.application.dto.CreateTenantRequest;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.PublicTenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.TenantResponse;
 import br.com.starprotecaoai.starprotecaoapi.account.application.dto.UpdateTenantRequest;
@@ -11,7 +10,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,14 +27,9 @@ public class TenantController {
     private final TenantService tenantService;
     private final TenantAccessValidator tenantAccessValidator;
 
-    @Operation(summary = "Criar tenant")
-    @PostMapping
-    public ResponseEntity<TenantResponse> create(
-            @Valid @RequestBody CreateTenantRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(tenantService.create(request, userDetails.getUserId()));
-    }
+    // Criação de tenant é exclusiva do PLATFORM_ADMIN via AdminTenantController (POST /api/v1/admin/tenants).
+    // O antigo POST /api/v1/tenants sem @PreAuthorize permitia a qualquer usuário autenticado criar
+    // tenants ilimitados — removido (era redundante com a rota admin).
 
     @Operation(summary = "Listar meus tenants")
     @GetMapping("/me")

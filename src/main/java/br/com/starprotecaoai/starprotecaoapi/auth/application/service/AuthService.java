@@ -14,6 +14,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssig
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
+import br.com.starprotecaoai.starprotecaoapi.shared.exception.InvalidCredentialsException;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,14 +46,14 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> new IllegalArgumentException("Email ou senha inválidos"));
+                .orElseThrow(() -> new InvalidCredentialsException("Email ou senha inválidos"));
 
         if (!user.isActive()) {
             throw new IllegalArgumentException("Conta de usuário desativada");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new IllegalArgumentException("Email ou senha inválidos");
+            throw new InvalidCredentialsException("Email ou senha inválidos");
         }
 
         if (user.isPlatformAdmin() && request.tenantId() == null) {
@@ -112,7 +113,7 @@ public class AuthService {
         String tokenHash = hashToken(request.refreshToken());
 
         RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
-                .orElseThrow(() -> new IllegalArgumentException("Token de atualização inválido"));
+                .orElseThrow(() -> new InvalidCredentialsException("Token de atualização inválido"));
 
         if (storedToken.isRevoked()) {
             // Apresentar um refresh token JÁ revogado (rotacionado) é o sinal clássico de roubo: o cliente
@@ -122,17 +123,17 @@ public class AuthService {
             log.warn("Reuso de refresh token revogado detectado para user {} — revogando todos os tokens da sessão",
                     storedToken.getUserId());
             refreshTokenRepository.revokeAllByUserId(storedToken.getUserId());
-            throw new IllegalArgumentException("Token de atualização foi revogado");
+            throw new InvalidCredentialsException("Token de atualização foi revogado");
         }
 
         if (storedToken.getExpiresAt().isBefore(OffsetDateTime.now())) {
-            throw new IllegalArgumentException("Token de atualização expirado");
+            throw new InvalidCredentialsException("Token de atualização expirado");
         }
 
         // Revogação atômica (compare-and-swap): sob /refresh concorrente com o mesmo token, só uma
         // requisição atualiza 1 linha; as demais recebem 0 e são rejeitadas (sem rotação dupla).
         if (refreshTokenRepository.revokeIfActive(tokenHash) == 0) {
-            throw new IllegalArgumentException("Token de atualização foi revogado");
+            throw new InvalidCredentialsException("Token de atualização foi revogado");
         }
 
         User user = userRepository.findById(storedToken.getUserId())

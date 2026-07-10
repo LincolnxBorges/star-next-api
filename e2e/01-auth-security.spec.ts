@@ -6,7 +6,7 @@ test.describe("Auth & Security", () => {
     const res = await request.post(`${API_URL}/api/v1/auth/login`, {
       data: { email: "qualquer@email.com", password: "qualquer" },
     });
-    expect(res.status()).toBe(400);
+    expect(res.status()).toBe(401);
     const body = await res.json();
     expect(body.message).toBe("Email ou senha inválidos");
     expect(body.message).not.toContain("tenantId");
@@ -17,7 +17,7 @@ test.describe("Auth & Security", () => {
     const res = await request.post(`${API_URL}/api/v1/auth/login`, {
       data: { email: "owner@starprotecao.com.br", password: "errada", tenantId: TENANT_ID },
     });
-    expect(res.status()).toBe(400);
+    expect(res.status()).toBe(401);
     const body = await res.json();
     expect(body.message).toBe("Email ou senha inválidos");
   });

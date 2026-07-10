@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **52 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 25/74 P2
+> ### ✅ Status de correção  —  **55 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 16/28 P1 · 🟡 28/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 12 P1 e 49 P2 — incl. os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login) e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 12 P1 e 46 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -534,9 +534,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Manutenção futura altera regra de visibilidade de vendedores em SellerService e assume (pela existência do método) que listSellersByUnit também está exposto, gerando divergência de regras entre dois caminhos, um deles inexistente em runtime.
 - **Correção:** Remover listSellersByUnit/toUserResponse, o campo userUnitService e o import UserResponse do UnitController.
 
-#### P2 · POST /api/v1/tenants sem restrição de role: qualquer usuário autenticado (ex.: SELLER) cria tenants ilimitados
+#### ✅ RESOLVIDO · P2 · POST /api/v1/tenants sem restrição de role: qualquer usuário autenticado (ex.: SELLER) cria tenants ilimitados
 
 `account/api/TenantController.java:32` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/decision-cors-tenant-create-401`** (PR #26, 2026-07-10) — endpoint público removido (decisão do usuário). Era redundante com `AdminTenantController.create` (`POST /api/v1/admin/tenants`), já restrito a `PLATFORM_ADMIN` no nível da classe. Criação de tenant fica exclusivamente pela rota admin.
 
 - **Problema:** TenantController.create não tem @PreAuthorize nem qualquer verificação — qualquer JWT válido (inclusive um SELLER de outra operadora) cria tenants e vira OWNER deles, enquanto existe uma rota administrativa dedicada (AdminTenantController.create, PLATFORM_ADMIN). Se o onboarding self-service não for um requisito explícito, isso permite sprawl de tenants, squatting de slugs de marcas e abuso de recursos por qualquer conta de baixo privilégio.
 - **Cenário de falha:** Um SELLER cria via script 10.000 tenants com nomes de operadoras concorrentes, ocupando os slugs públicos (/tenants/slug/{slug}) e inflando o banco; nenhum controle de role ou rate limit impede.
@@ -606,9 +608,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Toda requisição autenticada paga o dobro do custo de verificação HMAC + parse; sob carga é trabalho desperdiçado mensurável no hot path do filtro.
 - **Correção:** Parsear uma única vez dentro de try/catch (JwtException | IllegalArgumentException) e usar as Claims resultantes; remover isTokenValid do fluxo do filtro.
 
-#### P2 · Falha de autenticação no login/refresh retorna 400 em vez de 401
+#### ✅ RESOLVIDO · P2 · Falha de autenticação no login/refresh retorna 400 em vez de 401
 
 `auth/application/service/AuthService.java:46` · _Qualidade/Arquitetura_
+
+> ✅ **Resolvido em `fix/decision-cors-tenant-create-401`** (PR #26, 2026-07-10) — nova `InvalidCredentialsException` (→ **401** no `GlobalExceptionHandler`) lançada nas falhas de autenticação: login com e-mail inexistente/senha errada e refresh com token inválido/expirado/revogado. Regras de negócio (conta desativada, tenant) seguem `IllegalArgumentException`→400. Mensagem de login continua genérica (anti-enumeração). e2e `01-auth-security` atualizado p/ 401. Testes `AuthServiceLoginFailureTest`/`AuthServiceRefreshReuseTest`.
 
 - **Problema:** Credenciais inválidas, token de refresh inválido/expirado/revogado — todos lançam IllegalArgumentException, que o GlobalExceptionHandler mapeia para 400 Bad Request. Embora IllegalArgumentException→400 seja o padrão do projeto para regra de negócio, falha de autenticação é semanticamente 401 Unauthorized (o próprio SecurityConfig já responde 401 no authenticationEntryPoint para token ausente/inválido em rotas protegidas). O cliente não consegue distinguir 'payload malformado' de 'sessão expirada — refaça login', o que complica a lógica de renovação automática no frontend.
 - **Cenário de falha:** SPA intercepta respostas 401 para redirecionar ao login; quando o refresh token expira, a API devolve 400, o interceptor não dispara e o usuário fica preso em requisições falhando até recarregar manualmente.
@@ -634,9 +638,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `config`
 
-#### P2 · CORS: allowedOriginPatterns("*") combinado com allowCredentials(true) reflete qualquer Origin com credenciais permitidas
+#### ✅ RESOLVIDO · P2 · CORS: allowedOriginPatterns("*") combinado com allowCredentials(true) reflete qualquer Origin com credenciais permitidas
 
 `config/CorsConfig.java:14` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/decision-cors-tenant-create-401`** (PR #26, 2026-07-10) — origins agora configuráveis por ambiente via `app.cors.allowed-origins` (`@Value`, lista separada por vírgula; default de dev `localhost:5173/3000`). Deixa de ser `*` com credenciais. `allowedOriginPatterns` mantém compat com o whitelabel (aceita padrões como `https://*.starnext.com.br`) e com `allowCredentials(true)`. Documentado em `.env.example` (`APP_CORS_ALLOWED_ORIGINS`).
 
 - **Problema:** `allowedOriginPatterns("*")` + `.allowCredentials(true)` (CorsConfig.java:14,17) faz o Spring refletir qualquer `Origin` de volta em `Access-Control-Allow-Origin` com `Access-Control-Allow-Credentials: true` — a combinação que a proteção do navegador tenta impedir. Hoje o dano é contido porque a autenticação é 100% Bearer header (nenhum cookie/sessão: auth stateless, refresh token no body), então um site malicioso não consegue anexar credenciais automaticamente. Mas `allowCredentials(true)` é inútil nesse modelo e vira uma bomba armada: se qualquer autenticação por cookie for introduzida (ex. refresh token em cookie httpOnly, prática comum), todo site da internet passa a poder fazer requests autenticadas cross-origin e ler as respostas. Detalhe adicional: o header `X-Tenant-ID` é permitido (linha 16) mas nenhum código do backend o lê — código morto que sugere seleção de tenant por header, contrariando o invariante 'o JWT contém a verdade'.
 - **Cenário de falha:** Futuro PR move o refresh token para cookie httpOnly (hardening comum) sem tocar no CORS → qualquer página maliciosa faz `fetch('https://api.../api/v1/auth/refresh', {credentials:'include'})`, obtém access token novo e lê a resposta, sequestrando a sessão de qualquer usuário logado de qualquer tenant.

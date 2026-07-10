@@ -5,6 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.auth.domain.entity.RefreshToken;
 import br.com.starprotecaoai.starprotecaoapi.auth.domain.repository.RefreshTokenRepository;
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtConfig;
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtTokenProvider;
+import br.com.starprotecaoai.starprotecaoapi.shared.exception.InvalidCredentialsException;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
@@ -56,7 +57,7 @@ class AuthServiceRefreshReuseTest {
         when(refreshTokenRepository.findByTokenHash(any())).thenReturn(Optional.of(revoked));
 
         assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest("roubado")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidCredentialsException.class);
 
         verify(refreshTokenRepository).revokeAllByUserId(userId);
     }
@@ -74,7 +75,7 @@ class AuthServiceRefreshReuseTest {
         when(refreshTokenRepository.revokeIfActive(any())).thenReturn(0);
 
         assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest("token")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidCredentialsException.class);
 
         // corrida legítima NÃO deve derrubar todas as sessões do usuário
         verify(refreshTokenRepository, never()).revokeAllByUserId(any());
