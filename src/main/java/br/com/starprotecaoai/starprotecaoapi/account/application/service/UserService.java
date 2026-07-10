@@ -38,20 +38,24 @@ public class UserService {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
 
-        if (userRepository.existsByEmail(request.email())) {
-            // User already exists — just add to tenant
-            User existingUser = userRepository.findByEmail(request.email()).orElseThrow();
-            if (userTenantRoleRepository.existsByUserIdAndTenantId(existingUser.getId(), tenantId)) {
-                throw new IllegalArgumentException("Usuário já é membro deste tenant");
+        var existing = userRepository.findByEmail(request.email());
+        if (existing.isPresent()) {
+            User existingUser = existing.get();
+            var membership = userTenantRoleRepository.findByUserIdAndTenantId(existingUser.getId(), tenantId);
+            if (membership.isPresent()) {
+                UserTenantRole m = membership.get();
+                if (m.isActive()) {
+                    throw new IllegalArgumentException("Usuário já é membro deste tenant");
+                }
+                // Reativa a membership inativa (fecha o beco-sem-saída do remove); o usuário mantém as
+                // próprias credenciais — a senha do request não sobrescreve a existente.
+                m.setActive(true);
+                m.setRole(request.role());
+                userTenantRoleRepository.save(m);
+                return toResponse(existingUser, request.role().name(), true);
             }
-            UserTenantRole role = UserTenantRole.builder()
-                    .user(existingUser)
-                    .tenant(tenant)
-                    .role(request.role())
-                    .active(true)
-                    .build();
-            userTenantRoleRepository.save(role);
-            return toResponse(existingUser, request.role().name());
+            // User existe, mas é de OUTRO tenant: não anexar silenciosamente nem ecoar PII dele.
+            throw new IllegalArgumentException("Não foi possível criar o usuário com os dados informados");
         }
 
         User user = User.builder()
@@ -72,40 +76,40 @@ public class UserService {
                 .build();
         userTenantRoleRepository.save(role);
 
-        return toResponse(user, request.role().name());
+        return toResponse(user, request.role().name(), true);
     }
 
     @Transactional(readOnly = true)
     public UserResponse getById(UUID tenantId, UUID userId) {
-        UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
-        return toResponse(membership.getUser(), membership.getRole().name());
+        UserTenantRole membership = findActiveMembershipOrThrow(userId, tenantId);
+        return toResponse(membership.getUser(), membership.getRole().name(), membership.isActive());
     }
 
     @Transactional(readOnly = true)
     public Page<UserResponse> listByTenant(UUID tenantId, Pageable pageable) {
-        return userTenantRoleRepository.findAllByTenantId(tenantId, pageable)
-                .map(m -> toResponse(m.getUser(), m.getRole().name()));
+        return userTenantRoleRepository.findAllByTenantIdAndActiveTrue(tenantId, pageable)
+                .map(m -> toResponse(m.getUser(), m.getRole().name(), m.isActive()));
     }
 
     @Transactional
     public UserResponse update(UUID tenantId, UUID userId, UpdateUserRequest request) {
-        UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
+        UserTenantRole membership = findActiveMembershipOrThrow(userId, tenantId);
         User user = membership.getUser();
 
         if (request.fullName() != null) user.setFullName(request.fullName());
         if (request.phone() != null) user.setPhone(request.phone());
-        if (request.active() != null) user.setActive(request.active());
+        // `active` é escopado à MEMBERSHIP deste tenant — nunca ao User global (que bloquearia o login
+        // do usuário em TODOS os tenants). Desativar via update equivale ao remove().
+        if (request.active() != null) membership.setActive(request.active());
 
         userRepository.save(user);
-        return toResponse(user, membership.getRole().name());
+        userTenantRoleRepository.save(membership);
+        return toResponse(user, membership.getRole().name(), membership.isActive());
     }
 
     @Transactional
     public void remove(UUID tenantId, UUID userId) {
-        UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
+        UserTenantRole membership = findActiveMembershipOrThrow(userId, tenantId);
         membership.setActive(false);
         userTenantRoleRepository.save(membership);
     }
@@ -114,11 +118,15 @@ public class UserService {
     public UserResponse changeRole(UUID tenantId, UUID userId, TenantRole newRole) {
         validateRoleAssignment(newRole);
 
-        UserTenantRole membership = userTenantRoleRepository.findByUserIdAndTenantId(userId, tenantId)
-                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
+        UserTenantRole membership = findActiveMembershipOrThrow(userId, tenantId);
         membership.setRole(newRole);
         userTenantRoleRepository.save(membership);
-        return toResponse(membership.getUser(), newRole.name());
+        return toResponse(membership.getUser(), newRole.name(), membership.isActive());
+    }
+
+    private UserTenantRole findActiveMembershipOrThrow(UUID userId, UUID tenantId) {
+        return userTenantRoleRepository.findByUserIdAndTenantIdAndActiveTrue(userId, tenantId)
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
     }
 
     private void validateRoleAssignment(TenantRole targetRole) {
@@ -132,10 +140,11 @@ public class UserService {
         }
     }
 
-    private UserResponse toResponse(User user, String role) {
+    private UserResponse toResponse(User user, String role, boolean membershipActive) {
+        // `active` reflete a membership NESTE tenant, não o flag global do User.
         return new UserResponse(
                 user.getId(), user.getEmail(), user.getFullName(),
-                user.getPhone(), role, user.isActive(), user.getCreatedAt()
+                user.getPhone(), role, membershipActive, user.getCreatedAt()
         );
     }
 }

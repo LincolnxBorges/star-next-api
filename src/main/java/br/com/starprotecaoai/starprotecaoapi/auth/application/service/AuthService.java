@@ -89,6 +89,11 @@ public class AuthService {
             throw new IllegalArgumentException("Acesso desativado para este tenant");
         }
 
+        // Tenant suspenso (ex.: inadimplência) barra login e refresh de todos os seus usuários.
+        if (!membership.getTenant().isActive()) {
+            throw new IllegalArgumentException("Tenant desativado");
+        }
+
         var unitIds = userUnitAssignmentRepository
                 .findAllByUserIdAndTenantId(user.getId(), tenantId)
                 .stream()
@@ -138,6 +143,13 @@ public class AuthService {
 
         User user = userRepository.findById(storedToken.getUserId())
                 .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
+
+        // Revalida no refresh: desativar o usuário (ou o tenant, em loginAsTenantUser) precisa surtir
+        // efeito. Sem isto, como cada refresh rotaciona o token com TTL cheio, a sessão se renovaria
+        // para sempre mesmo após a conta ser desativada.
+        if (!user.isActive()) {
+            throw new InvalidCredentialsException("Conta de usuário desativada");
+        }
 
         if (storedToken.getTenantId() == null && user.isPlatformAdmin()) {
             return loginAsPlatformAdmin(user);

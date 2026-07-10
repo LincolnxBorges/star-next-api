@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **64 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 20/28 P1 · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **68 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 24/28 P1 · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 8 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 4 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -198,17 +198,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `account`
 
-#### P1 · Update de usuário por um tenant altera campos globais do User e pode desativar o login em todos os tenants
+#### ✅ RESOLVIDO · P1 · Update de usuário por um tenant altera campos globais do User e pode desativar o login em todos os tenants
 
 `account/application/service/UserService.java:99` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/auth-account-security`** (PR #31, 2026-07-10) — `update` passou a escopar o flag `active` à **membership** (`UserTenantRole.setActive`) deste tenant, nunca ao `User` global — desativar um usuário no tenant A não bloqueia mais o login dele no tenant B. `toResponse` reflete `membership.isActive()`. Teste `UserServiceTest`. (Resíduo menor: `fullName`/`phone` seguem globais; restringi-los a self/PLATFORM_ADMIN é enhancement — o finding trata a desativação cross-tenant como o núcleo P1.)
 
 - **Problema:** User é entidade global compartilhada entre tenants (UserService.create anexa um usuário existente por e-mail a outro tenant). Porém UserService.update(tenantId, userId, ...) aplica fullName/phone/active direto na entidade User global (linhas 97-99), não na membership (UserTenantRole). AuthService.login (linha 48) rejeita login quando user.isActive()==false — ou seja, um ADMIN de um tenant consegue bloquear/alterar o usuário em TODOS os tenants. Compare com remove(), que corretamente desativa só a membership.
 - **Cenário de falha:** Usuário maria@x.com é membro dos tenants A e B. ADMIN do tenant A chama PUT /api/v1/tenants/{A}/users/{maria}/ com {"active": false} → user.active=false global → Maria não consegue mais logar nem no tenant B (AuthService lança 'Conta de usuário desativada'). O mesmo endpoint permite ao tenant A renomear/alterar telefone que o tenant B enxerga.
 - **Correção:** Fazer update escopado: active deve setar membership.setActive(...) (como remove faz); fullName/phone globais só deveriam ser editáveis pelo próprio usuário ou por PLATFORM_ADMIN. No mínimo, remover 'active' do UpdateUserRequest e usar remove()/reativação de membership.
 
-#### P1 · remove() soft-deleta a membership mas nenhuma query filtra active — usuário removido continua listado/editável e nunca pode ser re-adicionado
+#### ✅ RESOLVIDO · P1 · remove() soft-deleta a membership mas nenhuma query filtra active — usuário removido continua listado/editável e nunca pode ser re-adicionado
 
 `account/application/service/UserService.java:106` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/auth-account-security`** (PR #31, 2026-07-10) — `listByTenant` usa `findAllByTenantIdAndActiveTrue`; `getById`/`update`/`changeRole`/`remove` usam `findByUserIdAndTenantIdAndActiveTrue` (helper `findActiveMembershipOrThrow`) → usuário removido some da listagem e deixa de ser operável. `create` com o mesmo e-mail **reativa** a membership inativa (`setActive(true)` + role) em vez de barrar com "já é membro" — fim do beco-sem-saída. Teste `UserServiceTest`.
 
 - **Problema:** UserService.remove seta membership.active=false, mas: (a) listByTenant usa findAllByTenantId sem filtro de active → usuário 'removido' segue aparecendo na listagem; (b) getById/update/changeRole usam findByUserIdAndTenantId sem filtro → seguem funcionando sobre a membership inativa; (c) create() para e-mail existente usa existsByUserIdAndTenantId (linha 44), que retorna true para membership inativa e lança 'Usuário já é membro deste tenant'. Resultado: não existe caminho de reativação — remover um usuário o torna permanentemente irrecuperável naquele tenant, embora continue visível na UI.
 - **Cenário de falha:** ADMIN faz DELETE /tenants/{T}/users/{U} (204). GET /tenants/{T}/users ainda lista U como membro. Depois tenta POST /tenants/{T}/users com o mesmo e-mail para re-adicionar → 400 'Usuário já é membro deste tenant'. U não consegue logar (membership.active=false em AuthService linha 85) e ninguém consegue reativá-lo.
@@ -224,9 +228,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** curl anônimo GET /api/v1/tenants/slug/associacao-x → 200 com CNPJ, telefone, e-mail, endereço da operadora, UUID do owner (útil para ataques subsequentes) e o WABA ID do WhatsApp Business.
 - **Correção:** Criar um TenantPublicResponse enxuto (id, slug, name, logoUrl, primaryColor) para getBySlug/getByDomain e manter o TenantResponse completo apenas nas rotas autenticadas.
 
-#### P1 · Criar usuário com e-mail já existente anexa usuário de outra plataforma/tenant sem consentimento e devolve seus dados pessoais
+#### ✅ RESOLVIDO · P1 · Criar usuário com e-mail já existente anexa usuário de outra plataforma/tenant sem consentimento e devolve seus dados pessoais
 
 `account/application/service/UserService.java:41` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/auth-account-security`** (PR #31, 2026-07-10) — mesmo tratamento do módulo seller (decisão do usuário: rejeitar). `create` só reutiliza um User existente para **reativar** a membership deste tenant; se o User existe mas é de OUTRO tenant (sem membership aqui), lança erro **genérico** sem ecoar `fullName`/`phone` — fim do oráculo de enumeração + vazamento de PII cross-tenant + membership sem opt-in. Teste `UserServiceTest`.
 
 - **Problema:** No branch de e-mail existente (linhas 41-55), UserService.create ignora silenciosamente a senha/nome enviados, vincula o usuário global ao tenant do chamador e retorna o UserResponse com fullName e phone reais do usuário. Um ADMIN de qualquer tenant, conhecendo apenas um e-mail, confirma que ele existe na plataforma e colhe nome completo e telefone de um usuário de outro tenant (enumeração + vazamento de PII cross-tenant). O usuário-alvo passa a ser membro do tenant sem qualquer opt-in.
 - **Cenário de falha:** ADMIN do tenant X faz POST /tenants/{X}/users com email de um usuário do tenant concorrente Y e senha qualquer → 201 com fullName e phone reais da pessoa, que agora é membro (SELLER, por ex.) do tenant X sem saber.
@@ -234,9 +240,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `auth`
 
-#### P1 · Refresh não revalida User.active nem Tenant.active — usuário desativado mantém acesso indefinidamente
+#### ✅ RESOLVIDO · P1 · Refresh não revalida User.active nem Tenant.active — usuário desativado mantém acesso indefinidamente
 
 `auth/application/service/AuthService.java:126` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/auth-account-security`** (PR #31, 2026-07-10) — `refresh` passou a rejeitar `!user.isActive()` (→ 401 `InvalidCredentialsException`), inclusive no caminho PLATFORM_ADMIN; `loginAsTenantUser` (usado por login **e** refresh) valida também `Tenant.isActive()`. Usuário/tenant desativado não renova mais a sessão indefinidamente. Teste `AuthServiceRefreshReuseTest`. (Resíduo menor: o access token já emitido vive até expirar — TTL 15min; revogar tokens na desativação via listener é enhancement opcional.)
 
 - **Problema:** AuthService.refresh() carrega o User (linha 126) e emite novos tokens via loginAsPlatformAdmin/loginAsTenantUser sem checar user.isActive() — a checagem existe só no login() (linha 48). loginAsTenantUser revalida apenas membership.isActive(), e nenhum dos dois caminhos checa Tenant.isActive(). Como cada refresh emite um novo refresh token com TTL cheio (rotação em saveRefreshToken), a sessão se renova para sempre. Desativar o usuário (UserService.updateUser, user.setActive(false)) ou o tenant (TenantService.setActive(false)) não revoga refresh tokens em lugar nenhum do código, então a única barreira seria essa revalidação — que não existe. Pior no caminho PLATFORM_ADMIN: loginAsPlatformAdmin não faz nenhuma checagem, então um platform admin desativado retém acesso cross-tenant perpétuo.
 - **Cenário de falha:** 1) Admin desativa o usuário X (PATCH user, active=false). 2) X ainda possui um refresh token válido (TTL não expirado). 3) X chama POST /api/v1/auth/refresh — recebe novo access token + novo refresh token com TTL cheio. 4) Repete o passo 3 indefinidamente: a desativação nunca surte efeito. Mesmo cenário para tenant suspenso por inadimplência: todos os usuários do tenant continuam operando.
