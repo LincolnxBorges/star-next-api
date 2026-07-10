@@ -66,7 +66,8 @@ class FinancialEntryServiceTest {
                 .tenant(tenant)
                 .unit(unit)
                 .amount(new BigDecimal("100.00"))
-                .dueDate(OffsetDateTime.now().plusDays(5))
+                // dueDate no passado: um lançamento só pode ser marcado VENCIDO após o vencimento.
+                .dueDate(OffsetDateTime.now().minusDays(1))
                 .status(status)
                 .build();
     }
@@ -179,14 +180,34 @@ class FinancialEntryServiceTest {
     }
 
     @Test
-    void vencidoToCanceladoIsInvalid() {
-        FinancialEntry entry = entryWithStatus(FinancialEntryStatus.VENCIDO, false);
+    void vencidoToCanceladoIsValid() {
+        // Contrato do associado cancelado com mensalidade vencida em aberto — precisa poder cancelar.
+        FinancialEntry entry = entryWithStatus(FinancialEntryStatus.VENCIDO, true);
+        when(financialEntryRepository.findByIdAndUnitId(entryId, unitId)).thenReturn(Optional.of(entry));
+        when(financialEntryRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.updateStatus(unitId, entryId,
+                new UpdateFinancialEntryStatusRequest(FinancialEntryStatus.CANCELADO, "Motivo suficientemente longo"));
+
+        assertThat(entry.getStatus()).isEqualTo(FinancialEntryStatus.CANCELADO);
+        assertThat(entry.getCancellationReason()).isEqualTo("Motivo suficientemente longo");
+        verify(eventPublisher).publishEvent(any(FinancialEntryStatusChangedEvent.class));
+    }
+
+    @Test
+    void markingVencidoBeforeDueDateThrows() {
+        Tenant tenant = mock(Tenant.class);
+        Unit unit = mock(Unit.class);
+        FinancialEntry entry = FinancialEntry.builder()
+                .tenant(tenant).unit(unit)
+                .amount(new BigDecimal("100.00")).dueDate(OffsetDateTime.now().plusDays(30))
+                .status(FinancialEntryStatus.PENDENTE).build();
         when(financialEntryRepository.findByIdAndUnitId(entryId, unitId)).thenReturn(Optional.of(entry));
 
         assertThatThrownBy(() -> service.updateStatus(unitId, entryId,
-                new UpdateFinancialEntryStatusRequest(FinancialEntryStatus.CANCELADO, "Motivo suficientemente longo")))
+                new UpdateFinancialEntryStatusRequest(FinancialEntryStatus.VENCIDO, null)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Invalid status transition");
+                .hasMessageContaining("venceu");
 
         verifyNoInteractions(eventPublisher);
         verify(financialEntryRepository, never()).save(any());

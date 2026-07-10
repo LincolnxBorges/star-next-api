@@ -6,7 +6,8 @@ import java.util.UUID;
 
 public record QuotationStatusChangedEvent(
         UUID quotationId,
-        String quotationNumber,
+        // Cotação não tem número sequencial; a placa é o identificador humano usado na auditoria.
+        String vehiclePlate,
         UUID customerId,
         String customerName,
         String customerEmail,

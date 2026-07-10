@@ -67,7 +67,7 @@ public class AuditLogListener {
                 event.tenantId(),
                 AuditEntityType.QUOTATION,
                 event.quotationId(),
-                event.quotationNumber(),
+                event.vehiclePlate(),
                 "STATUS_CHANGED",
                 event.oldStatus().name(),
                 event.newStatus().name(),

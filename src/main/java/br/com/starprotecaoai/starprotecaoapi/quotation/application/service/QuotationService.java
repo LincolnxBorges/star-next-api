@@ -27,6 +27,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.CreateVehicleData;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.entity.Vehicle;
 import jakarta.persistence.EntityNotFoundException;
@@ -78,12 +79,11 @@ public class QuotationService {
         CustomerResponse customerResponse = customerService.findOrCreateByEmail(tenantId, unitId, customerRequest);
 
         // Create vehicle
-        Vehicle vehicle = vehicleService.create(
-                tenantId, unitId,
+        Vehicle vehicle = vehicleService.create(tenantId, unitId, new CreateVehicleData(
                 request.plate(), request.brand(), request.model(), request.year(),
                 request.fipeValue(), request.fipeCode(), request.fuel(), request.color(),
                 request.category(), request.usageType()
-        );
+        ));
 
         // Assign seller
         Seller seller;
@@ -187,7 +187,7 @@ public class QuotationService {
 
         eventPublisher.publishEvent(new QuotationStatusChangedEvent(
                 quotation.getId(),
-                null,
+                quotation.getVehicle().getPlate(),
                 quotation.getCustomer().getId(),
                 quotation.getCustomer().getName(),
                 quotation.getCustomer().getEmail(),

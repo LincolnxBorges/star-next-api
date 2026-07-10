@@ -114,6 +114,12 @@ public class FinancialEntryService {
 
         validateStatusTransition(entry.getStatus(), request.status());
 
+        // Não marcar como VENCIDO um lançamento cujo vencimento ainda é futuro.
+        if (request.status() == FinancialEntryStatus.VENCIDO
+                && entry.getDueDate() != null && entry.getDueDate().isAfter(OffsetDateTime.now())) {
+            throw new IllegalArgumentException("Lançamento ainda não venceu (dueDate no futuro)");
+        }
+
         if (request.status() == FinancialEntryStatus.CANCELADO) {
             if (request.cancellationReason() == null || request.cancellationReason().trim().length() < 10) {
                 throw new IllegalArgumentException("Motivo do cancelamento é obrigatório (mínimo 10 caracteres)");
@@ -147,7 +153,9 @@ public class FinancialEntryService {
             case PENDENTE -> target == FinancialEntryStatus.PAGO
                     || target == FinancialEntryStatus.CANCELADO
                     || target == FinancialEntryStatus.VENCIDO;
-            case VENCIDO -> target == FinancialEntryStatus.PAGO;
+            // VENCIDO→CANCELADO: contrato do associado cancelado com mensalidade vencida em aberto.
+            case VENCIDO -> target == FinancialEntryStatus.PAGO
+                    || target == FinancialEntryStatus.CANCELADO;
             default -> false;
         };
 
