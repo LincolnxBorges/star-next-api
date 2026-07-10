@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **42 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 7/28 P1 · 🟡 24/74 P2
+> ### ✅ Status de correção  —  **44 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 9/28 P1 · 🟡 24/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 22 P1 e 50 P2 — incl. família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 20 P1 e 50 P2 — incl. dashboard SELLER tenant-wide (PR à parte), vazamento público do TenantResponse, família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -328,9 +328,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `quotation`
 
-#### P1 · SELLER pode aprovar/rejeitar/converter qualquer cotação — updateStatus sem ownedBySeller e mais permissivo que os módulos irmãos
+#### ✅ RESOLVIDO · P1 · SELLER pode aprovar/rejeitar/converter qualquer cotação — updateStatus sem ownedBySeller e mais permissivo que os módulos irmãos
 
 `quotation/api/QuotationController.java:75` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/seller-scope-rbac-batch`** (PR #21, 2026-07-10) — `updateStatus` passou a carregar a cotação via `findQuotationScopedOrThrow` (`inUnit` + `hasId` + `ownedBySeller` quando SELLER), exatamente como `getById` (que foi refatorado p/ reusar o helper). SELLER que tenta mudar status de cotação de outro vendedor recebe 404. Controller passa `@AuthenticationPrincipal`. Teste `QuotationServiceScopeTest`.
 
 - **Problema:** `updateStatus` tem `@PreAuthorize("hasAnyRole('OWNER','ADMIN','MANAGER','SELLER')")` e o método do service (QuotationService.updateStatus, linha 169) nem recebe `userDetails` — nenhum escopo `ownedBySeller` é aplicado, ao contrário de `list`/`getById` no mesmo service. Isso viola o invariante "SELLER é adicionalmente restrita aos próprios registros" e destoa dos módulos irmãos: `ContractController.updateStatus` (linha 60) e `SinistroController.updateStatus` (linha 86) restringem a OWNER/ADMIN/MANAGER.
 - **Cenário de falha:** Um SELLER cria uma cotação (auto-atribuída), e em seguida chama `PUT /quotations/{id}/status` com APPROVED e depois CONVERTED — aprova a própria venda e gera contrato sem passar por nenhum MANAGER. Também pode rejeitar/aprovar cotações de colegas da unidade (os IDs vêm da listagem, que para SELLER só mostra as próprias, mas IDs vazam por outros canais e o endpoint não checa dono).
@@ -414,9 +416,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `sinistro`
 
-#### P1 · SELLER acessa e anexa documentos de sinistros de outros vendedores (falta ownedBySellerViaContract nos endpoints de documento)
+#### ✅ RESOLVIDO · P1 · SELLER acessa e anexa documentos de sinistros de outros vendedores (falta ownedBySellerViaContract nos endpoints de documento)
 
 `sinistro/application/service/SinistroService.java:181` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/seller-scope-rbac-batch`** (PR #21, 2026-07-10) — `addDocument`/`downloadDocument`/`findDocumentOrThrow` passaram a carregar o sinistro pai via `findSinistroScopedOrThrow` (`ownedBySellerViaContract` quando SELLER), como `getById`. SELLER que tenta anexar/baixar documento de sinistro de outro vendedor recebe 404. `deleteDocument` não é acessível por SELLER (fica como está). Teste `SinistroServiceScopeTest`.
 
 - **Problema:** list() e getById() aplicam DataScopeSpecs.ownedBySellerViaContract quando o usuário é SELLER (linhas 102-104 e 127-129), mas addDocument (linha 181) e downloadDocument (linha 227) carregam o sinistro apenas com findSinistroOrThrow(sinistroId, unitId), sem restrição de ownership — e o controller permite SELLER nesses dois endpoints (@PreAuthorize com 'SELLER' em SinistroController.java:98 e :111). O invariante do projeto exige que a role SELLER seja restrita aos próprios registros em todas as consultas.
 - **Cenário de falha:** SELLER da unidade X obtém o UUID de um sinistro de outro vendedor da mesma unidade (ex.: vazado em log, URL compartilhada, ou iterando IDs conhecidos). GET /sinistros/{id} retorna 404 para ele (getById restringe), mas GET /sinistros/{id}/documents/{docId}/download entrega o laudo/BO/foto do sinistro alheio, e POST /sinistros/{id}/documents permite anexar arquivos arbitrários ao sinistro de outro vendedor — inclusive adulterando evidências de um processo em análise.

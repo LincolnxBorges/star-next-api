@@ -78,8 +78,9 @@ public class QuotationController {
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,
             @PathVariable UUID quotationId,
-            @Valid @RequestBody UpdateQuotationStatusRequest request) {
+            @Valid @RequestBody UpdateQuotationStatusRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(quotationService.updateStatus(unitId, quotationId, request));
+        return ResponseEntity.ok(quotationService.updateStatus(unitId, quotationId, request, userDetails));
     }
 }

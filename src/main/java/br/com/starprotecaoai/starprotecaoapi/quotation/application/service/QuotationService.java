@@ -153,21 +153,13 @@ public class QuotationService {
 
     @Transactional(readOnly = true)
     public QuotationResponse getById(UUID unitId, UUID quotationId, CustomUserDetails userDetails) {
-        Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(unitId)
-                .and(DataScopeSpecs.hasId(quotationId));
-
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
-        }
-
-        Quotation quotation = quotationRepository.findOne(spec)
-                .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
-        return toResponse(quotation);
+        return toResponse(findQuotationScopedOrThrow(quotationId, unitId, userDetails));
     }
 
     @Transactional
-    public QuotationResponse updateStatus(UUID unitId, UUID quotationId, UpdateQuotationStatusRequest request) {
-        Quotation quotation = findQuotationOrThrow(quotationId, unitId);
+    public QuotationResponse updateStatus(UUID unitId, UUID quotationId,
+                                          UpdateQuotationStatusRequest request, CustomUserDetails userDetails) {
+        Quotation quotation = findQuotationScopedOrThrow(quotationId, unitId, userDetails);
 
         validateStatusTransition(quotation.getStatus(), request.status());
 
@@ -224,6 +216,23 @@ public class QuotationService {
 
     private Quotation findQuotationOrThrow(UUID quotationId, UUID unitId) {
         return quotationRepository.findByIdAndUnitId(quotationId, unitId)
+                .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
+    }
+
+    /**
+     * Carrega a cotação escopada por unidade e — quando o usuário é SELLER — restrita aos próprios
+     * registros (`ownedBySeller`), como em {@code getById}. Impede que um SELLER
+     * aprove/rejeite/converta cotação de outro vendedor da mesma unidade.
+     */
+    private Quotation findQuotationScopedOrThrow(UUID quotationId, UUID unitId, CustomUserDetails userDetails) {
+        Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(unitId)
+                .and(DataScopeSpecs.hasId(quotationId));
+
+        if ("SELLER".equals(userDetails.getRole())) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        }
+
+        return quotationRepository.findOne(spec)
                 .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
     }
 
