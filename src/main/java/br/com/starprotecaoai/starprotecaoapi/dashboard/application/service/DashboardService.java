@@ -16,12 +16,13 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatu
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.*;
 
 @Service
@@ -36,9 +37,16 @@ public class DashboardService {
     private final SellerRepository sellerRepository;
     private final SellerGoalRepository sellerGoalRepository;
 
+    /** Fuso de negócio usado para montar os limites do período (mês/ano) do dashboard. */
+    @Value("${app.business-zone:America/Sao_Paulo}")
+    private String businessZone;
+
     public DashboardResponse getDashboard(UUID tenantId, UUID unitId, int month, int year, CustomUserDetails userDetails) {
-        OffsetDateTime periodStart = YearMonth.of(year, month).atDay(1).atStartOfDay().atOffset(ZoneOffset.UTC);
-        OffsetDateTime periodEnd = YearMonth.of(year, month).atEndOfMonth().atTime(23, 59, 59).atOffset(ZoneOffset.UTC);
+        // Janela meio-aberta [primeiro instante do mês, primeiro instante do mês seguinte) no fuso de negócio.
+        // Evita perder registros do último segundo do mês e o descasamento de fuso com o default do controller.
+        ZoneId zone = ZoneId.of(businessZone);
+        OffsetDateTime periodStart = YearMonth.of(year, month).atDay(1).atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime periodEnd = YearMonth.of(year, month).plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
 
         // SELLER só enxerga o próprio funil — todas as métricas são escopadas ao seu sellerId,
         // em vez das agregações tenant/unit-wide (P1 da auditoria).
@@ -96,51 +104,26 @@ public class DashboardService {
     }
 
     private QuotationStats buildQuotationStats(UUID tenantId, UUID unitId, OffsetDateTime start, OffsetDateTime end) {
-        Map<String, Long> byStatus = new LinkedHashMap<>();
-        long total = 0;
-
-        for (QuotationStatus status : QuotationStatus.values()) {
-            long count;
-            if (unitId != null) {
-                count = quotationRepository.countByUnitIdAndStatusAndCreatedAtBetween(unitId, status, start, end);
-            } else {
-                count = quotationRepository.countByTenantIdAndStatusAndCreatedAtBetween(tenantId, status, start, end);
-            }
-            byStatus.put(status.name(), count);
-            total += count;
-        }
-
-        double conversionRate = total > 0
-                ? Math.round(byStatus.getOrDefault("CONVERTED", 0L) * 10000.0 / total) / 100.0
-                : 0.0;
-
-        return new QuotationStats(total, byStatus, conversionRate);
+        List<Object[]> rows = unitId != null
+                ? quotationRepository.countGroupedByStatusForUnitInPeriod(unitId, start, end)
+                : quotationRepository.countGroupedByStatusForTenantInPeriod(tenantId, start, end);
+        return toQuotationStats(toQuotationStatusMap(rows));
     }
 
     private SinistroStats buildSinistroStats(UUID tenantId, UUID unitId) {
-        Map<String, Long> byStatus = new LinkedHashMap<>();
-        long open = 0;
-
-        for (SinistroStatus status : SinistroStatus.values()) {
-            long count;
-            if (unitId != null) {
-                count = sinistroRepository.countByUnitIdAndStatus(unitId, status);
-            } else {
-                count = sinistroRepository.countByTenantIdAndStatus(tenantId, status);
-            }
-            byStatus.put(status.name(), count);
-            if (status == SinistroStatus.ABERTO || status == SinistroStatus.EM_ANALISE) {
-                open += count;
-            }
-        }
-
-        return new SinistroStats(open, byStatus);
+        List<Object[]> rows = unitId != null
+                ? sinistroRepository.countGroupedByStatusForUnit(unitId)
+                : sinistroRepository.countGroupedByStatusForTenant(tenantId);
+        return toSinistroStats(toSinistroStatusMap(rows));
     }
 
     private List<SellerPerformance> buildSellerPerformance(UUID tenantId, UUID unitId, UUID sellerId,
                                                            int month, int year,
                                                            OffsetDateTime start, OffsetDateTime end) {
-        List<Seller> activeSellers = sellerRepository.findAllByTenantIdAndStatus(tenantId, SellerStatus.ACTIVE);
+        // Carrega os vendedores com JOIN FETCH do user (sem N+1 do nome) e escopados à unidade quando informada.
+        List<Seller> activeSellers = unitId != null
+                ? sellerRepository.findAllWithUserByTenantIdAndUnitIdAndStatus(tenantId, unitId, SellerStatus.ACTIVE)
+                : sellerRepository.findAllWithUserByTenantIdAndStatus(tenantId, SellerStatus.ACTIVE);
 
         // SELLER só vê a própria performance — nunca a de outros vendedores.
         if (sellerId != null) {
@@ -148,25 +131,19 @@ public class DashboardService {
                     .filter(s -> s.getId().equals(sellerId))
                     .toList();
         }
+
         Map<UUID, SellerGoal> goalsMap = new HashMap<>();
         sellerGoalRepository.findAllByTenantIdAndMonthAndYear(tenantId, month, year)
                 .forEach(g -> goalsMap.put(g.getSeller().getId(), g));
 
+        // Uma única agregação por (vendedor, status) no período, em vez de N×S counts (N+1 do dashboard).
+        Map<UUID, Map<QuotationStatus, Long>> countsBySeller = loadSellerStatusCounts(tenantId, unitId, sellerId, start, end);
+
         List<SellerPerformance> performances = new ArrayList<>();
-
         for (Seller seller : activeSellers) {
-            long assigned;
-            long converted;
-
-            if (unitId != null) {
-                assigned = countSellerQuotationsInPeriodByUnit(unitId, seller.getId(), start, end);
-                converted = quotationRepository.countByUnitIdAndSellerIdAndStatusAndCreatedAtBetween(
-                        unitId, seller.getId(), QuotationStatus.CONVERTED, start, end);
-            } else {
-                assigned = countSellerQuotationsInPeriodByTenant(tenantId, seller.getId(), start, end);
-                converted = quotationRepository.countByTenantIdAndSellerIdAndStatusAndCreatedAtBetween(
-                        tenantId, seller.getId(), QuotationStatus.CONVERTED, start, end);
-            }
+            Map<QuotationStatus, Long> counts = countsBySeller.getOrDefault(seller.getId(), Map.of());
+            long assigned = counts.values().stream().mapToLong(Long::longValue).sum();
+            long converted = counts.getOrDefault(QuotationStatus.CONVERTED, 0L);
 
             double convRate = assigned > 0
                     ? Math.round(converted * 10000.0 / assigned) / 100.0
@@ -193,6 +170,28 @@ public class DashboardService {
         return performances;
     }
 
+    /** Mapa {sellerId → {status → count}} das cotações do período, escopado a tenant/unit/seller. */
+    private Map<UUID, Map<QuotationStatus, Long>> loadSellerStatusCounts(UUID tenantId, UUID unitId, UUID sellerId,
+                                                                         OffsetDateTime start, OffsetDateTime end) {
+        Map<UUID, Map<QuotationStatus, Long>> bySeller = new HashMap<>();
+        if (sellerId != null) {
+            // Linhas [status, count] de um único vendedor — mantém o escopo do SELLER sem tocar agregações do tenant.
+            bySeller.put(sellerId, toQuotationStatusMap(
+                    quotationRepository.countGroupedByStatusForSellerInPeriod(sellerId, start, end)));
+        } else {
+            List<Object[]> rows = unitId != null
+                    ? quotationRepository.countGroupedBySellerAndStatusForUnitInPeriod(unitId, start, end)
+                    : quotationRepository.countGroupedBySellerAndStatusForTenantInPeriod(tenantId, start, end);
+            for (Object[] r : rows) {
+                UUID sId = (UUID) r[0];
+                if (sId == null) continue;
+                bySeller.computeIfAbsent(sId, k -> new EnumMap<>(QuotationStatus.class))
+                        .put((QuotationStatus) r[1], (Long) r[2]);
+            }
+        }
+        return bySeller;
+    }
+
     // --- Escopo por vendedor (dashboard de um SELLER) ---
 
     private UUID resolveSellerId(CustomUserDetails userDetails) {
@@ -212,28 +211,54 @@ public class DashboardService {
     }
 
     private QuotationStats buildSellerQuotationStats(UUID sellerId, OffsetDateTime start, OffsetDateTime end) {
+        List<Object[]> rows = quotationRepository.countGroupedByStatusForSellerInPeriod(sellerId, start, end);
+        return toQuotationStats(toQuotationStatusMap(rows));
+    }
+
+    private SinistroStats buildSellerSinistroStats(UUID sellerId) {
+        List<Object[]> rows = sinistroRepository.countGroupedByStatusForSellerViaContract(sellerId);
+        return toSinistroStats(toSinistroStatusMap(rows));
+    }
+
+    // --- Mapeamento das linhas agregadas [status, count] para os DTOs (preenche zeros em ordem de enum) ---
+
+    private Map<QuotationStatus, Long> toQuotationStatusMap(List<Object[]> rows) {
+        Map<QuotationStatus, Long> map = new EnumMap<>(QuotationStatus.class);
+        for (Object[] r : rows) {
+            map.put((QuotationStatus) r[0], (Long) r[1]);
+        }
+        return map;
+    }
+
+    private Map<SinistroStatus, Long> toSinistroStatusMap(List<Object[]> rows) {
+        Map<SinistroStatus, Long> map = new EnumMap<>(SinistroStatus.class);
+        for (Object[] r : rows) {
+            map.put((SinistroStatus) r[0], (Long) r[1]);
+        }
+        return map;
+    }
+
+    private QuotationStats toQuotationStats(Map<QuotationStatus, Long> counts) {
         Map<String, Long> byStatus = new LinkedHashMap<>();
         long total = 0;
-
         for (QuotationStatus status : QuotationStatus.values()) {
-            long count = quotationRepository.countBySellerIdAndStatusAndCreatedAtBetween(sellerId, status, start, end);
+            long count = counts.getOrDefault(status, 0L);
             byStatus.put(status.name(), count);
             total += count;
         }
 
         double conversionRate = total > 0
-                ? Math.round(byStatus.getOrDefault("CONVERTED", 0L) * 10000.0 / total) / 100.0
+                ? Math.round(byStatus.getOrDefault(QuotationStatus.CONVERTED.name(), 0L) * 10000.0 / total) / 100.0
                 : 0.0;
 
         return new QuotationStats(total, byStatus, conversionRate);
     }
 
-    private SinistroStats buildSellerSinistroStats(UUID sellerId) {
+    private SinistroStats toSinistroStats(Map<SinistroStatus, Long> counts) {
         Map<String, Long> byStatus = new LinkedHashMap<>();
         long open = 0;
-
         for (SinistroStatus status : SinistroStatus.values()) {
-            long count = sinistroRepository.countBySellerViaContractAndStatus(sellerId, status);
+            long count = counts.getOrDefault(status, 0L);
             byStatus.put(status.name(), count);
             if (status == SinistroStatus.ABERTO || status == SinistroStatus.EM_ANALISE) {
                 open += count;
@@ -241,21 +266,5 @@ public class DashboardService {
         }
 
         return new SinistroStats(open, byStatus);
-    }
-
-    private long countSellerQuotationsInPeriodByUnit(UUID unitId, UUID sellerId, OffsetDateTime start, OffsetDateTime end) {
-        long total = 0;
-        for (QuotationStatus status : QuotationStatus.values()) {
-            total += quotationRepository.countByUnitIdAndSellerIdAndStatusAndCreatedAtBetween(unitId, sellerId, status, start, end);
-        }
-        return total;
-    }
-
-    private long countSellerQuotationsInPeriodByTenant(UUID tenantId, UUID sellerId, OffsetDateTime start, OffsetDateTime end) {
-        long total = 0;
-        for (QuotationStatus status : QuotationStatus.values()) {
-            total += quotationRepository.countByTenantIdAndSellerIdAndStatusAndCreatedAtBetween(tenantId, sellerId, status, start, end);
-        }
-        return total;
     }
 }

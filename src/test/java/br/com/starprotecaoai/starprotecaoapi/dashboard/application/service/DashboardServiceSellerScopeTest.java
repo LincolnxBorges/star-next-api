@@ -10,11 +10,13 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,8 +28,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * Garante que o dashboard de um SELLER é escopado ao próprio vendedor (P1: SELLER via métricas do
- * tenant inteiro e a performance de todos os vendedores). Um SELLER usa os counts por vendedor;
- * um ADMIN usa as agregações tenant-wide e não resolve vendedor.
+ * tenant inteiro e a performance de todos os vendedores). Um SELLER usa as agregações escopadas ao
+ * seu sellerId; um ADMIN usa as agregações tenant-wide e não resolve vendedor.
  */
 @ExtendWith(MockitoExtension.class)
 class DashboardServiceSellerScopeTest {
@@ -45,6 +47,11 @@ class DashboardServiceSellerScopeTest {
     private final UUID userId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
 
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(service, "businessZone", "America/Sao_Paulo");
+    }
+
     private CustomUserDetails user(String role) {
         return new CustomUserDetails(userId, "u@x.com", "hash", tenantId, role, List.of(), true, false);
     }
@@ -57,17 +64,18 @@ class DashboardServiceSellerScopeTest {
 
         service.getDashboard(tenantId, null, 7, 2026, user("SELLER"));
 
-        // usa os counts escopados por vendedor
+        // usa as agregações escopadas por vendedor
         verify(contractRepository).countBySellerIdAndStatus(sellerId, ContractStatus.ACTIVE);
         verify(quotationRepository).countDistinctCustomersBySellerId(sellerId);
         verify(sinistroRepository, atLeastOnce()).countBySellerViaContractAndStatus(eq(sellerId), any());
         verify(quotationRepository, atLeastOnce())
-                .countBySellerIdAndStatusAndCreatedAtBetween(eq(sellerId), any(), any(), any());
+                .countGroupedByStatusForSellerInPeriod(eq(sellerId), any(), any());
 
         // nunca toca nas agregações tenant-wide
         verify(contractRepository, never()).countByTenantIdAndStatus(any(), any());
         verify(customerRepository, never()).countByTenantId(any());
-        verify(quotationRepository, never()).countByTenantIdAndStatusAndCreatedAtBetween(any(), any(), any(), any());
+        verify(quotationRepository, never()).countGroupedByStatusForTenantInPeriod(any(), any(), any());
+        verify(quotationRepository, never()).countGroupedBySellerAndStatusForTenantInPeriod(any(), any(), any());
     }
 
     @Test
@@ -78,7 +86,9 @@ class DashboardServiceSellerScopeTest {
         verify(sellerRepository, never()).findByUserIdAndTenantId(any(), any());
         // usa as agregações tenant-wide, não as escopadas por vendedor
         verify(contractRepository).countByTenantIdAndStatus(tenantId, ContractStatus.ACTIVE);
+        verify(quotationRepository, atLeastOnce()).countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any());
         verify(contractRepository, never()).countBySellerIdAndStatus(any(), any());
         verify(sinistroRepository, never()).countBySellerViaContractAndStatus(any(), any(SinistroStatus.class));
+        verify(quotationRepository, never()).countGroupedByStatusForSellerInPeriod(any(), any(), any());
     }
 }

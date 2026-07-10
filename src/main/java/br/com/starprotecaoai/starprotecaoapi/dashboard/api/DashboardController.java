@@ -7,12 +7,14 @@ import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidat
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @RestController
@@ -23,6 +25,10 @@ public class DashboardController {
 
     private final DashboardService dashboardService;
     private final TenantAccessValidator tenantAccessValidator;
+
+    /** Fuso de negócio usado para resolver o mês/ano corrente quando não informados. */
+    @Value("${app.business-zone:America/Sao_Paulo}")
+    private String businessZone;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -40,7 +46,7 @@ public class DashboardController {
             tenantAccessValidator.validateAccess(tenantId);
         }
 
-        YearMonth now = YearMonth.now();
+        YearMonth now = YearMonth.now(ZoneId.of(businessZone));
         int resolvedMonth = month != null ? month : now.getMonthValue();
         int resolvedYear = year != null ? year : now.getYear();
 
