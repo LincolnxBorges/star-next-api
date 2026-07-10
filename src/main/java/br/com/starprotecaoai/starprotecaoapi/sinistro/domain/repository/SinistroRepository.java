@@ -2,6 +2,10 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository;
 
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -13,6 +17,11 @@ import java.util.UUID;
 public interface SinistroRepository extends JpaRepository<Sinistro, UUID>, JpaSpecificationExecutor<Sinistro> {
 
     Optional<Sinistro> findByIdAndUnitId(UUID id, UUID unitId);
+
+    // Carrega as associações ToOne junto na query da página — evita o N+1 de contract/customer/vehicle no toResponse.
+    @Override
+    @EntityGraph(attributePaths = {"contract", "customer", "vehicle"})
+    Page<Sinistro> findAll(Specification<Sinistro> spec, Pageable pageable);
 
     long countByTenantIdAndStatus(UUID tenantId, SinistroStatus status);
 
