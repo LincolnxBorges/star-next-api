@@ -47,6 +47,8 @@ public class PricingRuleService {
             throw new IllegalArgumentException("Valor mínimo deve ser menor que o máximo");
         }
 
+        validateNoOverlap(unitId, request.category(), request.rangeMin(), request.rangeMax(), null);
+
         PricingRule rule = PricingRule.builder()
                 .tenant(tenant)
                 .unit(unit)
@@ -76,8 +78,20 @@ public class PricingRuleService {
             throw new IllegalArgumentException("Valor mínimo deve ser menor que o máximo");
         }
 
+        validateNoOverlap(unitId, rule.getCategory(), rule.getRangeMin(), rule.getRangeMax(), rule.getId());
+
         rule = pricingRuleRepository.save(rule);
         return toResponse(rule);
+    }
+
+    /** Rejeita faixa que se sobreponha a outra regra ativa da mesma unidade+categoria (evita o
+     *  IncorrectResultSizeDataAccessException→500 depois, no findMatchingRule da cotação). */
+    private void validateNoOverlap(UUID unitId, VehicleCategory category,
+                                   BigDecimal rangeMin, BigDecimal rangeMax, UUID excludeId) {
+        if (!pricingRuleRepository.findOverlapping(unitId, category, rangeMin, rangeMax, excludeId).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Faixa de valor sobrepõe uma regra ativa existente para esta unidade e categoria");
+        }
     }
 
     @Transactional
@@ -89,7 +103,7 @@ public class PricingRuleService {
     }
 
     public Optional<PricingRule> findMatchingRule(UUID unitId, VehicleCategory category, BigDecimal fipeValue) {
-        return pricingRuleRepository.findMatchingRule(unitId, category, fipeValue);
+        return pricingRuleRepository.findMatchingRules(unitId, category, fipeValue).stream().findFirst();
     }
 
     public PricingCalculationResult calculatePricing(UUID tenantId, PricingRule rule, BigDecimal fipeValue) {

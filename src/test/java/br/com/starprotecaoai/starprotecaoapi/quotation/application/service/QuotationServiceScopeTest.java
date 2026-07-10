@@ -18,6 +18,8 @@ import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.jpa.domain.Specification;
+
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -97,5 +99,21 @@ class QuotationServiceScopeTest {
 
         // ADMIN não resolve vendedor — não passa por ownedBySeller
         verify(sellerRepository, never()).findByUserIdAndTenantId(any(), any());
+    }
+
+    @Test
+    void expiredQuotationCannotBeApproved() {
+        Quotation expired = mock(Quotation.class);
+        when(expired.getExpiresAt()).thenReturn(OffsetDateTime.now().minusDays(1));
+        when(quotationRepository.findOne(any(Specification.class))).thenReturn(Optional.of(expired));
+
+        var req = new UpdateQuotationStatusRequest(QuotationStatus.APPROVED, null);
+
+        assertThatThrownBy(() -> service.updateStatus(unitId, quotationId, req, user("ADMIN")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("expirada");
+
+        // não persiste a transição de uma cotação vencida
+        verify(quotationRepository, never()).save(any());
     }
 }
