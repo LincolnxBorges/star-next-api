@@ -1,11 +1,13 @@
 package br.com.starprotecaoai.starprotecaoapi.config;
 
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtAuthenticationFilter;
+import br.com.starprotecaoai.starprotecaoapi.shared.dto.ErrorResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
@@ -14,9 +16,6 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-
-import java.time.OffsetDateTime;
-import java.util.Map;
 
 @Configuration
 @EnableWebSecurity
@@ -34,12 +33,14 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // Só o GET de download de arquivo é público — restringir por método evita que um
+                // DELETE /files/{id} anônimo passe pela filter chain (hoje só barrado pelo @PreAuthorize).
+                .requestMatchers(HttpMethod.GET, "/api/v1/tenants/*/files/*").permitAll()
                 .requestMatchers(
                     "/api/v1/auth/login",
                     "/api/v1/auth/refresh",
                     "/api/v1/tenants/slug/**",
                     "/api/v1/tenants/domain/**",
-                    "/api/v1/tenants/*/files/*",
                     "/api/v1/public/**",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
@@ -54,22 +55,14 @@ public class SecurityConfig {
                 .authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json");
-                    response.getWriter().write(objectMapper.writeValueAsString(Map.of(
-                        "status", 401,
-                        "error", "Unauthorized",
-                        "message", "Authentication required",
-                        "timestamp", OffsetDateTime.now().toString()
-                    )));
+                    response.getWriter().write(objectMapper.writeValueAsString(
+                        ErrorResponse.of(401, "Unauthorized", "Authentication required")));
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setContentType("application/json");
-                    response.getWriter().write(objectMapper.writeValueAsString(Map.of(
-                        "status", 403,
-                        "error", "Forbidden",
-                        "message", "Access denied",
-                        "timestamp", OffsetDateTime.now().toString()
-                    )));
+                    response.getWriter().write(objectMapper.writeValueAsString(
+                        ErrorResponse.of(403, "Forbidden", "Access denied")));
                 })
             );
 

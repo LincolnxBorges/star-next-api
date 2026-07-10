@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **100 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 61/74 P2
+> ### ✅ Status de correção  —  **106 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 67/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -23,8 +23,9 @@
 > - **Lote 5 — round-robin / seller** (PR #40): 4 P2 (auto-atribuição valida ACTIVE+vínculo; `changeStatus` com `validateStatusTransition`+`SellerStatusChangedEvent`; reordenação com posição autoritativa+rotação posicional+validação; V43 remove config morta `method`/`notifyWhenAllOverloaded`).
 > - **Lote 6 — notification** (PR #41): 2 P2 (isolamento de canais — falha de e-mail não suprime WhatsApp; remetente white-label por tenant no e-mail com fallback global).
 > - **Lote 7 — robustez / public** (PR #42): 4 P2 (funil público só em unidade ativa + `PublicQuotationService` extraído; guardas de NPE no webhook/exchange do WhatsApp; falha de envio do Flow limpa a sessão PENDING + V44 índice único parcial anti-corrida).
+> - **Lote 8 — segurança avulsa** (PR #43): 6 P2 (register-flow → 400; `user_id` de auditoria nullable p/ ações de sistema + V45; DELETE de `/files/*` fora do permitAll; handlers 401/403 via `ErrorResponse`; token WDAPI fora da mensagem de erro; +credenciais Meta cifradas já resolvidas no #16).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **13 P2** — melhorias avulsas de impacto isolado (perf/qualidade). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **7 P2** — melhorias avulsas de impacto isolado (perf/qualidade). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -514,7 +515,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `account`
 
-#### P2 · registerWhatsAppFlow lança IllegalStateException (sem handler) → 500 em erro de configuração do usuário, e chama API externa dentro de @Transactional
+#### ✅ RESOLVIDO · P2 · registerWhatsAppFlow lança IllegalStateException (sem handler) → 500 em erro de configuração do usuário, e chama API externa dentro de @Transactional
+
+> ✅ **Resolvido em `fix/security-hardening-batch-p2`** (PR #43, 2026-07-10) — config faltante (WABA/token) agora lança `IllegalArgumentException` → **400** com a mensagem clara (o padrão do projeto p/ regra de negócio). Follow-up de menor impacto: mover a chamada HTTP à Meta (`registerAndUploadFlow`) para fora da `@Transactional`.
 
 `account/application/service/TenantService.java:166` · _Bug/Correção_
 
@@ -584,7 +587,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `audit`
 
-#### P2 · Fallback de usuário não autenticado no AuditLogListener viola NOT NULL de user_id e reverte a transação de negócio
+#### ✅ RESOLVIDO · P2 · Fallback de usuário não autenticado no AuditLogListener viola NOT NULL de user_id e reverte a transação de negócio
+
+> ✅ **Resolvido em `fix/security-hardening-batch-p2`** (PR #43, 2026-07-10) — **decisão (a): suportar ações de sistema.** `audit_logs.user_id` virou nullable (migration **V45** `DROP NOT NULL`, FK mantida) e o `@Column(nullable=false)` foi relaxado na entidade. Eventos publicados sem principal autenticado (jobs `@Scheduled`, fluxo WhatsApp) auditam com `user_id` null + `user_name='SYSTEM'` sem reverter a transição de status. Teste de integração `AuditLogNullUserTest`.
 
 `audit/application/listener/AuditLogListener.java:99` · _Bug/Correção_ · **PLAUSÍVEL**
 
@@ -694,7 +699,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Futuro PR move o refresh token para cookie httpOnly (hardening comum) sem tocar no CORS → qualquer página maliciosa faz `fetch('https://api.../api/v1/auth/refresh', {credentials:'include'})`, obtém access token novo e lê a resposta, sequestrando a sessão de qualquer usuário logado de qualquer tenant.
 - **Correção:** Como o design é whitelabel com domínios por tenant, manter `allowedOriginPatterns("*")` mas trocar para `.allowCredentials(false)` (Bearer auth não precisa de credenciais CORS). Remover `X-Tenant-ID` da lista de headers permitidos. Opcionalmente, evoluir para um `CorsConfigurationSource` dinâmico que valide o Origin contra os customDomains cadastrados.
 
-#### P2 · permitAll em /api/v1/tenants/*/files/* sem restrição de método HTTP também libera o DELETE na filter chain
+#### ✅ RESOLVIDO · P2 · permitAll em /api/v1/tenants/*/files/* sem restrição de método HTTP também libera o DELETE na filter chain
+
+> ✅ **Resolvido em `fix/security-hardening-batch-p2`** (PR #43, 2026-07-10) — o matcher virou `requestMatchers(HttpMethod.GET, "/api/v1/tenants/*/files/*").permitAll()`: só o GET de download é público; DELETE/PUT nesse path voltam a exigir autenticação na filter chain (duas camadas, não só o `@PreAuthorize`).
 
 `config/SecurityConfig.java:40` · _Segurança/Multi-tenant_
 
@@ -702,7 +709,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Refactor futuro extrai o delete para outro controller/método e omite o @PreAuthorize (os outros handlers confiam na filter chain para exigir autenticação) → `DELETE /api/v1/tenants/{tid}/files/{fid}` anônimo passa a apagar arquivos de qualquer tenant com UUIDs conhecidos (que são públicos, pois aparecem nas URLs de download).
 - **Correção:** Restringir o matcher por método: `.requestMatchers(HttpMethod.GET, "/api/v1/tenants/*/files/*").permitAll()`.
 
-#### P2 · Handlers 401/403 do SecurityConfig duplicam o contrato de erro à mão em vez de usar ErrorResponse.of
+#### ✅ RESOLVIDO · P2 · Handlers 401/403 do SecurityConfig duplicam o contrato de erro à mão em vez de usar ErrorResponse.of
+
+> ✅ **Resolvido em `fix/security-hardening-batch-p2`** (PR #43, 2026-07-10) — os handlers `authenticationEntryPoint`/`accessDeniedHandler` serializam `ErrorResponse.of(401/403, ...)` via o `objectMapper` injetado, em vez de `Map.of` à mão — um único contrato de erro (sem drift se `ErrorResponse` ganhar campo, e timestamp via JavaTimeModule).
 
 `config/SecurityConfig.java:55` · _Qualidade/Arquitetura_
 
@@ -1194,7 +1203,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `vehicle`
 
-#### P2 · Token da WDAPI embutido na URL vaza em logs e potencialmente no corpo do 502 via mensagem de exceção
+#### ✅ RESOLVIDO · P2 · Token da WDAPI embutido na URL vaza em logs e potencialmente no corpo do 502 via mensagem de exceção
+
+> ✅ **Resolvido em `fix/security-hardening-batch-p2`** (PR #43, 2026-07-10) — o catch lança `ExternalApiException("WDAPI FIPE request failed", e)` com mensagem **fixa** (a causa fica só no stacktrace/cause) — a URL com o token no path não vai mais para o log nem para o corpo do 502.
 
 `vehicle/infrastructure/WdApiFipeClient.java:58` · _Segurança/Multi-tenant_
 
@@ -1242,7 +1253,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Tenant com whatsappAccessToken expirado: cliente manda 'oi' → sessão criada, envio falha silenciosamente → cliente manda 'oi' de novo → recebe 'seu formulário ainda está aberto' referindo-se a um Flow inexistente, repetindo por 2 horas sem qualquer alerta.
 - **Correção:** Verificar o retorno de sendFlowMessage e, se null, deletar/expirar a sessão recém-criada (ou só persistir a sessão após envio bem-sucedido, movendo o envio para fora da transação). Adicionar índice único parcial (customer_phone, unit_id) WHERE status='PENDING' em nova migration para eliminar a corrida.
 
-#### P2 · whatsapp_access_token e whatsapp_app_secret armazenados em texto plano na tabela tenants
+#### ✅ RESOLVIDO · P2 · whatsapp_access_token e whatsapp_app_secret armazenados em texto plano na tabela tenants
+
+> ✅ **Já resolvido no PR #16** (`fix/encrypt-meta-credentials`) — confirmado neste lote: `Tenant.whatsappAccessToken`/`whatsappAppSecret` usam `@Convert(EncryptedStringConverter.class)` (AES-256-GCM, chave `ENCRYPTION_KEY`); o `TenantResponse` expõe só um booleano "configurado?", nunca o valor. Este achado estava sem marca no relatório.
 
 `src/main/resources/db/migration/V34__add_whatsapp_config_to_tenants.sql:3` · _Segurança/Multi-tenant_
 
