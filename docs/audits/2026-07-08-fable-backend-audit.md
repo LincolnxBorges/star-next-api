@@ -4,14 +4,14 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **37 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 6/28 P1 · 🟡 20/74 P2
-> **5 correções de causa-raiz completas (#1–#5); a #6 quase — só falta a validação de sessão do Flow server-side.**
+> ### ✅ Status de correção  —  **38 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 7/28 P1 · 🟡 20/74 P2
+> **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
 > - **Fix #3 — notificação `AFTER_COMMIT`** (PR #7): 3 P2.
 > - **Fix #4 — `@Version` + numeração atômica** (PRs #10/#11): 4 P2 (lost-update + race de contract/claim number).
 > - **Fix #5 — `GlobalExceptionHandler` completo** (PR #9): 1 P1 + 3 P2.
-> - **Fix #6 — não confiar em dado do cliente / segredos** (parcial): PII não-destrutiva (PR #5, 1 P0), pricing server-side (PR #6, 1 P1), credenciais Meta cifradas em repouso (PR #16, 1 P2). _Falta: validação de sessão do Flow server-side._
+> - **Fix #6 — não confiar em dado do cliente / segredos** (✅ completo): PII não-destrutiva (PR #5, 1 P0), pricing server-side (PR #6, 1 P1), credenciais Meta cifradas em repouso (PR #16, 1 P2), conclusão de Flow idempotente/validada server-side (PR #18, 1 P1).
 > - **P0 do WhatsApp Flows** (PR #15): 2 P0 (LazyInit no webhook + NPE `completeSession`).
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
@@ -450,9 +450,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Cliente WhatsApp modificado (ou payload forjado combinado com o fail-open de HMAC) submete fipe_value=1.00 ou mensalidade_raw=0.01 no complete do Flow → Quotation criada no tenant com mensalidade adulterada que aparenta ter sido calculada pelo PricingRuleService; se o vendedor aprovar confiando no valor, o contrato nasce com preço errado.
 - **Correção:** Armazenar fipe_value/categoria/pricing calculado na WhatsAppFlowSession (colunas novas via migration) a cada tela do exchange, e no completion recomputar/ler da sessão em vez de confiar no response_json. No mínimo, recalcular pricingRuleService.calculatePricing no completion e rejeitar divergências.
 
-#### P1 · Conclusão de Flow sem idempotência: status/expiração da sessão não são verificados antes de criar a cotação
+#### ✅ RESOLVIDO · P1 · Conclusão de Flow sem idempotência: status/expiração da sessão não são verificados antes de criar a cotação
 
 `whatsapp/application/service/WhatsAppFlowCompletionService.java:69` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/whatsapp-flow-session-idempotency`** (PR #18, 2026-07-09) — `process()` reivindica a sessão atomicamente via `completeIfClaimable` (`UPDATE ... SET status=COMPLETED WHERE flow_token=? AND status=PENDING AND expires_at>now AND unit_id=? AND customer_phone=?`, retorna rows). Só uma reentrega da Meta vira PENDING→COMPLETED; expirada/outra unit/telefone = no-op idempotente → sem cotação duplicada. Teste `WhatsAppFlowSessionClaimTest`. **Fecha a correção de causa-raiz #6.** _Follow-up menor: mesma guarda no exchange do Flow (`WhatsAppFlowsExchangeService`)._
 
 - **Problema:** process() só verifica que a sessão existe (findByFlowToken, linhas 68-73) — não verifica session.getStatus() == PENDING nem expiresAt, e também não confere que a sessão pertence à mesma unit/telefone do webhook. A Meta reentrega webhooks (em timeout/5xx ou duplicação); cada reentrega do mesmo nfm_reply cria uma nova Quotation. O mesmo vale no exchange (WhatsAppFlowsExchangeService.process linha 53): sessões EXPIRED/COMPLETED continuam utilizáveis porque findByFlowToken não filtra status — o job expireOldSessions marca EXPIRED mas nada o consulta.
 - **Cenário de falha:** Meta reenvia o webhook de conclusão (ex.: timeout na primeira entrega) → segunda chamada encontra a sessão (mesmo COMPLETED) → quotationService.create roda de novo → cotações duplicadas para o mesmo associado/veículo, distorcendo funil e round-robin de vendedores.
