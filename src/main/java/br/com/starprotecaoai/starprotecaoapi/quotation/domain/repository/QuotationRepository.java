@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,4 +44,53 @@ public interface QuotationRepository extends JpaRepository<Quotation, UUID>, Jpa
 
     @Query("select count(distinct q.customer.id) from Quotation q where q.seller.id = :sellerId")
     long countDistinctCustomersBySellerId(@Param("sellerId") UUID sellerId);
+
+    // --- Agregações do dashboard (GROUP BY, janela meio-aberta [start, end)) ---
+    // Retornam linhas [status, count] ou [sellerId, status, count]; o service preenche zeros
+    // para os status ausentes. Substituem os loops de count por status/vendedor (N+1 do dashboard).
+
+    @Query("""
+            select q.status, count(q) from Quotation q
+            where q.tenant.id = :tenantId and q.createdAt >= :start and q.createdAt < :end
+            group by q.status
+            """)
+    List<Object[]> countGroupedByStatusForTenantInPeriod(@Param("tenantId") UUID tenantId,
+                                                          @Param("start") OffsetDateTime start,
+                                                          @Param("end") OffsetDateTime end);
+
+    @Query("""
+            select q.status, count(q) from Quotation q
+            where q.unit.id = :unitId and q.createdAt >= :start and q.createdAt < :end
+            group by q.status
+            """)
+    List<Object[]> countGroupedByStatusForUnitInPeriod(@Param("unitId") UUID unitId,
+                                                        @Param("start") OffsetDateTime start,
+                                                        @Param("end") OffsetDateTime end);
+
+    @Query("""
+            select q.status, count(q) from Quotation q
+            where q.seller.id = :sellerId and q.createdAt >= :start and q.createdAt < :end
+            group by q.status
+            """)
+    List<Object[]> countGroupedByStatusForSellerInPeriod(@Param("sellerId") UUID sellerId,
+                                                          @Param("start") OffsetDateTime start,
+                                                          @Param("end") OffsetDateTime end);
+
+    @Query("""
+            select q.seller.id, q.status, count(q) from Quotation q
+            where q.tenant.id = :tenantId and q.createdAt >= :start and q.createdAt < :end
+            group by q.seller.id, q.status
+            """)
+    List<Object[]> countGroupedBySellerAndStatusForTenantInPeriod(@Param("tenantId") UUID tenantId,
+                                                                   @Param("start") OffsetDateTime start,
+                                                                   @Param("end") OffsetDateTime end);
+
+    @Query("""
+            select q.seller.id, q.status, count(q) from Quotation q
+            where q.unit.id = :unitId and q.createdAt >= :start and q.createdAt < :end
+            group by q.seller.id, q.status
+            """)
+    List<Object[]> countGroupedBySellerAndStatusForUnitInPeriod(@Param("unitId") UUID unitId,
+                                                                 @Param("start") OffsetDateTime start,
+                                                                 @Param("end") OffsetDateTime end);
 }

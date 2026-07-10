@@ -49,4 +49,18 @@ public interface SellerRepository extends JpaRepository<Seller, UUID> {
               AND s.status = :status
             """)
     List<Seller> findAllByTenantIdAndUnitIdAndStatus(UUID tenantId, UUID unitId, SellerStatus status);
+
+    // Variantes com JOIN FETCH do user, usadas pelo dashboard para evitar o N+1 de seller.getUser().
+
+    @Query("SELECT s FROM Seller s JOIN FETCH s.user WHERE s.tenant.id = :tenantId AND s.status = :status")
+    List<Seller> findAllWithUserByTenantIdAndStatus(UUID tenantId, SellerStatus status);
+
+    @Query("""
+            SELECT s FROM Seller s JOIN FETCH s.user
+            JOIN SellerUnitAssignment sua ON sua.seller = s
+            WHERE s.tenant.id = :tenantId
+              AND sua.unit.id = :unitId
+              AND s.status = :status
+            """)
+    List<Seller> findAllWithUserByTenantIdAndUnitIdAndStatus(UUID tenantId, UUID unitId, SellerStatus status);
 }
