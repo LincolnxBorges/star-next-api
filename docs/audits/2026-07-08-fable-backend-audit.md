@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **68 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 24/28 P1 · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **70 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 26/28 P1 · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 4 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 2 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Os 2 P1 restantes são de WhatsApp público (HMAC fail-open + pricing round-trip). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -406,9 +406,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `shared`
 
-#### P1 · E-mail placeholder fixo "lead@semcadastro.com" colapsa todos os leads sem e-mail em um único Customer, sobrescrevendo dados uns dos outros
+#### ✅ RESOLVIDO · P1 · E-mail placeholder fixo "lead@semcadastro.com" colapsa todos os leads sem e-mail em um único Customer, sobrescrevendo dados uns dos outros
 
 `shared/api/PublicController.java:76` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/lead-fipe-integrity`** (PR #32, 2026-07-10) — placeholder passou a ser **único por lead**: `lead+{uuid}@semcadastro.com`. Cada lead sem e-mail vira um Customer próprio (o find-or-create não casa mais o registro do lead anterior). A sobrescrita de dados já tinha sido eliminada no PR #24 (find-or-create não-destrutivo por tenant); este fecha o colapso num único registro.
 
 - **Problema:** Quando o lead não informa e-mail, o controller injeta o e-mail fixo "lead@semcadastro.com". Como CustomerService.create faz upsert por (email, unitId), o segundo lead sem e-mail da mesma unidade encontra o customer do primeiro e sobrescreve name/phone/cpf dele. Todas as cotações públicas sem e-mail da unidade ficam penduradas em um único registro de Customer cujos dados são sempre os do último lead.
 - **Cenário de falha:** Lead A (João, tel X) cria cotação sem e-mail → Customer "João" criado. Lead B (Maria, tel Y) cria cotação sem e-mail → mesmo Customer é renomeado para "Maria"/tel Y. A cotação de João agora aponta para um cliente chamado Maria; o vendedor liga para Y achando que é o dono da cotação de João.
@@ -458,9 +460,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `vehicle`
 
-#### P1 · parseFipeValue engole NumberFormatException e devolve BigDecimal.ZERO, propagando valor FIPE zerado para o cálculo de preço
+#### ✅ RESOLVIDO · P1 · parseFipeValue engole NumberFormatException e devolve BigDecimal.ZERO, propagando valor FIPE zerado para o cálculo de preço
 
 `vehicle/application/service/VehicleLookupService.java:187` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/lead-fipe-integrity`** (PR #32, 2026-07-10) — `parseFipeValue` retorna **null** (com `log.warn` do valor bruto) em branco/formato inesperado, em vez de `ZERO`; o caller trata `null`/`signum() <= 0` como `FIPE_NOT_FOUND` (→ erro de lookup) antes do pricing. Fim da cotação silenciosa sobre R$ 0,00. Teste `VehicleLookupServiceParseTest`.
 
 - **Problema:** `parseFipeValue` retorna `BigDecimal.ZERO` tanto para string em branco quanto no catch de `NumberFormatException` (linhas 175-177 e 186-188). O chamador (linha 78) não distingue ZERO de valor real: com fipeValue=0 o check de OVER_LIMIT (linha 100) sempre passa, e `findMatchingRule(unitId, category, ZERO)` pode casar uma regra cuja faixa começa em 0 — o lookup então retorna success=true com `calculatePricing` computado sobre R$ 0,00. O erro de parsing é silenciosamente convertido em cotação errada, sem log nem VehicleLookupError.API_ERROR.
 - **Cenário de falha:** WDAPI retorna `texto_valor` num formato inesperado (ex.: "Sob consulta", "US$ 12,000.00" ou mudança de layout da API). parseFipeValue devolve ZERO, o veículo passa no limite da categoria, casa a regra de preço com fipe_min=0 e o vendedor apresenta ao associado uma mensalidade calculada sobre valor FIPE R$ 0,00 (ou percentuais zerados), corrompendo a cotação que vira contrato.
