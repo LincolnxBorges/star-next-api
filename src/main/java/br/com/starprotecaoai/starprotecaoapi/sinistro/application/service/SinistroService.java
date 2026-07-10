@@ -33,9 +33,11 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.OffsetDateTime;
 import java.time.Year;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class SinistroService {
@@ -117,10 +119,16 @@ public class SinistroService {
             spec = spec.and(DataScopeSpecs.withType(type));
         }
 
-        return sinistroRepository.findAll(spec, pageable).map(s -> {
-            List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(s.getId());
-            return toResponse(s, docs);
-        });
+        Page<Sinistro> page = sinistroRepository.findAll(spec, pageable);
+
+        // Documentos buscados em UMA query para toda a página (evita 1 query por sinistro).
+        List<UUID> sinistroIds = page.getContent().stream().map(Sinistro::getId).toList();
+        Map<UUID, List<SinistroDocument>> docsBySinistro = sinistroIds.isEmpty()
+                ? Map.of()
+                : sinistroDocumentRepository.findAllBySinistroIdIn(sinistroIds).stream()
+                        .collect(Collectors.groupingBy(d -> d.getSinistro().getId()));
+
+        return page.map(s -> toResponse(s, docsBySinistro.getOrDefault(s.getId(), List.of())));
     }
 
     @Transactional(readOnly = true)

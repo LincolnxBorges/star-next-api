@@ -856,7 +856,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Contrato cancelado com mensalidade VENCIDO em aberto: PUT status=CANCELADO retorna 400 'Invalid status transition from VENCIDO to CANCELADO'; o lançamento fica eternamente como VENCIDO, inflando inadimplência/relatórios. Inverso: MANAGER marca VENCIDO um lançamento com dueDate daqui a 30 dias e o sistema aceita.
 - **Correção:** Permitir VENCIDO→CANCELADO (exigindo cancellationReason como já se faz) e validar dueDate < now() na transição para VENCIDO — ou automatizar VENCIDO via job agendado e remover a transição manual.
 
-#### P2 · N+1 no mapeamento de listagem — Contract LAZY carregado linha a linha em toResponse
+#### ✅ RESOLVIDO · P2 · N+1 no mapeamento de listagem — Contract LAZY carregado linha a linha em toResponse
+
+> ✅ **Resolvido em `fix/listing-n-plus-1-p2`** (PR #36, 2026-07-10) — `@EntityGraph(attributePaths="contract")` num override de `findAll(Specification, Pageable)` no `FinancialEntryRepository` carrega o contract junto na query da página (ToOne, sem paginação em memória).
 
 `financial/application/service/FinancialEntryService.java:94` · _Qualidade/Arquitetura_
 
@@ -1126,7 +1128,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** PUT /status com {"status":"APROVADO","approvedAmount":-5000} é aceito, o evento SinistroStatusChangedEvent dispara notificação ao associado com valor aprovado negativo, e o registro persiste corrompendo relatórios financeiros. POST com occurredAt em 2030 cria sinistro com data de ocorrência futura.
 - **Correção:** Adicionar @PastOrPresent em occurredAt e @Positive (ou @DecimalMin("0.01")) em estimatedAmount e approvedAmount.
 
-#### P2 · N+1 queries na listagem: uma consulta de documentos por sinistro da página
+#### ✅ RESOLVIDO · P2 · N+1 queries na listagem: uma consulta de documentos por sinistro da página
+
+> ✅ **Resolvido em `fix/listing-n-plus-1-p2`** (PR #36, 2026-07-10) — documentos da página buscados em UMA query (`findAllBySinistroIdIn` + `groupingBy`) e `@EntityGraph {contract,customer,vehicle}` no `findAll(spec,pageable)` mata o N+1 das associações ToOne do `toResponse`.
 
 `sinistro/application/service/SinistroService.java:116` · _Qualidade/Arquitetura_
 
