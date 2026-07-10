@@ -2,12 +2,14 @@ package br.com.starprotecaoai.starprotecaoapi.dashboard.api;
 
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.DashboardResponse;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.service.DashboardService;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.YearMonth;
@@ -29,7 +31,8 @@ public class DashboardController {
             @PathVariable UUID tenantId,
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year,
-            @RequestParam(required = false) UUID unitId) {
+            @RequestParam(required = false) UUID unitId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
 
         if (unitId != null) {
             tenantAccessValidator.validateUnitAccess(tenantId, unitId);
@@ -41,7 +44,7 @@ public class DashboardController {
         int resolvedMonth = month != null ? month : now.getMonthValue();
         int resolvedYear = year != null ? year : now.getYear();
 
-        DashboardResponse response = dashboardService.getDashboard(tenantId, unitId, resolvedMonth, resolvedYear);
+        DashboardResponse response = dashboardService.getDashboard(tenantId, unitId, resolvedMonth, resolvedYear, userDetails);
         return ResponseEntity.ok(response);
     }
 }

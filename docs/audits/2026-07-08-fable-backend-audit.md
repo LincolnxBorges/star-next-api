@@ -296,9 +296,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `dashboard`
 
-#### P1 · SELLER vê métricas do tenant inteiro e performance de todos os vendedores (sem ownedBySeller)
+#### ✅ RESOLVIDO · P1 · SELLER vê métricas do tenant inteiro e performance de todos os vendedores (sem ownedBySeller)
 
 `dashboard/api/DashboardController.java:26` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/dashboard-seller-scope`** (PR #22, 2026-07-10) — quando o usuário é SELLER, `getDashboard` resolve o `sellerId` e escopa tudo ao próprio vendedor: `buildSellerOverview`/`buildSellerQuotationStats`/`buildSellerSinistroStats` (novos counts por vendedor) e `buildSellerPerformance` limitado à própria linha. Novos counts sem schema (derived + `@Query` via `contract.seller`). Teste `DashboardServiceSellerScopeTest`.
 
 - **Problema:** O endpoint permite `hasAnyRole('OWNER','ADMIN','MANAGER','SELLER')` mas o handler não recebe `@AuthenticationPrincipal CustomUserDetails` e o DashboardService não aplica nenhum escopo por role. O invariante do projeto exige que SELLER seja restrito aos próprios registros (`DataScopeSpecs.ownedBySeller`), como feito em QuotationService.list (linhas 140-144: `if ("SELLER".equals(userDetails.getRole())) spec.and(ownedBySeller(...))`). No dashboard, um SELLER recebe: overview do tenant inteiro, cotações/sinistros agregados de todas as unidades (basta omitir `unitId`), e a lista `sellers[]` (DashboardService.buildSellerPerformance, L128-175) com nome, cotações atribuídas, convertidas, taxa de conversão, meta e progresso de meta de TODOS os vendedores do tenant. O mesmo vale para MANAGER: os `unit_ids` do JWT são ignorados, permitindo visão tenant-wide.
 - **Cenário de falha:** Vendedor autenticado chama GET /api/v1/tenants/{seuTenant}/dashboard sem unitId e obtém os números comerciais consolidados da operadora e as metas/performance individuais de cada colega — dados que, pelo modelo de autorização do próprio sistema (QuotationController/Service), ele não pode ver nem via listagem de cotações.

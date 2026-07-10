@@ -25,4 +25,6 @@ public interface ContractRepository extends JpaRepository<Contract, UUID>, JpaSp
     long countByTenantIdAndStatus(UUID tenantId, ContractStatus status);
 
     long countByUnitIdAndStatus(UUID unitId, ContractStatus status);
+
+    long countBySellerIdAndStatus(UUID sellerId, ContractStatus status);
 }
