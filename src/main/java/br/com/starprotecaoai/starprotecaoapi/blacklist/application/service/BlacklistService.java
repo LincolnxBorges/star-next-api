@@ -10,10 +10,12 @@ import br.com.starprotecaoai.starprotecaoapi.blacklist.domain.entity.BlacklistEn
 import br.com.starprotecaoai.starprotecaoapi.blacklist.domain.repository.BlacklistEntryRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -25,11 +27,9 @@ public class BlacklistService {
     private final UnitRepository unitRepository;
 
     @Transactional(readOnly = true)
-    public List<BlacklistEntryResponse> listActive(UUID unitId) {
-        return blacklistEntryRepository.findAllByUnitIdAndActiveTrue(unitId)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+    public Page<BlacklistEntryResponse> listActive(UUID unitId, Pageable pageable) {
+        return blacklistEntryRepository.findAllByUnitIdAndActiveTrue(unitId, pageable)
+                .map(this::toResponse);
     }
 
     @Transactional
@@ -43,8 +43,10 @@ public class BlacklistService {
                 .tenant(tenant)
                 .unit(unit)
                 .brand(request.brand().trim())
-                .model(request.model() != null ? request.model().trim() : null)
-                .reason(request.reason() != null ? request.reason().trim() : "Nao trabalhamos com este veiculo")
+                // Blank→null: model vazio deve virar bloqueio brand-wide (não uma entrada inócua com ""),
+                // e reason vazio cai no default.
+                .model(StringUtils.hasText(request.model()) ? request.model().trim() : null)
+                .reason(StringUtils.hasText(request.reason()) ? request.reason().trim() : "Nao trabalhamos com este veiculo")
                 .build();
         entry = blacklistEntryRepository.save(entry);
 
@@ -60,7 +62,7 @@ public class BlacklistService {
     }
 
     public boolean isBlacklisted(UUID unitId, String brand, String model) {
-        return !blacklistEntryRepository.findMatchingEntries(unitId, brand, model).isEmpty();
+        return blacklistEntryRepository.existsMatchingEntry(unitId, brand, model);
     }
 
     private BlacklistEntryResponse toResponse(BlacklistEntry entry) {

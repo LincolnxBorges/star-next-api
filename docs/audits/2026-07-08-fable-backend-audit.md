@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **106 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 67/74 P2
+> ### ✅ Status de correção  —  **111 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 72/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -24,8 +24,9 @@
 > - **Lote 6 — notification** (PR #41): 2 P2 (isolamento de canais — falha de e-mail não suprime WhatsApp; remetente white-label por tenant no e-mail com fallback global).
 > - **Lote 7 — robustez / public** (PR #42): 4 P2 (funil público só em unidade ativa + `PublicQuotationService` extraído; guardas de NPE no webhook/exchange do WhatsApp; falha de envio do Flow limpa a sessão PENDING + V44 índice único parcial anti-corrida).
 > - **Lote 8 — segurança avulsa** (PR #43): 6 P2 (register-flow → 400; `user_id` de auditoria nullable p/ ações de sistema + V45; DELETE de `/files/*` fora do permitAll; handlers 401/403 via `ErrorResponse`; token WDAPI fora da mensagem de erro; +credenciais Meta cifradas já resolvidas no #16).
+> - **Lote 9A — avulsos** (PR #44): 5 P2 (blacklist blank→null + paginação/exists; financial VENCIDO→CANCELADO + guarda de dueDate; placa do veículo na auditoria de cotação; `VehicleService.create` com record `CreateVehicleData`).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **7 P2** — melhorias avulsas de impacto isolado (perf/qualidade). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **2 P2** — os dois refactors do Lote 9B (contrato acoplado → listener; download de sinistro unificado). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -671,7 +672,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `blacklist`
 
-#### P2 · Default de reason só cobre null e model em branco cria entrada inerte
+#### ✅ RESOLVIDO · P2 · Default de reason só cobre null e model em branco cria entrada inerte
+
+> ✅ **Resolvido em `fix/misc-avulsos-batch-p2`** (PR #44, 2026-07-10) — `BlacklistService.create` normaliza `model`/`reason` com `StringUtils.hasText` (blank→null): model vazio vira bloqueio brand-wide (não uma entrada inócua com "") e reason vazio cai no default.
 
 `blacklist/application/service/BlacklistService.java:46` · _Bug/Correção_
 
@@ -679,7 +682,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Admin cria entrada com brand='FIAT' e model='  ' (espaço vindo de um form). A entrada é salva com model="". Uma cotação de qualquer FIAT chama isBlacklisted(unitId, 'FIAT', 'UNO MILLE 1.0'): a cláusula (b.model IS NULL OR upper(b.model) = upper(:model)) é falsa para model="" → veículo não é bloqueado, silenciosamente.
 - **Correção:** Normalizar blank→null antes de persistir (ex. StringUtils.hasText) para model e reason, de modo que model vazio vire bloqueio brand-wide e reason vazio caia no default. O default de reason já existe em 3 lugares (service linha 47, @Builder.Default na entidade linha 33 e DEFAULT na migration V20) — vale centralizar em um só.
 
-#### P2 · Listagem sem paginação e isBlacklisted materializa entidades para um teste de existência
+#### ✅ RESOLVIDO · P2 · Listagem sem paginação e isBlacklisted materializa entidades para um teste de existência
+
+> ✅ **Resolvido em `fix/misc-avulsos-batch-p2`** (PR #44, 2026-07-10) — GET da blacklist retorna `Page` com `@PageableDefault(sort="createdAt", DESC)`; `isBlacklisted` usa `existsMatchingEntry` (`SELECT COUNT(b) > 0`) em vez de hidratar entidades só p/ `isEmpty()` — relevante no caminho quente do lookup de placa.
 
 `blacklist/api/BlacklistController.java:31` · _Qualidade/Arquitetura_
 
@@ -877,7 +882,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** PUT .../status com {"status":"CANCELADO","cancellationReason":"<300 caracteres>"} → validação de mínimo passa, financialEntryRepository.save() lança DataIntegrityViolationException no commit → GlobalExceptionHandler devolve 409 Conflict (semântica errada; deveria ser 400 de validação de entrada), e o evento de status pode já ter sido publicado dentro da transação que vai abortar.
 - **Correção:** Adicionar @Size(max = 255) (e opcionalmente @Size(min = 10) quando aplicável) no DTO, e persistir request.cancellationReason().trim() para coerência com a validação.
 
-#### P2 · Máquina de estados deixa VENCIDO como beco sem saída para cancelamento e permite VENCIDO antes do vencimento
+#### ✅ RESOLVIDO · P2 · Máquina de estados deixa VENCIDO como beco sem saída para cancelamento e permite VENCIDO antes do vencimento
+
+> ✅ **Resolvido em `fix/misc-avulsos-batch-p2`** (PR #44, 2026-07-10) — `validateStatusTransition` passou a permitir **VENCIDO→CANCELADO** (com o `cancellationReason` já exigido); e marcar VENCIDO um lançamento com `dueDate` no futuro é rejeitado (400). Testes atualizados no `FinancialEntryServiceTest`.
 
 `financial/application/service/FinancialEntryService.java:150` · _Bug/Correção_
 
@@ -991,7 +998,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Vendedor com status INACTIVE/SUSPENDED, ou vinculado apenas à unidade A, cria uma cotação na unidade B do mesmo tenant: a cotação é atribuída a ele mesmo, furando a fila round-robin da unidade B e permitindo que um vendedor desativado continue recebendo leads que ele próprio cadastra.
 - **Correção:** Extrair as validações (ACTIVE + vínculo com a unit) para um helper e aplicá-lo também ao seller resolvido por `findByUserIdAndTenantId`; se falhar, cair no round-robin em vez de auto-atribuir.
 
-#### P2 · quotationNumber sempre null no QuotationStatusChangedEvent — auditoria de cotação sem identificador legível
+#### ✅ RESOLVIDO · P2 · quotationNumber sempre null no QuotationStatusChangedEvent — auditoria de cotação sem identificador legível
+
+> ✅ **Resolvido em `fix/misc-avulsos-batch-p2`** (PR #44, 2026-07-10) — o campo morto `quotationNumber` do evento virou `vehiclePlate`, preenchido com a placa do veículo (identificador humano já disponível, ≤20 chars) e gravado como `entityNumber` na auditoria — a trilha de cotação deixa de aparecer sem identificador.
 
 `quotation/application/service/QuotationService.java:187` · _Bug/Correção_
 
@@ -1223,7 +1232,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Um novo client externo (ex.: no módulo whatsapp) lança sua própria exceção ou importa a do vehicle: no primeiro caso cai no handler genérico como 500 (fora do padrão de erros do projeto); no segundo, acopla o módulo whatsapp ao módulo vehicle sem relação de domínio.
 - **Correção:** Mover `ExternalApiException` para `shared/exception/` (mantendo o mapeamento 502 no GlobalExceptionHandler) e atualizar os imports em PowerCrmClient, WdApiFipeClient e VehicleLookupService.
 
-#### P2 · VehicleService.create com 12 parâmetros posicionais, 8 deles String adjacentes
+#### ✅ RESOLVIDO · P2 · VehicleService.create com 12 parâmetros posicionais, 8 deles String adjacentes
+
+> ✅ **Resolvido em `fix/misc-avulsos-batch-p2`** (PR #44, 2026-07-10) — `create(UUID, UUID, CreateVehicleData)` recebe um record único; o call-site do `QuotationService` monta o `CreateVehicleData`. Uma transposição de campos (fuel/color) deixa de compilar silenciosamente.
 
 `vehicle/application/service/VehicleService.java:28` · _Qualidade/Arquitetura_
 
