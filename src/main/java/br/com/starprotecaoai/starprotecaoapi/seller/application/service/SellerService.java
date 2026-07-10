@@ -85,22 +85,25 @@ public class SellerService {
         Tenant tenant = findTenantOrThrow(tenantId);
         String email = normalizeEmail(request.email());
 
-        User user = userRepository.findByEmail(email).orElse(null);
-
-        if (user != null) {
-            sellerRepository.findByUserIdAndTenantId(user.getId(), tenantId)
-                    .ifPresent(s -> {
-                        throw new IllegalArgumentException("Já existe um vendedor com este email neste tenant");
-                    });
-        } else {
-            user = User.builder()
-                    .email(email)
-                    .passwordHash(passwordEncoder.encode(request.password()))
-                    .fullName(request.name().trim())
-                    .phone(request.phone() != null ? digitsOnly(request.phone()) : null)
-                    .build();
-            user = userRepository.save(user);
+        // Nunca reaproveitar um User já existente (possivelmente de OUTRO tenant): isso vazava o
+        // fullName/phone reais dele na resposta 201, concedia role SELLER sem consentimento e ignorava
+        // a senha enviada. Se o e-mail já pertence a alguém, rejeita — sem ecoar dados pessoais.
+        var existing = userRepository.findByEmail(email);
+        if (existing.isPresent()) {
+            boolean alreadySellerHere = sellerRepository
+                    .findByUserIdAndTenantId(existing.get().getId(), tenantId).isPresent();
+            throw new IllegalArgumentException(alreadySellerHere
+                    ? "Já existe um vendedor com este email neste tenant"
+                    : "Não foi possível criar o vendedor com os dados informados");
         }
+
+        User user = User.builder()
+                .email(email)
+                .passwordHash(passwordEncoder.encode(request.password()))
+                .fullName(request.name().trim())
+                .phone(request.phone() != null ? digitsOnly(request.phone()) : null)
+                .build();
+        user = userRepository.save(user);
 
         if (!userTenantRoleRepository.existsByUserIdAndTenantId(user.getId(), tenantId)) {
             UserTenantRole role = UserTenantRole.builder()
@@ -203,8 +206,11 @@ public class SellerService {
                         .orElseThrow(() -> new EntityNotFoundException("Unidade não encontrada: " + unitId)))
                 .toList();
 
-        // Remove existing assignments
+        // Remove existing assignments — flush força os DELETEs ANTES dos INSERTs abaixo. Sem isto, para
+        // seller não-ACTIVE (que pula o findMax... que auto-flushava), o Hibernate emitiria os INSERTs
+        // dos mesmos pares (seller, unit) antes dos DELETEs no commit → viola UNIQUE(seller_id, unit_id).
         sellerUnitAssignmentRepository.deleteAllBySellerId(sellerId);
+        sellerUnitAssignmentRepository.flush();
 
         // Create new assignments
         for (Unit unit : units) {

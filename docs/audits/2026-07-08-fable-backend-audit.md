@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **62 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 18/28 P1 · 🟡 33/74 P2
+> ### ✅ Status de correção  —  **64 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 20/28 P1 · 🟡 33/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 10 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 8 P1 e 41 P2 — todos avulsos, de impacto isolado (não há mais P0, temas sistêmicos, parciais, nem achados que dependam de decisão de produto pendente). Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -366,9 +366,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `seller`
 
-#### P1 · Criação de vendedor com e-mail já existente vaza nome/telefone de usuário de outro tenant e concede role silenciosamente
+#### ✅ RESOLVIDO · P1 · Criação de vendedor com e-mail já existente vaza nome/telefone de usuário de outro tenant e concede role silenciosamente
 
 `seller/application/service/SellerService.java:88` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/seller-module-p1`** (PR #30, 2026-07-10) — decisão do usuário: **rejeitar** (não reaproveitar). `doCreate` deixou de reutilizar um `User` existente; se o e-mail já pertence a alguém, lança erro **genérico** ("Não foi possível criar o vendedor com os dados informados") sem ecoar `fullName`/`phone` — fim do vazamento de PII cross-tenant, da concessão silenciosa de role SELLER e da senha ignorada. O 409 "já existe vendedor neste tenant" é mantido (informação legítima do próprio tenant). Vendedor só é criado para User novo (senha do request sempre aplicada). Teste `SellerServiceTest`.
 
 - **Problema:** doCreate busca User globalmente por e-mail (userRepository.findByEmail, linha 88, sem escopo de tenant). Se o usuário já existe em OUTRO tenant, ele é reaproveitado: a senha, o nome e o telefone enviados no request são silenciosamente ignorados, o usuário ganha role SELLER no tenant do chamador (linhas 105-112) sem qualquer consentimento, e toResponse (linhas 244-249) devolve user.getFullName() e user.getPhone() do usuário real — dados pessoais pertencentes a outro tenant.
 - **Cenário de falha:** ADMIN do tenant A faz POST /api/v1/tenants/{A}/sellers com email de qualquer usuário da plataforma (ex.: OWNER do tenant B) e uma senha qualquer. Resposta 201 revela o nome completo e o telefone reais do usuário do tenant B (oráculo de enumeração + vazamento de PII cross-tenant), e o usuário do tenant B passa a ter role SELLER no tenant A sem saber. Além disso, o admin acredita que definiu a senha do vendedor, mas a senha antiga do usuário permanece.
@@ -384,9 +386,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Usuário com role SELLER (que não pode chamar GET /tenants/{id}/sellers, 403) chama GET /api/v1/tenants/{tenantId}/units/{unitId}/sellers e recebe 200 com a lista completa de vendedores da unidade, incluindo e-mails e telefones pessoais — bypass do RBAC pretendido para o mesmo recurso.
 - **Correção:** Adicionar @PreAuthorize("hasAnyRole('OWNER','ADMIN','MANAGER')") ao endpoint, alinhado ao SellerController.list.
 
-#### P1 · updateUnits de seller INACTIVE/VACATION viola UNIQUE(seller_id, unit_id) por ordem de flush do Hibernate (INSERT antes de DELETE)
+#### ✅ RESOLVIDO · P1 · updateUnits de seller INACTIVE/VACATION viola UNIQUE(seller_id, unit_id) por ordem de flush do Hibernate (INSERT antes de DELETE)
 
 `seller/application/service/SellerService.java:207` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/seller-module-p1`** (PR #30, 2026-07-10) — `sellerUnitAssignmentRepository.flush()` logo após `deleteAllBySellerId` força os DELETEs antes dos INSERTs dos mesmos pares (seller, unit), fechando a colisão de `UNIQUE(seller_id, unit_id)` no caminho não-ACTIVE (que pulava o auto-flush do `findMaxRoundRobinPositionByUnitId`). Teste `SellerServiceTest` (ordem delete→flush→insert).
 
 - **Problema:** updateUnits chama deleteAllBySellerId (delete derivado, adiado para o flush) e em seguida persiste novos assignments para os mesmos pares (seller, unit). O Hibernate executa INSERTs antes de DELETEs no flush. No caminho ACTIVE o bug é mascarado porque findMaxRoundRobinPositionByUnitId (JPQL) força auto-flush dos DELETEs antes dos persists; mas para seller INACTIVE/VACATION o ternário (linhas 211-213) pula a query, nenhum flush intermediário ocorre, e no commit o INSERT do par (seller_id, unit_id) ainda existente colide com a constraint UNIQUE da migration V19.
 - **Cenário de falha:** Vendedor em VACATION está atribuído à unidade U1. Admin chama PUT /sellers/{id}/units com unitIds=[U1, U2] (mantendo U1 e adicionando U2). No commit: INSERT (seller,U1) executa antes do DELETE do assignment antigo → DataIntegrityViolationException → 409, e a atualização de unidades falha sempre para sellers não-ativos que mantêm alguma unidade.
