@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **83 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 44/74 P2
+> ### ✅ Status de correção  —  **86 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 47/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -18,8 +18,9 @@
 > - **Lote 1 — código morto / no-op** (PR #34): 6 P2 (finders paginados mortos em contract/sinistro, `listSellersByUnit` sem call site, enum `NotificationChannel`, `@Modifying` em service, DI de `assignNextSeller`).
 > - **Lote 2A — dashboard/perf** (PR #35): 3 P2 (janela do período meio-aberta no fuso de negócio, agregações `GROUP BY` + `JOIN FETCH` matando o N+1, vendedores escopados por unidade).
 > - **Lote 2B — N+1 de listagem** (PR #36): 2 P2 (`@EntityGraph` do contract no financial; documentos em lote + `@EntityGraph` das associações no sinistro).
+> - **Lote 3 — RBAC / escopo** (PR #38): 3 P2 (admin busca/desativa tenant inativo; listagem de unidades escopada por `unit_ids` p/ MANAGER/SELLER; SELLER removido da edição de cliente — base compartilhada por unidade).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **30 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: RBAC de escopo por vendedor/unidade, auth hardening, round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **27 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: auth hardening, round-robin, notification, robustez public). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -517,7 +518,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** OWNER chama POST /tenants/{id}/whatsapp/register-flow sem ter configurado a WABA → recebe 500 genérico em vez de 400 com 'Configure whatsappWabaId antes de registrar o Flow'; o erro real fica invisível ao cliente e polui o Sentry. Sob lentidão da Meta, N requisições seguram N conexões de DB.
 - **Correção:** Trocar por IllegalArgumentException (padrão 400 do projeto) e mover a chamada externa para fora da transação (buscar dados, chamar Meta, depois salvar flowId em transação curta).
 
-#### P2 · PLATFORM_ADMIN não consegue buscar tenant desativado: AdminTenantController.getById reusa getById com filtro active=true
+#### ✅ RESOLVIDO · P2 · PLATFORM_ADMIN não consegue buscar tenant desativado: AdminTenantController.getById reusa getById com filtro active=true
+
+> ✅ **Resolvido em `fix/rbac-scope-batch-p2`** (PR #38, 2026-07-10) — novos `TenantService.adminGetById`/`adminDelete` usam `findById` (sem filtro `active`); `AdminTenantController` passou a chamá-los (detalhe e desativação idempotentes sobre tenant inativo). O filtro `active=true` fica só nas rotas de tenant-user (`getById`/`delete`).
 
 `account/api/AdminTenantController.java:43` · _Bug/Correção_
 
@@ -525,7 +528,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** PLATFORM_ADMIN desativa um tenant, depois abre a tela de detalhe (GET /api/v1/admin/tenants/{id}) para revisá-lo/reativá-lo → 404 'Tenant not found', embora ele apareça na lista e o PUT funcione.
 - **Correção:** Criar um adminGetById usando findById sem filtro de active, mantendo o filtro apenas na rota de tenant-user.
 
-#### P2 · Listagens do módulo account ignoram escopo por unidade: SELLER enxerga todas as unidades e os dados pessoais de todos os vendedores do tenant
+#### ✅ RESOLVIDO · P2 · Listagens do módulo account ignoram escopo por unidade: SELLER enxerga todas as unidades e os dados pessoais de todos os vendedores do tenant
+
+> ✅ **Resolvido** — a parte de PII (vendedores) já fora fechada por Fix #1 (PR #1: `listSellers`/`listSellersWithGoals` com `@PreAuthorize` OWNER/ADMIN/MANAGER + `validateUnitAccess`). Resíduo fechado em `fix/rbac-scope-batch-p2` (PR #38, 2026-07-10): `GET /units` escopa por `unit_ids` p/ MANAGER/SELLER (`listByTenantScoped`), OWNER/ADMIN veem tudo; `GET /units/slug/{slug}` valida a unidade resolvida via `validateUnitAccess`.
 
 `account/api/UnitController.java:108` · _Segurança/Multi-tenant_
 
@@ -757,7 +762,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** ViaCep indisponível ou lento: cada GET /api/v1/cep/{cep} segura um thread do servlet container indefinidamente (risco de esgotar o pool sob uso normal do formulário de endereço) e, quando o ViaCep responde 500, o cliente recebe 500 em vez de 502.
 - **Correção:** Configurar ClientHttpRequestFactorySettings com connectTimeout/readTimeout (ex.: 3s/5s) e envolver a chamada em try/catch RestClientException → throw new ExternalApiException("Falha ao consultar CEP").
 
-#### P2 · SELLER tem visibilidade e escrita irrestritas sobre todos os clientes da unidade, sem DataScopeSpecs/ownedBySeller
+#### ✅ RESOLVIDO · P2 · SELLER tem visibilidade e escrita irrestritas sobre todos os clientes da unidade, sem DataScopeSpecs/ownedBySeller
+
+> ✅ **Resolvido em `fix/rbac-scope-batch-p2`** (PR #38, 2026-07-10) — **decisão de produto do usuário: base de clientes compartilhada por unidade** (modelo associativista), não carteira individual. SELLER **removido da edição** (`PUT /customers/{id}` e `PUT .../addresses/{id}` → só OWNER/ADMIN), fechando a alteração de cadastro de clientes de colegas; continua podendo ver/criar. Documentado no `CustomerController`. Leitura em massa fica coberta pela auditoria. (Escopo por `Quotation.seller` foi recusado — recurso de produto maior, fica p/ o futuro.)
 
 `customer/api/CustomerController.java:42` · _Segurança/Multi-tenant_
 

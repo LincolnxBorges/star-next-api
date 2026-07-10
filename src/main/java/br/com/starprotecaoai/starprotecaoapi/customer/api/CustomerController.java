@@ -19,6 +19,12 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Decisão de produto: a carteira de clientes é <b>compartilhada por unidade</b> (modelo associativista),
+ * não carteira individual por vendedor. Por isso o SELLER <b>vê e cria</b> clientes da sua unidade, mas
+ * <b>não edita</b> cadastros (PUT de cliente/endereço restrito a OWNER/ADMIN) — evita que um vendedor
+ * altere dados de clientes de colegas. O acesso de leitura em massa fica coberto pela auditoria.
+ */
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/units/{unitId}/customers")
 @RequiredArgsConstructor
@@ -64,7 +70,7 @@ public class CustomerController {
     }
 
     @PutMapping("/{customerId}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     @Operation(summary = "Atualizar cliente")
     public ResponseEntity<CustomerResponse> update(
             @PathVariable UUID tenantId,
@@ -114,7 +120,7 @@ public class CustomerController {
     }
 
     @PutMapping("/{customerId}/addresses/{addressId}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'SELLER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     @Operation(summary = "Atualizar endereço do cliente")
     public ResponseEntity<CustomerAddressResponse> updateAddress(
             @PathVariable UUID tenantId,
