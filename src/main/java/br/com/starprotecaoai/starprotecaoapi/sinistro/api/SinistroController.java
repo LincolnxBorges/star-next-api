@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.api;
 
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
@@ -123,7 +124,7 @@ public class SinistroController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(document.getContentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"" + document.getOriginalFilename() + "\"")
+                        "attachment; filename=\"" + Sanitizer.headerFilename(document.getOriginalFilename()) + "\"")
                 .body(resource);
     }
 

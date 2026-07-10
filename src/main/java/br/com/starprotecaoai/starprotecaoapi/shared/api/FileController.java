@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.FileResource
 import br.com.starprotecaoai.starprotecaoapi.shared.application.service.FileService;
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -46,8 +47,9 @@ public class FileController {
         var result = fileService.download(tenantId, fileId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, result.contentType())
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + result.filename() + "\"")
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=31536000, immutable")
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + Sanitizer.headerFilename(result.filename()) + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable")
                 .body(result.resource());
     }
 

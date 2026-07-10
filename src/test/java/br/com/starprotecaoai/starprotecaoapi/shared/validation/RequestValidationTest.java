@@ -1,5 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.shared.validation;
 
+import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.UpdatePricingRuleRequest;
@@ -59,5 +61,20 @@ class RequestValidationTest {
         var partialValid = new UpdatePricingRuleRequest(
                 null, null, null, new BigDecimal("189.90"), null);
         assertThat(validator.validate(partialValid)).isEmpty();
+    }
+
+    @Test
+    void contractReason_over500_isRejected() {
+        var tooLong = new UpdateContractStatusRequest(
+                ContractStatus.CANCELLED, "x".repeat(501));
+        assertThat(validator.validate(tooLong)).isNotEmpty();
+
+        var ok = new UpdateContractStatusRequest(
+                ContractStatus.CANCELLED, "x".repeat(500));
+        assertThat(validator.validate(ok)).isEmpty();
+
+        // reason null é permitido (validado no service apenas p/ SUSPENDED/CANCELLED)
+        var nullReason = new UpdateContractStatusRequest(ContractStatus.ACTIVE, null);
+        assertThat(validator.validate(nullReason)).isEmpty();
     }
 }
