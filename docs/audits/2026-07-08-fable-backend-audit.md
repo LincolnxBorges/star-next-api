@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **38 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 7/28 P1 · 🟡 20/74 P2
+> ### ✅ Status de correção  —  **42 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 7/28 P1 · 🟡 24/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -16,7 +16,7 @@
 > - **Lote mecânico** (PR #13): 6 P2 (slug vazio, filtro customerId, paginação, authz CEP, `@Size`, validação de pricing).
 > - **Follow-ups de concorrência** (PR #14): 1 P1 + 1 P2 (rotação atômica de refresh token, round-robin get-or-create).
 >
-> Restam **0 P0**, 22 P1 e 54 P2 — incl. validação de sessão do Flow (#6), família-de-tokens de refresh, e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0**, 22 P1 e 50 P2 — incl. família-de-tokens de refresh, os 3 que dependem de decisão (CORS, tenant self-service, 401×400 no login), e P1/P2 avulsos. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -690,9 +690,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `customer`
 
-#### P2 · CepLookupService sem timeout e sem tradução de erro externo: ViaCep fora do ar vira 500 e pode esgotar threads
+#### ✅ RESOLVIDO · P2 · CepLookupService sem timeout e sem tradução de erro externo: ViaCep fora do ar vira 500 e pode esgotar threads
 
 `customer/infrastructure/CepLookupService.java:34` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-hardening-batch`** (PR #20, 2026-07-10) — o `RestClient` do ViaCep ganhou `SimpleClientHttpRequestFactory` com connect 3s / read 5s, e a chamada `retrieve().body()` passou a capturar `RestClientException` → `throw new ExternalApiException(...)` (502 pelo `GlobalExceptionHandler`, como no módulo `vehicle`).
 
 - **Problema:** O RestClient é construído (linhas 18-26) sem connect/read timeout — o default do requestFactory pode bloquear indefinidamente — e a chamada retrieve().body() não captura RestClientException. O padrão do projeto é envolver falha de API externa em ExternalApiException → 502 (GlobalExceptionHandler.java:41-45, como faz o módulo vehicle); aqui um 5xx/timeout do ViaCep cai no handler genérico → 500 'Internal Server Error', mascarando que o problema é upstream.
 - **Cenário de falha:** ViaCep indisponível ou lento: cada GET /api/v1/cep/{cep} segura um thread do servlet container indefinidamente (risco de esgotar o pool sob uso normal do formulário de endereço) e, quando o ViaCep responde 500, o cliente recebe 500 em vez de 502.
@@ -966,17 +968,21 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Operadora desativa uma filial (active=false). Landing pages antigas ou atacantes que guardaram o unitId continuam criando cotações e consultando placas (custo de API externa PowerCRM/WDAPI) naquela unidade desativada — cotações caem no round-robin de vendedores de uma filial que não existe mais.
 - **Correção:** Trocar findById por um finder que valide active=true (ex. findByIdAndActive(unitId, true)) nos dois endpoints, retornando 404 para unidade inativa.
 
-#### P2 · Content-Disposition montado por concatenação com originalFilename controlado pelo usuário
+#### ✅ RESOLVIDO · P2 · Content-Disposition montado por concatenação com originalFilename controlado pelo usuário
 
 `shared/api/FileController.java:49` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-hardening-batch`** (PR #20, 2026-07-10) — novo `Sanitizer.headerFilename()` remove CR/LF, caracteres de controle, aspas e barras antes de concatenar o filename no header (fallback `"download"`). Aplicado aqui e no `SinistroController`.
 
 - **Problema:** download() concatena result.filename() (o originalFilename enviado no upload, sem sanitização) dentro de aspas no header Content-Disposition. Um filename contendo aspas quebra o header; contendo CR/LF faz o Tomcat rejeitar o header com IllegalArgumentException → 500 no download. Além disso, filenames não-ASCII (comuns em pt-BR: acentos) geram header inválido por RFC, com comportamento imprevisível entre browsers.
 - **Cenário de falha:** Usuário faz upload de arquivo chamado 'laudo"teste.pdf' (upload aceito — nenhuma validação de filename). Todo GET público /api/v1/tenants/{t}/files/{id} desse arquivo passa a falhar com 500 (header malformado), tornando o documento permanentemente inacessível via proxy.
 - **Correção:** Usar ContentDisposition.inline().filename(name, StandardCharsets.UTF_8).build() do Spring (que faz escaping e filename* RFC 5987), ou sanitizar o originalFilename no upload (remover aspas, CR/LF e caracteres de controle).
 
-#### P2 · Download público de documentos com Cache-Control: public, immutable — arquivos sensíveis cacheáveis em proxies compartilhados
+#### ✅ RESOLVIDO · P2 · Download público de documentos com Cache-Control: public, immutable — arquivos sensíveis cacheáveis em proxies compartilhados
 
 `shared/api/FileController.java:50` · _Segurança/Multi-tenant_
+
+> ✅ **Resolvido em `fix/mechanical-p2-hardening-batch`** (PR #20, 2026-07-10) — `Cache-Control` mudou de `public` → `private, max-age=31536000, immutable`: mantém o cache no navegador do usuário mas impede o cache em proxies compartilhados.
 
 - **Problema:** GET /api/v1/tenants/{t}/files/{id} é permitAll (SecurityConfig linha 40) e responde com Cache-Control: public, max-age=31536000, immutable. A única proteção é a não-adivinhação do UUID, mas a resposta explicitamente autoriza CDNs/proxies corporativos a armazenar o conteúdo por 1 ano — documentos de sinistro (CNH, BO, fotos) servidos por esse proxy ficam retidos em caches intermediários mesmo após exclusão do arquivo (delete remove do S3/DB mas não invalida caches). Nota: o padrão permitAll /api/v1/tenants/*/files/* também cobre o DELETE, que fica protegido apenas pelo @PreAuthorize (camada única).
 - **Cenário de falha:** Associado acessa documento de sinistro atrás de proxy corporativo; o PDF com CNH fica no cache compartilhado por 1 ano. Tenant exclui o arquivo (LGPD) → DELETE remove do bucket, mas qualquer usuário do mesmo proxy ainda obtém o documento do cache.
@@ -1018,9 +1024,11 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Dois atendentes do mesmo tenant registram sinistros simultaneamente (ou o mesmo usuário faz double-click): ambas as transações leem MAX=41, ambas montam SIN-2026-0042; o segundo INSERT viola uq_claim_number_tenant e o usuário recebe 409 Conflict sem explicação, perdendo o formulário preenchido.
 - **Correção:** Usar uma sequence do Postgres por tenant/ano, ou SELECT ... FOR UPDATE numa linha de contador, ou capturar DataIntegrityViolationException e regenerar o número com retry (ex.: @Retryable).
 
-#### P2 · Header Content-Disposition montado por concatenação com filename controlado pelo cliente
+#### ✅ RESOLVIDO · P2 · Header Content-Disposition montado por concatenação com filename controlado pelo cliente
 
 `sinistro/api/SinistroController.java:126` · _Bug/Correção_
+
+> ✅ **Resolvido em `fix/mechanical-p2-hardening-batch`** (PR #20, 2026-07-10) — filename sanitizado com `Sanitizer.headerFilename()` (mesmo fix do `FileController`), neutralizando CR/LF/aspas/barras.
 
 - **Problema:** downloadDocument monta o header com "attachment; filename=\"" + document.getOriginalFilename() + "\"" — e originalFilename vem direto do multipart do upload (SinistroService.addDocument, linha 200), sem sanitização. Aspas duplas no nome do arquivo quebram a sintaxe do header; nomes com caracteres não-ASCII geram header inválido ou comportamento inconsistente entre browsers.
 - **Cenário de falha:** Usuário sobe arquivo com nome 'laudo".pdf"; x="a.html' — no download, o header vira attachment; filename="laudo".pdf"; x="a.html", corrompendo o parsing do Content-Disposition; browsers podem salvar com nome/extensão inesperados (vetor de reflected file download). Nomes com acento (comuns em pt-BR, ex.: 'boletim_ocorrência.pdf') produzem header fora da RFC.
