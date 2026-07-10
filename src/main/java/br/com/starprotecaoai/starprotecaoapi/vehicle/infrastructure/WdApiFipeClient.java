@@ -56,7 +56,9 @@ public class WdApiFipeClient {
                     .retrieve()
                     .body(WdApiResponse.class);
         } catch (Exception e) {
-            throw new ExternalApiException("WDAPI FIPE error: " + e.getMessage(), e);
+            // Mensagem FIXA: a de e (ResourceAccessException) inclui a URL completa com o token no path,
+            // que vazaria no log e no corpo do 502. A causa fica só no stacktrace (cause).
+            throw new ExternalApiException("WDAPI FIPE request failed", e);
         }
     }
 }

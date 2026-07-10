@@ -43,7 +43,9 @@ public class AuditLog {
     @Column(name = "new_value", length = 50)
     private String newValue;
 
-    @Column(name = "user_id", nullable = false)
+    // Nullable: ações de sistema (jobs @Scheduled, fluxo WhatsApp) publicam eventos sem principal
+    // autenticado → userId null + userName "SYSTEM". Antes o NOT NULL revertia a transação de negócio.
+    @Column(name = "user_id")
     private UUID userId;
 
     @Column(name = "user_name")

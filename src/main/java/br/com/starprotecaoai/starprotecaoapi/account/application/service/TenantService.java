@@ -188,11 +188,12 @@ public class TenantService {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
 
+        // Config faltante é erro de entrada do usuário → 400 (IllegalArgumentException), não 409/500.
         if (tenant.getWhatsappWabaId() == null || tenant.getWhatsappWabaId().isBlank()) {
-            throw new IllegalStateException("Configure whatsappWabaId antes de registrar o Flow");
+            throw new IllegalArgumentException("Configure whatsappWabaId antes de registrar o Flow");
         }
         if (tenant.getWhatsappAccessToken() == null || tenant.getWhatsappAccessToken().isBlank()) {
-            throw new IllegalStateException("Configure whatsappAccessToken antes de registrar o Flow");
+            throw new IllegalArgumentException("Configure whatsappAccessToken antes de registrar o Flow");
         }
 
         String flowId = whatsAppFlowTemplateService.registerAndUploadFlow(
