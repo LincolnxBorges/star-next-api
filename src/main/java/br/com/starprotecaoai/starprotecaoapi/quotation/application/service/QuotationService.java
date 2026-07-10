@@ -108,7 +108,7 @@ public class QuotationService {
         Quotation quotation = Quotation.builder()
                 .tenant(tenant)
                 .unit(unit)
-                .customer(findCustomerOrThrow(customerResponse.id(), unitId))
+                .customer(findCustomerOrThrow(customerResponse.id(), tenantId))
                 .vehicle(vehicle)
                 .seller(seller)
                 .monthlyFee(request.monthlyFee())
@@ -236,8 +236,10 @@ public class QuotationService {
                 .orElseThrow(() -> new EntityNotFoundException("Quotation not found"));
     }
 
-    private Customer findCustomerOrThrow(UUID customerId, UUID unitId) {
-        return customerRepository.findByIdAndUnitId(customerId, unitId)
+    // Escopo por TENANT: o associado é único por operadora (findOrCreateByEmail pode devolver um
+    // customer de outra unidade do mesmo tenant); buscá-lo por unidade quebraria a cotação nesse caso.
+    private Customer findCustomerOrThrow(UUID customerId, UUID tenantId) {
+        return customerRepository.findByIdAndTenantId(customerId, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
     }
 

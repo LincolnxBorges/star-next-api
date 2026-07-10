@@ -17,6 +17,10 @@ public interface CustomerAddressRepository extends JpaRepository<CustomerAddress
 
     Optional<CustomerAddress> findByCustomerIdAndMainTrue(UUID customerId);
 
+    // Defensivo: mesmo antes da V41 garantir 1 único main por cliente, nunca estoura
+    // IncorrectResultSizeDataAccessException se houver duplicatas legadas.
+    Optional<CustomerAddress> findFirstByCustomerIdAndMainTrueOrderByCreatedAtDesc(UUID customerId);
+
     @Query("SELECT a FROM CustomerAddress a WHERE a.customer.id IN :customerIds AND a.main = true")
     List<CustomerAddress> findMainAddressesByCustomerIds(Collection<UUID> customerIds);
 }
