@@ -5,7 +5,13 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerAddressRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupRequest;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupResponse;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleResponse;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleLookupService;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.ClientCategory;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.application.dto.FlowCompletionData;
@@ -16,7 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
+import java.util.UUID;
 
 /**
  * Cria a Quotation a partir dos dados coletados pelo WhatsApp Flow.
@@ -38,6 +44,7 @@ public class WhatsAppFlowCompletionService {
     private final WhatsAppFlowSessionService sessionService;
     private final WhatsAppCloudApiClient cloudApiClient;
     private final ObjectMapper objectMapper;
+    private final VehicleLookupService vehicleLookupService;
 
     /**
      * Processa a conclusão de um Flow: deserializa os dados, cria a cotação
@@ -73,7 +80,7 @@ public class WhatsAppFlowCompletionService {
 
         QuotationResponse quotation;
         try {
-            CreateQuotationRequest request = buildQuotationRequest(data, fromPhone);
+            CreateQuotationRequest request = buildQuotationRequest(data, fromPhone, unit, tenant);
             quotation = quotationService.create(tenant.getId(), unit.getId(), null, request);
             log.info("Cotação criada via WhatsApp Flow: id={}, cliente={}", quotation.id(), fromPhone);
         } catch (Exception e) {
@@ -88,36 +95,46 @@ public class WhatsAppFlowCompletionService {
 
     // --- helpers ---
 
-    private CreateQuotationRequest buildQuotationRequest(FlowCompletionData data, String fromPhone) {
+    private CreateQuotationRequest buildQuotationRequest(FlowCompletionData data, String fromPhone,
+                                                         Unit unit, Tenant tenant) {
+        // Recalcula veículo + pricing NO SERVIDOR a partir da placa (FIPE, blacklist, limite, regra).
+        // NUNCA confiar em fipeValue/mensalidade/adesão que voltaram do dispositivo do cliente pelo
+        // response_json — poderiam vir adulterados. Mesmo padrão do endpoint HTTP público (PublicController).
+        ClientCategory clientCategory = switch (parseCategory(data.categoria())) {
+            case MOTO -> ClientCategory.MOTO;
+            case UTILITARIO -> ClientCategory.UTILITARIO;
+            default -> ClientCategory.LEVE;
+        };
+        VehicleLookupResponse lookup = vehicleLookupService.lookup(tenant.getId(), unit.getId(),
+                new VehicleLookupRequest(safe(data.placa()), clientCategory, parseUsageType(data.tipoUso())));
+        if (!lookup.success()) {
+            throw new IllegalArgumentException(lookup.errorMessage() != null
+                    ? lookup.errorMessage() : "Não foi possível cotar este veículo");
+        }
+        VehicleResponse vehicle = lookup.vehicle();
+        PricingCalculationResult pricing = lookup.pricing();
+
         // Endereço placeholder — Bean Validation não dispara em chamadas diretas ao service.
-        // O vendedor pode atualizar o endereço do cliente após o contato inicial.
         CreateCustomerAddressRequest address = new CreateCustomerAddressRequest(
                 PLACEHOLDER_CEP, "Pendente", "S/N", null, null, null, null);
 
-        String phone = (data.telefone() != null && !data.telefone().isBlank())
-                ? data.telefone()
-                : fromPhone;
+        String phone = (data.telefone() != null && !data.telefone().isBlank()) ? data.telefone() : fromPhone;
+        // Placeholder único por lead sem e-mail (evita colapsar leads num só Customer).
+        String email = (data.email() != null && !data.email().isBlank())
+                ? data.email()
+                : "lead+" + UUID.randomUUID() + "@semcadastro.com";
 
         return new CreateQuotationRequest(
                 safe(data.nome()),
-                safe(data.email()),
+                email,
                 phone,
                 data.cpf(),
                 address,
-                safe(data.placa()),
-                safe(data.marca()),
-                safe(data.modelo()),
-                safe(data.ano()),
-                parseBigDecimal(data.fipeValue(), BigDecimal.ZERO),
-                safe(data.fipeCodigo()),
-                null,   // fuel — não coletado no Flow
-                null,   // color — não coletado no Flow
-                parseCategory(data.categoria()),
-                parseUsageType(data.tipoUso()),
-                parseBigDecimal(data.mensalidadeRaw(), BigDecimal.ZERO),
-                parseBigDecimal(data.participacaoRaw(), null),
-                parseBigDecimal(data.adesaoRaw(), BigDecimal.ZERO),
-                parseBigDecimal(data.adesaoDescontoRaw(), BigDecimal.ZERO),
+                vehicle.plate(), vehicle.brand(), vehicle.model(), vehicle.year(),
+                vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
+                vehicle.category(), parseUsageType(data.tipoUso()),
+                pricing.monthlyFee(), pricing.participationQuota(),
+                pricing.adesao(), pricing.adesaoComDesconto(),
                 null,   // sellerId — round-robin
                 "Lead captado via WhatsApp Flow"
         );
@@ -152,15 +169,6 @@ public class WhatsAppFlowCompletionService {
         } catch (Exception e) {
             log.error("Erro ao deserializar FlowCompletionData: {}", e.getMessage());
             return null;
-        }
-    }
-
-    private BigDecimal parseBigDecimal(String value, BigDecimal fallback) {
-        if (value == null || value.isBlank()) return fallback;
-        try {
-            return new BigDecimal(value);
-        } catch (NumberFormatException e) {
-            return fallback;
         }
     }
 

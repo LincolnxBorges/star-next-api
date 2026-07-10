@@ -120,8 +120,11 @@ public class WhatsAppWebhookService {
      */
     public boolean validateSignature(String rawBody, String signatureHeader, String appSecret) {
         if (appSecret == null || appSecret.isBlank()) {
-            log.warn("app_secret não configurado para o tenant — pulando validação de assinatura");
-            return true;
+            // Fail-closed: sem app_secret não há como validar o HMAC. Aceitar seria deixar o webhook
+            // público forjável (criar cotações falsas / disparar Flows pela conta Meta do tenant). A
+            // ativação do WhatsApp de uma unit deve exigir o app_secret configurado no tenant.
+            log.warn("app_secret não configurado para o tenant — rejeitando webhook (fail-closed)");
+            return false;
         }
         if (signatureHeader == null || !signatureHeader.startsWith("sha256=")) {
             log.warn("Header X-Hub-Signature-256 ausente ou formato inválido");
