@@ -191,6 +191,8 @@ public class SinistroService {
         StorageService storage = storageService
                 .orElseThrow(() -> new IllegalStateException("Storage service not configured"));
         String storedPath = storage.store(file, subPath);
+        // Compensa o objeto no S3 se o INSERT/commit falhar — sem órfão no bucket.
+        storage.deleteOnRollback(storedPath);
 
         SinistroDocument document = SinistroDocument.builder()
                 .sinistro(sinistro)
@@ -220,10 +222,11 @@ public class SinistroService {
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
 
-        storageService
-                .orElseThrow(() -> new IllegalStateException("Storage service not configured"))
-                .delete(document.getStoredPath());
+        StorageService storage = storageService
+                .orElseThrow(() -> new IllegalStateException("Storage service not configured"));
         sinistroDocumentRepository.delete(document);
+        // Só apaga do S3 após o commit: rollback mantém banco e arquivo consistentes.
+        storage.deleteAfterCommit(document.getStoredPath());
     }
 
     @Transactional(readOnly = true)
