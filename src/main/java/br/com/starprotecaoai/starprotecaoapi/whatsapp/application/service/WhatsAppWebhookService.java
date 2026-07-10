@@ -44,7 +44,8 @@ public class WhatsAppWebhookService {
             return;
         }
 
-        payload.entry().forEach(entry ->
+        payload.entry().forEach(entry -> {
+                if (entry.changes() == null) return; // payload malformado (endpoint público) não pode dar NPE/500
                 entry.changes().forEach(change -> {
                     if (!"messages".equals(change.field())) return;
 
@@ -65,8 +66,8 @@ public class WhatsAppWebhookService {
                     if (messages == null || messages.isEmpty()) return;
 
                     messages.forEach(msg -> routeMessage(unit, tenant, msg));
-                })
-        );
+                });
+        });
     }
 
     // --- roteamento de mensagens ---

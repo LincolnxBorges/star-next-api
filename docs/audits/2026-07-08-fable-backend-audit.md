@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **96 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 57/74 P2
+> ### ✅ Status de correção  —  **100 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 61/74 P2
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -22,8 +22,9 @@
 > - **Lote 4 — auth hardening** (PR #39): 4 P2 (login sem enumeração de contas; logout escopado por tenant; job `@Scheduled` de limpeza de `refresh_tokens` + `@EnableScheduling` + V42 dropa índice duplicado; JWT parseado 1× no filtro).
 > - **Lote 5 — round-robin / seller** (PR #40): 4 P2 (auto-atribuição valida ACTIVE+vínculo; `changeStatus` com `validateStatusTransition`+`SellerStatusChangedEvent`; reordenação com posição autoritativa+rotação posicional+validação; V43 remove config morta `method`/`notifyWhenAllOverloaded`).
 > - **Lote 6 — notification** (PR #41): 2 P2 (isolamento de canais — falha de e-mail não suprime WhatsApp; remetente white-label por tenant no e-mail com fallback global).
+> - **Lote 7 — robustez / public** (PR #42): 4 P2 (funil público só em unidade ativa + `PublicQuotationService` extraído; guardas de NPE no webhook/exchange do WhatsApp; falha de envio do Flow limpa a sessão PENDING + V44 índice único parcial anti-corrida).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **17 P2** — melhorias avulsas de impacto isolado (perf/qualidade, ex.: robustez public, avulsos). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> Restam **0 P0** e **0 P1** (todos resolvidos), só **13 P2** — melhorias avulsas de impacto isolado (perf/qualidade). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -1061,7 +1062,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Bucket em provedor que honra ACLs (ou bucket com public access habilitado): qualquer pessoa que descubra/adivinhe a key (tenantId/pasta/uuid_nomeoriginal — o nome original vaza no sufixo) baixa documentos de sinistro de qualquer tenant direto do storage, sem passar pela API.
 - **Correção:** Remover ObjectCannedACL.PUBLIC_READ e o putObjectAcl; manter objetos privados e servir exclusivamente pelo proxy (ou presigned URLs com TTL curto). Remover getPublicUrl() morto.
 
-#### P2 · Endpoints públicos de lookup e cotação aceitam unidades desativadas (sem checagem de active)
+#### ✅ RESOLVIDO · P2 · Endpoints públicos de lookup e cotação aceitam unidades desativadas (sem checagem de active)
+
+> ✅ **Resolvido em `fix/public-whatsapp-robustness-p2`** (PR #42, 2026-07-10) — o novo `PublicQuotationService` resolve a unidade via `findByIdAndActive(unitId, true)` (finder novo) em `lookupVehicle` e `createQuotation` → unidade inativa retorna 404 e fecha o funil público.
 
 `shared/api/PublicController.java:71` · _Bug/Correção_
 
@@ -1109,7 +1112,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Upload com folder="../11111111-2222-...-outrotenant" contra um storage S3-compatível que normaliza paths: objeto é gravado sob o prefixo de outro tenant, poluindo/colidindo com o namespace alheio.
 - **Correção:** Sanitizar folder e originalFilename (whitelist [a-zA-Z0-9._-], rejeitar '/' e '..', truncar tamanho) antes de compor a key — o util shared/util/Sanitizer é o lugar natural para um safePathSegment().
 
-#### P2 · PublicController viola o padrão de controller fino: repositório injetado, entidade JPA acessada e @Transactional na camada de API
+#### ✅ RESOLVIDO · P2 · PublicController viola o padrão de controller fino: repositório injetado, entidade JPA acessada e @Transactional na camada de API
+
+> ✅ **Resolvido em `fix/public-whatsapp-robustness-p2`** (PR #42, 2026-07-10) — extraído `PublicQuotationService` (application) que resolve a unidade ativa, aplica o fallback de lead e monta o `CreateQuotationRequest`; `@Transactional` e o acesso a entidades saíram da API. O `PublicController` ficou fino (só delegação); DTOs movidos para `shared/application/dto`.
 
 `shared/api/PublicController.java:36` · _Qualidade/Arquitetura_
 
@@ -1217,7 +1222,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 
 ### `whatsapp`
 
-#### P2 · NPE em entry.changes() nulo — payload malformado no endpoint público derruba o handler com 500
+#### ✅ RESOLVIDO · P2 · NPE em entry.changes() nulo — payload malformado no endpoint público derruba o handler com 500
+
+> ✅ **Resolvido em `fix/public-whatsapp-robustness-p2`** (PR #42, 2026-07-10) — guarda `if (entry.changes() == null) return;` no webhook e `case null -> ping()` no switch de `screen` do `WhatsAppFlowsExchangeService` — payload público malformado não derruba mais o handler.
 
 `whatsapp/application/service/WhatsAppWebhookService.java:48` · _Bug/Correção_
 
@@ -1225,7 +1232,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** POST não autenticado em /api/v1/public/whatsapp/webhook com body {"object":"x","entry":[{"id":"1"}]} → entry.changes() == null → NullPointerException → 500 (e, se viesse da Meta, reentrega em loop).
 - **Correção:** Guardar com if (entry.changes() == null) return; e adicionar case null (ou Objects.requireNonNullElse) no switch de screen do exchange.
 
-#### P2 · Falha no envio do Flow é engolida e a sessão PENDING fica presa por 2h
+#### ✅ RESOLVIDO · P2 · Falha no envio do Flow é engolida e a sessão PENDING fica presa por 2h
+
+> ✅ **Resolvido em `fix/public-whatsapp-robustness-p2`** (PR #42, 2026-07-10) — `handleIncomingMessage` verifica o retorno de `sendFlowMessage` e, se null (envio falhou), remove a sessão recém-criada (não fica PENDING 2h apontando p/ Flow inexistente). Migration **V44** cria índice único parcial `(customer_phone, unit_id) WHERE status='PENDING'` (com dedup prévio) e `createSession` usa `saveAndFlush` p/ a corrida falhar antes de disparar um segundo Flow. Follow-up de menor impacto: mover a chamada HTTP para fora da transação.
 
 `whatsapp/application/service/WhatsAppFlowSessionService.java:60` · _Bug/Correção_
 
