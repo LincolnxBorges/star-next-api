@@ -5,6 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractRe
 import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
@@ -53,7 +54,14 @@ public class ContractService {
                 .startedAt(OffsetDateTime.now())
                 .build();
 
-        return contractRepository.save(contract);
+        Contract saved = contractRepository.save(contract);
+
+        // Nasce ACTIVE e não passa por updateStatus, então publica um evento próprio de criação.
+        // Listener síncrono (financeiro) gera adesão + 1ª mensalidade na mesma transação da conversão.
+        eventPublisher.publishEvent(new ContractCreatedEvent(
+                saved.getId(), saved.getTenant().getId(), saved.getUnit().getId()));
+
+        return saved;
     }
 
     @Transactional(readOnly = true)

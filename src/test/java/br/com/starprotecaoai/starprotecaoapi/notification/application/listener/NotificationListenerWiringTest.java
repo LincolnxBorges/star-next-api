@@ -1,7 +1,9 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.listener;
 
 import br.com.starprotecaoai.starprotecaoapi.audit.application.listener.AuditLogListener;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.listener.ContractFinancialListener;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.event.EventListener;
@@ -47,6 +49,16 @@ class NotificationListenerWiringTest {
     @Test
     void auditListener_staysSynchronousInTransaction() throws Exception {
         Method m = method(AuditLogListener.class, "onContractStatusChanged", ContractStatusChangedEvent.class);
+        assertThat(m.isAnnotationPresent(EventListener.class)).isTrue();
+        assertThat(m.isAnnotationPresent(TransactionalEventListener.class)).isFalse();
+        assertThat(m.isAnnotationPresent(Async.class)).isFalse();
+    }
+
+    @Test
+    void financialGeneration_staysSynchronousInTransaction() throws Exception {
+        // Adesão + 1ª mensalidade são dado de domínio: devem ser atômicas com a criação do contrato,
+        // logo síncronas (@EventListener) e NÃO async/after-commit como as notificações.
+        Method m = method(ContractFinancialListener.class, "onContractCreated", ContractCreatedEvent.class);
         assertThat(m.isAnnotationPresent(EventListener.class)).isTrue();
         assertThat(m.isAnnotationPresent(TransactionalEventListener.class)).isFalse();
         assertThat(m.isAnnotationPresent(Async.class)).isFalse();
