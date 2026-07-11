@@ -1,0 +1,97 @@
+package br.com.starprotecaoai.starprotecaoapi.financial.application.listener;
+
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryType;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
+import jakarta.persistence.EntityNotFoundException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ContractFinancialListenerTest {
+
+    @Mock private ContractRepository contractRepository;
+    @Mock private FinancialEntryRepository financialEntryRepository;
+
+    @InjectMocks private ContractFinancialListener listener;
+
+    private final UUID contractId = UUID.randomUUID();
+    private final UUID tenantId = UUID.randomUUID();
+    private final UUID unitId = UUID.randomUUID();
+
+    private Contract contractWith(BigDecimal monthlyFee, BigDecimal adesaoComDesconto, OffsetDateTime startedAt) {
+        Quotation quotation = mock(Quotation.class);
+        when(quotation.getMonthlyFee()).thenReturn(monthlyFee);
+        when(quotation.getAdesaoComDesconto()).thenReturn(adesaoComDesconto);
+        return Contract.builder()
+                .tenant(mock(Tenant.class))
+                .unit(mock(Unit.class))
+                .quotation(quotation)
+                .contractNumber("2026-0001")
+                .startedAt(startedAt)
+                .build();
+    }
+
+    @Test
+    void generatesAdesaoAndFirstMensalidadeFromQuotationValues() {
+        OffsetDateTime startedAt = OffsetDateTime.now();
+        Contract contract = contractWith(new BigDecimal("189.90"), new BigDecimal("272.00"), startedAt);
+        when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.of(contract));
+
+        listener.onContractCreated(new ContractCreatedEvent(contractId, tenantId, unitId));
+
+        ArgumentCaptor<FinancialEntry> captor = ArgumentCaptor.forClass(FinancialEntry.class);
+        verify(financialEntryRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        List<FinancialEntry> saved = captor.getAllValues();
+
+        FinancialEntry adesao = saved.stream()
+                .filter(e -> e.getType() == FinancialEntryType.ADESAO).findFirst().orElseThrow();
+        assertThat(adesao.getDirection()).isEqualTo(FinancialDirection.RECEITA);
+        assertThat(adesao.getStatus()).isEqualTo(FinancialEntryStatus.PENDENTE);
+        assertThat(adesao.getAmount()).isEqualByComparingTo("272.00");   // adesaoComDesconto
+        assertThat(adesao.getDueDate()).isEqualTo(startedAt);
+        assertThat(adesao.getContract()).isSameAs(contract);
+
+        FinancialEntry mensalidade = saved.stream()
+                .filter(e -> e.getType() == FinancialEntryType.MENSALIDADE).findFirst().orElseThrow();
+        assertThat(mensalidade.getDirection()).isEqualTo(FinancialDirection.RECEITA);
+        assertThat(mensalidade.getStatus()).isEqualTo(FinancialEntryStatus.PENDENTE);
+        assertThat(mensalidade.getAmount()).isEqualByComparingTo("189.90"); // monthlyFee
+        assertThat(mensalidade.getDueDate()).isEqualTo(startedAt.plusMonths(1));
+        assertThat(mensalidade.getContract()).isSameAs(contract);
+    }
+
+    @Test
+    void throwsWhenContractNotFound() {
+        when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> listener.onContractCreated(new ContractCreatedEvent(contractId, tenantId, unitId)))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        verify(financialEntryRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
+}

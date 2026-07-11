@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.Contract
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.CreateFinancialEntryRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialEntryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialEntryResponse.ContractSummary;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
@@ -28,7 +29,12 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -92,6 +98,64 @@ public class FinancialEntryService {
         }
 
         return financialEntryRepository.findAll(spec, pageable).map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public FinancialSummaryResponse summary(UUID unitId, OffsetDateTime start, OffsetDateTime end,
+                                            CustomUserDetails userDetails) {
+        List<Object[]> rows = "SELLER".equals(userDetails.getRole())
+                ? financialEntryRepository.aggregateByUnitAndSeller(unitId, resolveSellerIdOrThrow(userDetails), start, end)
+                : financialEntryRepository.aggregateByUnit(unitId, start, end);
+
+        Map<FinancialEntryStatus, BigDecimal> statusMap = new EnumMap<>(FinancialEntryStatus.class);
+        Map<FinancialDirection, BigDecimal> directionMap = new EnumMap<>(FinancialDirection.class);
+        BigDecimal totalReceitas = BigDecimal.ZERO;
+        BigDecimal totalDespesas = BigDecimal.ZERO;
+        BigDecimal aReceber = BigDecimal.ZERO;
+        BigDecimal vencido = BigDecimal.ZERO;
+        long count = 0;
+
+        for (Object[] r : rows) {
+            FinancialEntryStatus status = (FinancialEntryStatus) r[0];
+            FinancialDirection direction = (FinancialDirection) r[1];
+            BigDecimal sum = toBigDecimal(r[2]);
+            count += ((Number) r[3]).longValue();
+
+            statusMap.merge(status, sum, BigDecimal::add);
+
+            // CANCELADO não entra nos totais de cabeçalho nem no breakdown por direção.
+            if (status == FinancialEntryStatus.CANCELADO) {
+                continue;
+            }
+            directionMap.merge(direction, sum, BigDecimal::add);
+
+            if (direction == FinancialDirection.RECEITA) {
+                if (status == FinancialEntryStatus.PAGO) {
+                    totalReceitas = totalReceitas.add(sum);
+                }
+                if (status == FinancialEntryStatus.PENDENTE || status == FinancialEntryStatus.VENCIDO) {
+                    aReceber = aReceber.add(sum);
+                }
+                if (status == FinancialEntryStatus.VENCIDO) {
+                    vencido = vencido.add(sum);
+                }
+            } else if (status == FinancialEntryStatus.PAGO) {
+                totalDespesas = totalDespesas.add(sum);
+            }
+        }
+
+        Map<String, BigDecimal> byStatus = new LinkedHashMap<>();
+        for (FinancialEntryStatus s : FinancialEntryStatus.values()) {
+            byStatus.put(s.name(), statusMap.getOrDefault(s, BigDecimal.ZERO));
+        }
+        Map<String, BigDecimal> byDirection = new LinkedHashMap<>();
+        for (FinancialDirection d : FinancialDirection.values()) {
+            byDirection.put(d.name(), directionMap.getOrDefault(d, BigDecimal.ZERO));
+        }
+
+        return new FinancialSummaryResponse(
+                totalReceitas, totalDespesas, totalReceitas.subtract(totalDespesas),
+                aReceber, vencido, byStatus, byDirection, count);
     }
 
     @Transactional(readOnly = true)
@@ -167,6 +231,17 @@ public class FinancialEntryService {
 
     private static Specification<FinancialEntry> withDirection(FinancialDirection direction) {
         return (root, query, cb) -> cb.equal(root.get("direction"), direction);
+    }
+
+    // coalesce(sum(...), 0) pode vir como BigDecimal ou como o literal inteiro 0 (grupo vazio) — normaliza.
+    private static BigDecimal toBigDecimal(Object value) {
+        if (value == null) {
+            return BigDecimal.ZERO;
+        }
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        return new BigDecimal(value.toString());
     }
 
     private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {

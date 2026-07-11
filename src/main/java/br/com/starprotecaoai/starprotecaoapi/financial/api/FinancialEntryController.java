@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.financial.api;
 
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.CreateFinancialEntryRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialEntryResponse;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialEntryService;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
@@ -13,6 +14,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -23,6 +25,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @RestController
@@ -33,6 +38,10 @@ public class FinancialEntryController {
 
     private final FinancialEntryService financialEntryService;
     private final TenantAccessValidator tenantAccessValidator;
+
+    /** Fuso de negócio usado para resolver a janela do mês corrente no summary quando não informado. */
+    @Value("${app.business-zone:America/Sao_Paulo}")
+    private String businessZone;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
@@ -61,6 +70,28 @@ public class FinancialEntryController {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.ok(
                 financialEntryService.list(unitId, status, type, direction, contractId, userDetails, pageable));
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+    @Operation(summary = "Totais/KPIs dos lançamentos financeiros no mês")
+    public ResponseEntity<FinancialSummaryResponse> summary(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID unitId,
+            @RequestParam(required = false) Integer month,
+            @RequestParam(required = false) Integer year,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
+
+        ZoneId zone = ZoneId.of(businessZone);
+        YearMonth now = YearMonth.now(zone);
+        YearMonth period = YearMonth.of(
+                year != null ? year : now.getYear(),
+                month != null ? month : now.getMonthValue());
+        OffsetDateTime start = period.atDay(1).atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime end = period.plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
+
+        return ResponseEntity.ok(financialEntryService.summary(unitId, start, end, userDetails));
     }
 
     @GetMapping("/{entryId}")

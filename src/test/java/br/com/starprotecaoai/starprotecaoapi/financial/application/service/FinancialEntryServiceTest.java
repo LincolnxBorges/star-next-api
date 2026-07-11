@@ -6,12 +6,16 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRep
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.Test;
@@ -23,12 +27,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -261,5 +267,80 @@ class FinancialEntryServiceTest {
                 .isInstanceOf(EntityNotFoundException.class);
 
         verifyNoInteractions(eventPublisher);
+    }
+
+    // --- summary / KPIs ---
+
+    private Object[] aggRow(FinancialEntryStatus status, FinancialDirection direction, String amount, long count) {
+        return new Object[]{status, direction, new BigDecimal(amount), count};
+    }
+
+    private CustomUserDetails userWithRole(String role) {
+        CustomUserDetails details = mock(CustomUserDetails.class);
+        when(details.getRole()).thenReturn(role);
+        return details;
+    }
+
+    @Test
+    void summaryComputesHeadlineTotalsExcludingCancelled() {
+        OffsetDateTime start = OffsetDateTime.now().minusDays(30);
+        OffsetDateTime end = OffsetDateTime.now();
+        when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of(
+                aggRow(FinancialEntryStatus.PAGO, FinancialDirection.RECEITA, "1000.00", 2),
+                aggRow(FinancialEntryStatus.PENDENTE, FinancialDirection.RECEITA, "200.00", 1),
+                aggRow(FinancialEntryStatus.VENCIDO, FinancialDirection.RECEITA, "150.00", 1),
+                aggRow(FinancialEntryStatus.PAGO, FinancialDirection.DESPESA, "300.00", 1),
+                aggRow(FinancialEntryStatus.CANCELADO, FinancialDirection.RECEITA, "999.00", 1)));
+
+        FinancialSummaryResponse s = service.summary(unitId, start, end, userWithRole("ADMIN"));
+
+        assertThat(s.totalReceitas()).isEqualByComparingTo("1000.00");
+        assertThat(s.totalDespesas()).isEqualByComparingTo("300.00");
+        assertThat(s.saldo()).isEqualByComparingTo("700.00");
+        assertThat(s.aReceber()).isEqualByComparingTo("350.00");   // PENDENTE 200 + VENCIDO 150
+        assertThat(s.vencido()).isEqualByComparingTo("150.00");
+        assertThat(s.count()).isEqualTo(6);
+
+        // byStatus inclui CANCELADO; PAGO soma receita + despesa
+        assertThat(s.byStatus().get("PAGO")).isEqualByComparingTo("1300.00");
+        assertThat(s.byStatus().get("CANCELADO")).isEqualByComparingTo("999.00");
+        // byDirection exclui CANCELADO
+        assertThat(s.byDirection().get("RECEITA")).isEqualByComparingTo("1350.00"); // 1000 + 200 + 150
+        assertThat(s.byDirection().get("DESPESA")).isEqualByComparingTo("300.00");
+    }
+
+    @Test
+    void summaryFillsZerosWhenNoEntries() {
+        when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of());
+
+        FinancialSummaryResponse s = service.summary(unitId,
+                OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), userWithRole("MANAGER"));
+
+        assertThat(s.count()).isZero();
+        assertThat(s.saldo()).isEqualByComparingTo("0");
+        // todas as chaves de enum presentes, zeradas
+        assertThat(s.byStatus()).containsOnlyKeys("PENDENTE", "PAGO", "CANCELADO", "VENCIDO");
+        assertThat(s.byStatus().values()).allSatisfy(v -> assertThat(v).isEqualByComparingTo("0"));
+        assertThat(s.byDirection()).containsOnlyKeys("RECEITA", "DESPESA");
+    }
+
+    @Test
+    void summaryForSellerUsesSellerScopedQuery() {
+        UUID userId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        CustomUserDetails seller = mock(CustomUserDetails.class);
+        when(seller.getRole()).thenReturn("SELLER");
+        when(seller.getUserId()).thenReturn(userId);
+        when(seller.getTenantId()).thenReturn(tenantId);
+        Seller sellerEntity = mock(Seller.class);
+        when(sellerEntity.getId()).thenReturn(sellerId);
+        when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(sellerEntity));
+        when(financialEntryRepository.aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any()))
+                .thenReturn(List.of());
+
+        service.summary(unitId, OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), seller);
+
+        verify(financialEntryRepository).aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any());
+        verify(financialEntryRepository, never()).aggregateByUnit(any(), any(), any());
     }
 }
