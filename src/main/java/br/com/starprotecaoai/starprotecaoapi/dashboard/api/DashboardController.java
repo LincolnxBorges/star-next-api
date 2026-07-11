@@ -42,8 +42,14 @@ public class DashboardController {
 
         if (unitId != null) {
             tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        } else {
+        } else if ("SELLER".equals(userDetails.getRole())) {
+            // SELLER sem unitId: o service escopa ao próprio sellerId (não é visão tenant-wide),
+            // então basta validar que o tenant do path bate com o do JWT.
             tenantAccessValidator.validateAccess(tenantId);
+        } else {
+            // Sem unitId = agregados de todas as unidades. Só OWNER/ADMIN (e PLATFORM_ADMIN).
+            // MANAGER é escopado por unidade e deve informar unitId — senão vazaria o tenant inteiro.
+            tenantAccessValidator.validateTenantWideAccess(tenantId);
         }
 
         YearMonth now = YearMonth.now(ZoneId.of(businessZone));

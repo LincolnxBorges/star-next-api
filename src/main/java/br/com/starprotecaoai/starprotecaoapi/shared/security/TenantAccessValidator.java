@@ -66,6 +66,39 @@ public class TenantAccessValidator {
         }
     }
 
+    /**
+     * Valida o acesso à visão <b>tenant-wide</b> (agregados de todas as unidades, sem {@code unitId}).
+     * Deve ser chamado por handlers cujo escopo padrão é o tenant inteiro quando {@code unitId} é omitido
+     * — o vetor de escalonamento é justamente permitir esse ramo a papéis escopados por unidade.
+     *
+     * <p>Regras (nesta ordem):
+     * <ol>
+     *   <li>{@code PLATFORM_ADMIN} cruza tenants livremente.</li>
+     *   <li>O tenant do path deve bater com o do JWT (via {@link #validateAccess(UUID)}).</li>
+     *   <li>Só {@code OWNER}/{@code ADMIN} enxergam o tenant inteiro. {@code MANAGER}/{@code SELLER}
+     *       são escopados por unidade e devem informar {@code unitId} — aqui tomam 403.</li>
+     * </ol>
+     *
+     * <p>Coerente com o contrato de {@link #validateUnitAccess(UUID, UUID)}: "OWNER/ADMIN enxergam todo o
+     * tenant; MANAGER/SELLER só as unidades do claim {@code unit_ids}".
+     */
+    public void validateTenantWideAccess(UUID pathTenantId) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        CustomUserDetails userDetails =
+                (auth != null && auth.getPrincipal() instanceof CustomUserDetails ud) ? ud : null;
+
+        if (userDetails != null && userDetails.isPlatformAdmin()) {
+            return;
+        }
+
+        validateAccess(pathTenantId);
+
+        String role = userDetails != null ? userDetails.getRole() : null;
+        if (!"OWNER".equals(role) && !"ADMIN".equals(role)) {
+            throw new AccessDeniedException("Tenant-wide access denied");
+        }
+    }
+
     private boolean isUnitScopedRole(String role) {
         return "MANAGER".equals(role) || "SELLER".equals(role);
     }
