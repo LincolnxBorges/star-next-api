@@ -4,7 +4,7 @@
 
 **113 achados confirmados** · 🔴 11 P0 · 🟠 28 P1 · 🟡 74 P2 · 2 rejeitados como falso-positivo · 17 módulos · 133 agentes · ~2,3M tokens.
 
-> ### ✅ Status de correção  —  **111 de 113 resolvidos** · 🔴 **11/11 P0 (100%)** · 🟠 **28/28 P1 (100%)** · 🟡 72/74 P2
+> ### ✅ Status de correção  —  **113 de 113 resolvidos (100%)** · 🔴 **11/11 P0** · 🟠 **28/28 P1** · 🟡 **74/74 P2**
 > **As 6 correções de causa-raiz sistêmicas estão TODAS completas.** O que resta são achados avulsos P1/P2 de impacto isolado.
 > - **Fix #1 — `validateUnitAccess`** (PR #1): 8 P0 + 2 P1 (IDOR de `unitId`).
 > - **Fix #2 — bean `RoleHierarchy`** (PR #3): 1 P1 + 2 P2 (PLATFORM_ADMIN bloqueado). Verificado em runtime.
@@ -25,8 +25,9 @@
 > - **Lote 7 — robustez / public** (PR #42): 4 P2 (funil público só em unidade ativa + `PublicQuotationService` extraído; guardas de NPE no webhook/exchange do WhatsApp; falha de envio do Flow limpa a sessão PENDING + V44 índice único parcial anti-corrida).
 > - **Lote 8 — segurança avulsa** (PR #43): 6 P2 (register-flow → 400; `user_id` de auditoria nullable p/ ações de sistema + V45; DELETE de `/files/*` fora do permitAll; handlers 401/403 via `ErrorResponse`; token WDAPI fora da mensagem de erro; +credenciais Meta cifradas já resolvidas no #16).
 > - **Lote 9A — avulsos** (PR #44): 5 P2 (blacklist blank→null + paginação/exists; financial VENCIDO→CANCELADO + guarda de dueDate; placa do veículo na auditoria de cotação; `VehicleService.create` com record `CreateVehicleData`).
+> - **Lote 9B — refactors** (PR #45): 2 P2 (criação de contrato movida para `ContractCreationListener` — desacopla quotation→contract; download de sinistro unificado num método que devolve record, sem entidade JPA na API).
 >
-> Restam **0 P0** e **0 P1** (todos resolvidos), só **2 P2** — os dois refactors do Lote 9B (contrato acoplado → listener; download de sinistro unificado). Não há mais achados de segurança/correção de severidade alta pendentes. Cada achado resolvido traz nota `✅ Resolvido` inline.
+> 🎉 **AUDITORIA 100% REMEDIADA: 113/113 achados resolvidos** (11 P0 + 28 P1 + 74 P2), em 12 lotes / PRs #1–#45. Cada achado traz nota `✅ Resolvido` inline. Follow-ups menores (não-achados) registrados: lock de concorrência do `assignNextSeller`; mover chamadas HTTP (Flow/register-flow) para fora da transação.
 
 Versão navegável (filtros por severidade/módulo/categoria): https://claude.ai/code/artifact/9dacb178-0159-4395-8fc8-956af6a0b922
 
@@ -1008,7 +1009,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Operador consulta a trilha de auditoria do tenant: toda linha de mudança de status de cotação aparece sem identificador humano (entity_number null), obrigando a cruzar UUIDs manualmente para saber de qual cotação se trata — enquanto contratos e sinistros mostram 2026-0001/SIN-2026-0001.
 - **Correção:** Ou introduzir um número sequencial de cotação (campo + migration, como contrato faz) e propagá-lo no evento, ou preencher com um identificador útil já disponível (ex.: placa do veículo ou nome do cliente), ou remover o campo do record para não simular um dado que nunca existe.
 
-#### P2 · Criação de contrato acoplada dentro de QuotationService.updateStatus, com IllegalStateException fora do padrão de erros
+#### ✅ RESOLVIDO · P2 · Criação de contrato acoplada dentro de QuotationService.updateStatus, com IllegalStateException fora do padrão de erros
+
+> ✅ **Resolvido em `fix/refactors-batch-p2`** (PR #45, 2026-07-10) — a criação do contrato no CONVERTED virou `ContractCreationListener` (`@EventListener` síncrono no módulo contract, filtra `newStatus==CONVERTED`), eliminando a dependência `quotation→contract` (removidos o campo/import `ContractService` do `QuotationService`). Mesma atomicidade (roda na tx da transição; falha reverte tudo). `IllegalStateException` de "contrato já existe" já mapeia p/ 409 (Fix #5).
 
 `quotation/application/service/QuotationService.java:197` · _Qualidade/Arquitetura_
 
@@ -1192,7 +1195,9 @@ Agrupados por severidade e módulo. Cada achado traz o problema, o cenário de f
 - **Cenário de falha:** Painel de sinistros de uma unidade com paginação 20 gera 60+ queries por request (docs + LAZY de 3 associações por linha); sob uso normal de várias operadoras, a latência do endpoint de listagem degrada e o pool de conexões satura.
 - **Correção:** Buscar os documentos em lote (findAllBySinistroIdIn(pageIds) agrupando em Map) — ou omitir documentos na listagem, mantendo-os só no getById — e usar @EntityGraph/fetch join para contract/customer/vehicle na Specification.
 
-#### P2 · Controller de download faz o scoping na segunda chamada e expõe entidade JPA fora do service
+#### ✅ RESOLVIDO · P2 · Controller de download faz o scoping na segunda chamada e expõe entidade JPA fora do service
+
+> ✅ **Resolvido em `fix/refactors-batch-p2`** (PR #45, 2026-07-10) — `SinistroService.downloadDocument` unificado num só método que valida o escopo ANTES de acessar o documento e devolve um record `DocumentDownload(resource, filename, contentType)`; `findDocumentOrThrow` removido da API pública. O controller não recebe mais a entidade JPA nem refaz a query do documento. (O escopo por unit+seller já havia sido fechado no PR #21.)
 
 `sinistro/api/SinistroController.java:120` · _Qualidade/Arquitetura_
 

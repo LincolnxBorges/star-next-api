@@ -7,7 +7,7 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSini
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSinistroStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.service.SinistroService;
-import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocument;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.DocumentDownload;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import io.swagger.v3.oas.annotations.Operation;
@@ -120,14 +120,13 @@ public class SinistroController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
 
-        SinistroDocument document = sinistroService.findDocumentOrThrow(unitId, sinistroId, docId, userDetails);
-        Resource resource = sinistroService.downloadDocument(unitId, sinistroId, docId, userDetails);
+        DocumentDownload download = sinistroService.downloadDocument(unitId, sinistroId, docId, userDetails);
 
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(document.getContentType()))
+                .contentType(MediaType.parseMediaType(download.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"" + Sanitizer.headerFilename(document.getOriginalFilename()) + "\"")
-                .body(resource);
+                        "attachment; filename=\"" + Sanitizer.headerFilename(download.filename()) + "\"")
+                .body(download.resource());
     }
 
     @DeleteMapping("/{sinistroId}/documents/{docId}")

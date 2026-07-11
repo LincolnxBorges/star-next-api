@@ -79,17 +79,6 @@ class SinistroServiceScopeTest {
     }
 
     @Test
-    void sellerCannotReadOthersDocumentMetadata() {
-        stubSellerAndEmptyScope();
-
-        assertThatThrownBy(() -> service.findDocumentOrThrow(unitId, sinistroId, docId, user("SELLER")))
-                .isInstanceOf(EntityNotFoundException.class);
-
-        verify(sellerRepository).findByUserIdAndTenantId(userId, tenantId);
-        verify(sinistroDocumentRepository, never()).findByIdAndSinistroId(any(), any());
-    }
-
-    @Test
     void sellerCannotAttachToOthersSinistro() {
         stubSellerAndEmptyScope();
 

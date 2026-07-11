@@ -8,6 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageServic
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.DocumentDownload;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse.*;
@@ -237,24 +238,22 @@ public class SinistroService {
         storage.deleteAfterCommit(document.getStoredPath());
     }
 
+    /**
+     * Valida o escopo (unit + seller) ANTES de qualquer acesso ao documento e devolve tudo que o
+     * controller precisa num record — sem entidade JPA na API nem query duplicada do documento.
+     */
     @Transactional(readOnly = true)
-    public Resource downloadDocument(UUID unitId, UUID sinistroId, UUID documentId, CustomUserDetails userDetails) {
+    public DocumentDownload downloadDocument(UUID unitId, UUID sinistroId, UUID documentId, CustomUserDetails userDetails) {
         findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
 
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
 
-        return storageService
+        Resource resource = storageService
                 .orElseThrow(() -> new IllegalStateException("Storage service not configured"))
                 .load(document.getStoredPath());
-    }
 
-    @Transactional(readOnly = true)
-    public SinistroDocument findDocumentOrThrow(UUID unitId, UUID sinistroId, UUID documentId,
-                                                CustomUserDetails userDetails) {
-        findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
-        return sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
-                .orElseThrow(() -> new EntityNotFoundException("Document not found"));
+        return new DocumentDownload(resource, document.getOriginalFilename(), document.getContentType());
     }
 
     // --- Private helpers ---
