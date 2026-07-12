@@ -21,6 +21,9 @@ public interface SinistroRepository extends JpaRepository<Sinistro, UUID>, JpaSp
 
     Optional<Sinistro> findByIdAndUnitId(UUID id, UUID unitId);
 
+    // Resolução por nº de sinistro (SIN-YYYY-NNNN) para a tool navegar — escopado por unidade.
+    Optional<Sinistro> findByClaimNumberAndUnitId(String claimNumber, UUID unitId);
+
     // Carrega as associações ToOne junto na query da página — evita o N+1 de contract/customer/vehicle no toResponse.
     @Override
     @EntityGraph(attributePaths = {"contract", "customer", "vehicle"})

@@ -15,6 +15,9 @@ public interface ContractRepository extends JpaRepository<Contract, UUID>, JpaSp
 
     Optional<Contract> findByIdAndUnitId(UUID id, UUID unitId);
 
+    // Resolução por nº de contrato (YYYY-NNNN) para a tool navegar — escopado por unidade.
+    Optional<Contract> findByContractNumberAndUnitId(String contractNumber, UUID unitId);
+
     boolean existsByQuotationId(UUID quotationId);
 
     long countByTenantIdAndStatus(UUID tenantId, ContractStatus status);
