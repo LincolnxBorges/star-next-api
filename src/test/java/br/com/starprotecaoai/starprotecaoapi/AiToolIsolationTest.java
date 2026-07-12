@@ -8,6 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepos
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.Cliente360Result;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.ConverterCotacaoResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.FunnelResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.InadimplentesResult;
@@ -365,6 +366,60 @@ class AiToolIsolationTest {
                 "{\"entryId\":\"" + entryId + "\"}");
         assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
         return mapper.readValue(result.payloadJson(), RegistrarPagamentoResult.class);
+    }
+
+    // ---- cliente_360: resolve o associado por unidade; a agregação não vaza outra unidade/tenant ----
+    @Test
+    void cliente360ResolveNoEscopoNaoVazaOutroTenant() throws Exception {
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        Seller sellerA = seedSeller(tenantA);
+        seedQuotations(tenantA, unitA, sellerA, QuotationStatus.APPROVED, 3); // 3 cotações do associado de A
+
+        // Tenant B com o MESMO nome de associado e volume gigante — denunciaria qualquer vazamento.
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+        Seller sellerB = seedSeller(tenantB);
+        renameCustomer(unitB.customer, unitA.customer.getName());
+        seedQuotations(tenantB, unitB, sellerB, QuotationStatus.APPROVED, 20);
+
+        AiRequestScope scope = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        Cliente360Result r = invokeCliente360(scope, unitA.customer.getName());
+
+        assertThat(r.status()).isEqualTo("ok");
+        assertThat(r.cliente().customerId()).isEqualTo(unitA.customer.getId().toString()); // o de A, não o de B
+        assertThat(r.cliente().quotations()).hasSize(3);                                   // nunca 20
+    }
+
+    @Test
+    void cliente360SellerVeSoOsProprios() throws Exception {
+        Tenant tenant = seedTenant();
+        UnitCtx unit = seedUnit(tenant);
+        Seller dono = seedSeller(tenant);
+        Seller colega = seedSeller(tenant);
+        // Mesmo associado (ctx.customer), cotações de dois vendedores da mesma unidade.
+        seedQuotations(tenant, unit, dono, QuotationStatus.APPROVED, 2);
+        seedQuotations(tenant, unit, colega, QuotationStatus.APPROVED, 5);
+
+        AiRequestScope scope = new AiRequestScope(tenant.getId(), unit.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "SELLER", dono.getId());
+        Cliente360Result r = invokeCliente360(scope, unit.customer.getName());
+
+        assertThat(r.status()).isEqualTo("ok");
+        assertThat(r.cliente().quotations()).hasSize(2); // só as do próprio vendedor, nunca 7
+    }
+
+    private Cliente360Result invokeCliente360(AiRequestScope scope, String query) throws Exception {
+        ToolResult result = gateway.invoke(scope, "cliente_360",
+                mapper.writeValueAsString(java.util.Map.of("query", query)));
+        assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        return mapper.readValue(result.payloadJson(), Cliente360Result.class);
+    }
+
+    private void renameCustomer(Customer customer, String name) {
+        customer.setName(name);
+        customerRepository.save(customer);
     }
 
     // ---- Guarda de autor (checklist item 2): nenhum record de params carrega identidade/escopo ----
