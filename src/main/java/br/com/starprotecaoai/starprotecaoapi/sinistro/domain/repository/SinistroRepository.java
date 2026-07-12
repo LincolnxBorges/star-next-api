@@ -2,6 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository;
 
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -41,4 +43,16 @@ public interface SinistroRepository extends JpaRepository<Sinistro, UUID>, JpaSp
 
     @Query("select s.status, count(s) from Sinistro s where s.contract.seller.id = :sellerId group by s.status")
     List<Object[]> countGroupedByStatusForSellerViaContract(@Param("sellerId") UUID sellerId);
+
+    // Numerador da sinistralidade: total pago (approvedAmount) dos sinistros PAGO na unidade, por período de
+    // pagamento (paidAt). Casa com a despesa SINISTRO_PAGO que o SinistroFinancialListener passa a gerar.
+    @Query("""
+            select coalesce(sum(s.approvedAmount), 0) from Sinistro s
+            where s.unit.id = :unitId
+              and s.status = br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus.PAGO
+              and s.paidAt >= :start and s.paidAt < :end
+            """)
+    BigDecimal sumApprovedAmountPaidForUnitInPeriod(@Param("unitId") UUID unitId,
+                                                    @Param("start") OffsetDateTime start,
+                                                    @Param("end") OffsetDateTime end);
 }
