@@ -11,9 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -33,7 +31,8 @@ public class ResumoDoFunilTool implements AiTool {
     private static final AiToolSpec SPEC = new AiToolSpec(
             "resumo_do_funil",
             "Resumo do funil de cotações no período: contagem por status (pendente/aprovada/rejeitada/"
-                    + "expirada/convertida) e taxa de conversão. Use para 'como está meu funil?'.",
+                    + "expirada/convertida) e taxa de conversão. Use para 'como está meu funil?'. "
+                    + "Parâmetro period aceita: " + AiPeriod.ACCEPTED + " (default semana).",
             Set.of("OWNER", "ADMIN", "MANAGER", "SELLER"),
             Set.of(ScopeKind.UNIT, ScopeKind.TENANT),
             ToolNature.READ,
@@ -59,7 +58,7 @@ public class ResumoDoFunilTool implements AiTool {
     @Override
     public Object execute(EffectiveScope scope, Object paramsObj) {
         ResumoDoFunilParams params = (ResumoDoFunilParams) paramsObj;
-        Period period = Period.parse(params.period());
+        AiPeriod period = AiPeriod.parse(params.period(), AiPeriod.SEMANA);
         ZoneId zone = ZoneId.of(businessZone);
         OffsetDateTime start = period.start(zone);
         OffsetDateTime end = period.end(zone);
@@ -97,50 +96,5 @@ public class ResumoDoFunilTool implements AiTool {
                 : 0.0;
 
         return new FunnelResult(periodLabel, total, byStatus, conversionRate);
-    }
-
-    /** Janela meio-aberta [start, end) por período no fuso de negócio. */
-    private enum Period {
-        HOJE("hoje"),
-        SEMANA("semana"),
-        MES("mes");
-
-        private final String label;
-
-        Period(String label) {
-            this.label = label;
-        }
-
-        String label() {
-            return label;
-        }
-
-        static Period parse(String raw) {
-            if (raw == null) {
-                return SEMANA;
-            }
-            return switch (raw.trim().toLowerCase()) {
-                case "hoje" -> HOJE;
-                case "mes", "mês" -> MES;
-                default -> SEMANA;
-            };
-        }
-
-        OffsetDateTime start(ZoneId zone) {
-            LocalDate today = LocalDate.now(zone);
-            return switch (this) {
-                case HOJE -> today.atStartOfDay(zone).toOffsetDateTime();
-                case SEMANA -> today.minusDays(6).atStartOfDay(zone).toOffsetDateTime();
-                case MES -> YearMonth.now(zone).atDay(1).atStartOfDay(zone).toOffsetDateTime();
-            };
-        }
-
-        OffsetDateTime end(ZoneId zone) {
-            LocalDate today = LocalDate.now(zone);
-            return switch (this) {
-                case HOJE, SEMANA -> today.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
-                case MES -> YearMonth.now(zone).plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
-            };
-        }
     }
 }

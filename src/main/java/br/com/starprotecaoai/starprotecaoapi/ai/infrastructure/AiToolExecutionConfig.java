@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.ai.infrastructure;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,6 +46,9 @@ public class AiToolExecutionConfig {
     public ObjectMapper aiStrictObjectMapper() {
         return new ObjectMapper()
                 .registerModule(new JavaTimeModule())
+                // Datas em ISO-8601, não epoch: o modelo narra datas cruas (ex.: vencimento no draft de pagamento)
+                // e epoch decimal levaria o LLM a errar o dia.
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
     }
 }

@@ -10,6 +10,14 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.ConverterCotacaoResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.FunnelResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.InadimplentesResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.RegistrarPagamentoResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.SaudeFinanceiraResult;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryType;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
@@ -27,6 +35,7 @@ import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.repository.VehicleRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -62,11 +71,12 @@ class AiToolIsolationTest {
     @Autowired private CustomerRepository customerRepository;
     @Autowired private VehicleRepository vehicleRepository;
     @Autowired private QuotationRepository quotationRepository;
+    @Autowired private FinancialEntryRepository financialEntryRepository;
     @Autowired private AiToolInvocationRepository auditRepository;
     @Autowired private ToolGateway gateway;
     @Autowired private br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRegistry registry;
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final AtomicInteger SEQ = new AtomicInteger();
 
     // ---- Escopo UNIT (MANAGER): não enxerga a outra unidade nem o outro tenant ----
@@ -200,6 +210,101 @@ class AiToolIsolationTest {
         return mapper.readValue(result.payloadJson(), ConverterCotacaoResult.class);
     }
 
+    // ---- saude_financeira: agrega no escopo, não vaza outro tenant (aritmética recebido/a receber/vencido) ----
+    @Test
+    void saudeFinanceiraNaoVazaOutroTenant() throws Exception {
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.PAGO, "1000.00");
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.VENCIDO, "300.00");
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.PENDENTE, "200.00");
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.DESPESA, FinancialEntryStatus.PAGO, "150.00");
+
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+        seedFinancialEntry(tenantB, unitB, FinancialDirection.RECEITA, FinancialEntryStatus.PAGO, "99999.00");
+
+        AiRequestScope scope = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        ToolResult r = gateway.invoke(scope, "saude_financeira", "{\"period\":\"mes\"}");
+        assertThat(r.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        SaudeFinanceiraResult s = mapper.readValue(r.payloadJson(), SaudeFinanceiraResult.class);
+
+        assertThat(s.totalReceitas()).isEqualByComparingTo("1000.00");   // só PAGO de A, não os 99999 de B
+        assertThat(s.aReceber()).isEqualByComparingTo("500.00");         // PENDENTE 200 + VENCIDO 300
+        assertThat(s.vencido()).isEqualByComparingTo("300.00");
+        assertThat(s.totalDespesas()).isEqualByComparingTo("150.00");
+        assertThat(s.saldo()).isEqualByComparingTo("850.00");
+    }
+
+    // ---- inadimplentes: só VENCIDOS do escopo (exclui PAGO e outro tenant) ----
+    @Test
+    void inadimplentesListaSoVencidasDoEscopo() throws Exception {
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.VENCIDO, "100.00");
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.VENCIDO, "200.00");
+        seedFinancialEntry(tenantA, unitA, FinancialDirection.RECEITA, FinancialEntryStatus.PAGO, "500.00");
+
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+        seedFinancialEntry(tenantB, unitB, FinancialDirection.RECEITA, FinancialEntryStatus.VENCIDO, "999.00");
+
+        AiRequestScope scope = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        ToolResult r = gateway.invoke(scope, "inadimplentes", "{}");
+        assertThat(r.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        // datas em ISO-8601 (não epoch), para o modelo narrar o vencimento certo
+        assertThat(r.payloadJson()).containsPattern("\\d{4}-\\d{2}-\\d{2}T");
+        InadimplentesResult inad = mapper.readValue(r.payloadJson(), InadimplentesResult.class);
+
+        assertThat(inad.totalVencidas()).isEqualTo(2);                   // só as 2 VENCIDAS de A
+        assertThat(inad.items()).extracting(i -> i.amount().toPlainString())
+                .containsExactlyInAnyOrder("100.00", "200.00");          // nunca a PAGO nem os 999 de B
+    }
+
+    // ---- registrar_pagamento (draft): rascunho p/ PENDENTE/VENCIDO, recusa já PAGO ----
+    @Test
+    void registrarPagamentoDevolveDraftParaPendente() throws Exception {
+        Tenant tenant = seedTenant();
+        UnitCtx unit = seedUnit(tenant);
+        FinancialEntry pendente = seedFinancialEntry(tenant, unit,
+                FinancialDirection.RECEITA, FinancialEntryStatus.PENDENTE, "250.00");
+
+        AiRequestScope scope = new AiRequestScope(tenant.getId(), unit.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        RegistrarPagamentoResult r = invokeRegistrar(scope, pendente.getId());
+
+        assertThat(r.status()).isEqualTo("draft_ready");
+        assertThat(r.draft()).isNotNull();
+        assertThat(r.draft().entryId()).isEqualTo(pendente.getId().toString());
+        assertThat(r.draft().targetStatus()).isEqualTo("PAGO");
+        assertThat(r.draft().amount()).isEqualByComparingTo("250.00");
+        assertThat(r.draft().confirmVia()).isEqualTo("ChangeFinancialEntryStatusDialog");
+    }
+
+    @Test
+    void registrarPagamentoRecusaJaPago() throws Exception {
+        Tenant tenant = seedTenant();
+        UnitCtx unit = seedUnit(tenant);
+        FinancialEntry pago = seedFinancialEntry(tenant, unit,
+                FinancialDirection.RECEITA, FinancialEntryStatus.PAGO, "250.00");
+
+        AiRequestScope scope = new AiRequestScope(tenant.getId(), unit.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        RegistrarPagamentoResult r = invokeRegistrar(scope, pago.getId());
+
+        assertThat(r.status()).isEqualTo("cannot_register");
+        assertThat(r.draft()).isNull();
+    }
+
+    private RegistrarPagamentoResult invokeRegistrar(AiRequestScope scope, UUID entryId) throws Exception {
+        ToolResult result = gateway.invoke(scope, "registrar_pagamento",
+                "{\"entryId\":\"" + entryId + "\"}");
+        assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        return mapper.readValue(result.payloadJson(), RegistrarPagamentoResult.class);
+    }
+
     // ---- Guarda de autor (checklist item 2): nenhum record de params carrega identidade/escopo ----
     @Test
     void nenhumParamsRecordCarregaIdentidade() {
@@ -302,6 +407,23 @@ class AiToolIsolationTest {
                 .adesaoComDesconto(new BigDecimal("160.00"))
                 .fipeValue(new BigDecimal("50000.00"))
                 .expiresAt(OffsetDateTime.now().plusDays(7))
+                .build());
+    }
+
+    /** Lançamento financeiro SEM contrato (contract_id é nullable) — seed leve; vencimento = agora (mês atual). */
+    private FinancialEntry seedFinancialEntry(Tenant tenant, UnitCtx ctx, FinancialDirection direction,
+                                              FinancialEntryStatus status, String amount) {
+        FinancialEntryType type = direction == FinancialDirection.RECEITA
+                ? FinancialEntryType.MENSALIDADE
+                : FinancialEntryType.OUTRA_DESPESA;
+        return financialEntryRepository.save(FinancialEntry.builder()
+                .tenant(tenant)
+                .unit(ctx.unit)
+                .type(type)
+                .direction(direction)
+                .status(status)
+                .amount(new BigDecimal(amount))
+                .dueDate(OffsetDateTime.now())
                 .build());
     }
 
