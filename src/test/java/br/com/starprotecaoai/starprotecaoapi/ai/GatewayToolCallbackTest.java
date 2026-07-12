@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolContextKeys;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.GatewayToolCallback;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -78,13 +80,13 @@ class GatewayToolCallbackTest {
         AtomicInteger rounds = new AtomicInteger();
         ToolContext context = ctx(rounds);
 
-        // 5 rodadas passam; a 6ª é barrada antes de chegar ao gateway.
+        // 5 rodadas passam; a 6ª ABORTA (lança a exceção de teto → o manager do runtime a relança e o loop para).
         for (int i = 0; i < 5; i++) {
             assertThat(callback.call("{}", context)).isEqualTo("{}");
         }
-        String sexta = callback.call("{}", context);
 
-        assertThat(sexta).contains("limite de ações");
+        assertThatThrownBy(() -> callback.call("{}", context))
+                .isInstanceOf(AiToolRoundLimitException.class);
         verify(gateway, times(5)).invoke(any(), eq("probe"), any());
         // a recusa por teto (cenário de abuso) é auditada, com o escopo disponível
         verify(auditor).record(any(), eq("probe"), eq(AiInvocationOutcome.DENIED), any(Long.class), any());

@@ -140,11 +140,13 @@ ChatClient.prompt(pergunta)
       (AiChatController não validava o `tenantId` do path) → **corrigido** (`validateAccess(tenantId)` + asserção).
       **Review adversarial Fable 5** (verdito: arquitetura multi-tenant sólida, sem vazamento/IDOR/bypass):
       - 🔴 **SSE quebrava com token multi-linha** (framing) → **corrigido** (token JSON-encodado, `encodeToken` + teste).
-      - 🔴 **Teto de rodadas não parava o loop de LLM** (só as tools) → **parcial**: auditei a recusa por teto +
-        fail-closed no ROUNDS ausente; DB 100% protegido e custo limitado pelo timeout SSE 120s + dispose. **Hard-stop
-        duro DEFERIDO p/ P1** — mecanismo mapeado no bytecode: `DefaultToolExecutionExceptionProcessor.rethrowExceptions`
-        (o `alwaysThrow` default é false → exceção da tool é narrada, não aborta; exige reconfigurar o ToolCallingManager
-        do ChatClient, fiação frágil não arriscada nesta leva).
+      - 🔴 **Teto de rodadas não parava o loop de LLM** (só as tools) → **RESOLVIDO** (1º follow-up pós-review):
+        `AiToolRoundLimitException` lançada pelo `GatewayToolCallback` no teto; o `SpringAiAssistantRuntime` monta o
+        `ChatClient` (construtor de 5 args — SUBSTITUI o advisor default sem duplicar) com um `ToolCallingManager`
+        cujo `DefaultToolExecutionExceptionProcessor.rethrowExceptions(List.of(AiToolRoundLimitException))` faz SÓ essa
+        exceção abortar o loop (demais erros de tool seguem narrados). `alwaysThrow` default é false — daí o rethrow
+        cirúrgico. Teste `AiToolRoundLimitTest` prova o abort: fake pede tool a cada volta (válvula em 30), o loop para
+        em ~6. `AiAssistantRuntimeWiringTest` confirma que não duplicou o advisor.
       - 🟠 corrigidos: auditar recusa por teto · fail-closed ROUNDS · `handSchema` fail-fast p/ componente não-String ·
         finalização idempotente do emitter · truncamento JSON-safe no gateway.
       - 🟠 **DEFERIDOS (hardening, não bug — todas as 2 tools atuais são seguras):** impor `ToolNature` READ/DRAFT via

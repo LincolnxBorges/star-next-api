@@ -70,12 +70,12 @@ public class GatewayToolCallback implements ToolCallback {
             return REFUSAL_NO_SCOPE;
         }
         if (rounds.incrementAndGet() > MAX_TOOL_ROUNDS) {
-            // Auditar a recusa por teto: o escopo está disponível e é justamente o cenário de abuso.
-            // (O Spring AI 2.0 não tem max-iterations; o freio duro de custo é o timeout SSE + dispose.)
+            // Auditar (escopo disponível; é o cenário de abuso) e ABORTAR o loop: a exceção está na lista
+            // rethrowExceptions do manager do runtime → propaga em vez de virar texto narrado (freio duro).
             auditor.record(scope, tool.spec().name(), AiInvocationOutcome.DENIED, 0L, "teto de rodadas por turno");
-            log.warn("Teto de {} rodadas de tool excedido no turno — recusando '{}'",
+            log.warn("Teto de {} rodadas de tool excedido no turno — abortando '{}'",
                     MAX_TOOL_ROUNDS, tool.spec().name());
-            return REFUSAL_ROUND_LIMIT;
+            throw new AiToolRoundLimitException(REFUSAL_ROUND_LIMIT);
         }
         ToolResult result = gateway.invoke(scope, tool.spec().name(), toolInput);
         if (result.isSuccess()) {
