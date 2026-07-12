@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.ai;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiQuotaGuard;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRegistry;
@@ -33,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Pipeline do {@link ToolGateway} isolado (sem DB): RBAC, escopo, desserialização estrita, timeout,
@@ -41,6 +43,7 @@ import static org.mockito.Mockito.verify;
 class ToolGatewayTest {
 
     private AiToolAuditor auditor;
+    private AiQuotaGuard quotaGuard;
     private ExecutorService executor;
     private ObjectMapper strictMapper;
 
@@ -51,6 +54,7 @@ class ToolGatewayTest {
     @BeforeEach
     void setUp() {
         auditor = mock(AiToolAuditor.class);
+        quotaGuard = mock(AiQuotaGuard.class); // default isExceeded() == false → quota não interfere aqui
         executor = Executors.newFixedThreadPool(2);
         strictMapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
@@ -67,7 +71,7 @@ class ToolGatewayTest {
     }
 
     private ToolGateway gatewayWith(AiTool tool) {
-        return new ToolGateway(new AiToolRegistry(List.of(tool)), auditor, executor, strictMapper);
+        return new ToolGateway(new AiToolRegistry(List.of(tool)), auditor, quotaGuard, executor, strictMapper);
     }
 
     private void verifyAudited(AiInvocationOutcome expected) {
@@ -95,6 +99,17 @@ class ToolGatewayTest {
 
         assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.DENIED);
         assertThat(result.payloadJson()).isNull();
+        assertThat(tool.executed).isFalse();
+        verifyAudited(AiInvocationOutcome.DENIED);
+    }
+
+    @Test
+    void barraQuotaExcedidaSemExecutarTool() {
+        StubTool tool = StubTool.reading(Set.of("MANAGER"), sc -> "nunca");
+        when(quotaGuard.isExceeded(any())).thenReturn(true); // tenant estourou a janela
+        ToolResult result = gatewayWith(tool).invoke(scope("MANAGER"), "stub", "{}");
+
+        assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.DENIED);
         assertThat(tool.executed).isFalse();
         verifyAudited(AiInvocationOutcome.DENIED);
     }

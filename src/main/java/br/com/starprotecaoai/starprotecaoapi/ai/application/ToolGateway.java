@@ -39,6 +39,7 @@ public class ToolGateway {
 
     private final AiToolRegistry registry;
     private final AiToolAuditor auditor;
+    private final AiQuotaGuard quotaGuard;
     private final ExecutorService aiToolExecutor;
     private final ObjectMapper aiStrictObjectMapper;
 
@@ -69,6 +70,14 @@ public class ToolGateway {
             return finish(scope, toolName, AiInvocationOutcome.DENIED, startNanos,
                     "Escopo " + scope.scopeKind() + " não suportado pela tool",
                     ToolResult.denied(toolName, "Esta ação não está disponível neste escopo."));
+        }
+
+        // Quota/custo por tenant (cost-guard fail-open): teto agregado na janela, além do teto por turno.
+        if (quotaGuard.isExceeded(scope)) {
+            return finish(scope, toolName, AiInvocationOutcome.DENIED, startNanos,
+                    "Quota do tenant excedida na janela",
+                    ToolResult.denied(toolName,
+                            "O limite de uso do assistente foi atingido. Tente novamente mais tarde."));
         }
 
         Object params;
