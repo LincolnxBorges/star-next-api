@@ -68,14 +68,16 @@ public class OportunidadesTool implements AiTool {
         OportunidadesParams params = (OportunidadesParams) paramsObj;
         int withinDays = parseWithinDays(params.withinDays());
         ZoneId zone = ZoneId.of(businessZone);
+        OffsetDateTime now = OffsetDateTime.now();
         OffsetDateTime expiringBefore = LocalDate.now(zone).plusDays(withinDays)
                 .atStartOfDay(zone).toOffsetDateTime();
 
-        // Busca MAX+1 para saber se há mais além do limite (sem corte silencioso).
+        // Busca MAX+1 para saber se há mais além do limite (sem corte silencioso). O piso `now` exclui cotações
+        // já expiradas (que a converter_cotacao recusaria) — nunca há job que mova PENDING/APPROVED p/ EXPIRED.
         PageRequest limit = PageRequest.of(0, MAX_ITEMS + 1);
         List<Quotation> found = scope.isSellerScoped()
-                ? quotationRepository.findOpportunitiesForSeller(scope.sellerId(), expiringBefore, limit)
-                : quotationRepository.findOpportunitiesForUnit(scope.unitId(), expiringBefore, limit);
+                ? quotationRepository.findOpportunitiesForSeller(scope.sellerId(), scope.unitId(), now, expiringBefore, limit)
+                : quotationRepository.findOpportunitiesForUnit(scope.unitId(), now, expiringBefore, limit);
 
         boolean maisDisponiveis = found.size() > MAX_ITEMS;
         List<Quotation> page = maisDisponiveis ? found.subList(0, MAX_ITEMS) : found;

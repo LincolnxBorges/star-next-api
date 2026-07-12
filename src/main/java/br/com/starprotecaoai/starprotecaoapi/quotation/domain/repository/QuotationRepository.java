@@ -100,24 +100,30 @@ public interface QuotationRepository extends JpaRepository<Quotation, UUID>, Jpa
     @Query("""
             select q from Quotation q
             where q.unit.id = :unitId
+              and q.expiresAt >= :now
               and (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.APPROVED
                    or (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.PENDING
                        and q.expiresAt < :expiringBefore))
             order by q.expiresAt asc
             """)
     List<Quotation> findOpportunitiesForUnit(@Param("unitId") UUID unitId,
+                                             @Param("now") OffsetDateTime now,
                                              @Param("expiringBefore") OffsetDateTime expiringBefore,
                                              Pageable pageable);
 
     @Query("""
             select q from Quotation q
             where q.seller.id = :sellerId
+              and q.unit.id = :unitId
+              and q.expiresAt >= :now
               and (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.APPROVED
                    or (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.PENDING
                        and q.expiresAt < :expiringBefore))
             order by q.expiresAt asc
             """)
     List<Quotation> findOpportunitiesForSeller(@Param("sellerId") UUID sellerId,
+                                               @Param("unitId") UUID unitId,
+                                               @Param("now") OffsetDateTime now,
                                                @Param("expiringBefore") OffsetDateTime expiringBefore,
                                                Pageable pageable);
 }

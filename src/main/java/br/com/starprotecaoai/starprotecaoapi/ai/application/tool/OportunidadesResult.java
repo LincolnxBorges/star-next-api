@@ -22,7 +22,7 @@ public record OportunidadesResult(int retornadas, boolean maisDisponiveis, List<
      * @param monthlyFee       mensalidade
      * @param status           PENDING (a expirar) ou APPROVED (pronta p/ converter)
      * @param expiresAt        expiração
-     * @param diasParaExpirar  dias até expirar (negativo se já passou)
+     * @param diasParaExpirar  dias até expirar (0 = expira hoje; a query já exclui as expiradas)
      */
     public record Item(
             String quotationId,

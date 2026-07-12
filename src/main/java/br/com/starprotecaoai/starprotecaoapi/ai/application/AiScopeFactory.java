@@ -35,8 +35,9 @@ public class AiScopeFactory {
      */
     public AiRequestScope capture(CustomUserDetails user, UUID unitId, boolean tenantWide) {
         UUID tenantId = user.getTenantId();
-        if (tenantId == null) {
-            // PLATFORM_ADMIN (tenantId null) não é persona de operadora — IA v1 atende usuário de tenant.
+        if (user.isPlatformAdmin() || tenantId == null) {
+            // PLATFORM_ADMIN cruza tenants (validateUnitAccess dá early-return p/ ele) — não é persona de
+            // operadora. IA v1 atende só usuário de tenant. Gate pela flag, não só por tenantId null.
             throw new AccessDeniedException("O assistente de IA exige um usuário vinculado a um tenant");
         }
         String role = user.getRole();

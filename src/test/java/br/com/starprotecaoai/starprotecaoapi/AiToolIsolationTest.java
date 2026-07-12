@@ -225,6 +225,10 @@ class AiToolIsolationTest {
                 QuotationStatus.PENDING, OffsetDateTime.now().plusDays(10));     // pendente, mas longe → fora
         seedQuotationExpiring(tenantA, unitA, sellerA,
                 QuotationStatus.REJECTED, OffsetDateTime.now().plusDays(1));     // status frio → fora
+        seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.APPROVED, OffsetDateTime.now().minusDays(1));    // APROVADA já expirada → fora
+        seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.PENDING, OffsetDateTime.now().minusDays(5));     // PENDENTE já expirada → fora
 
         Tenant tenantB = seedTenant();
         UnitCtx unitB = seedUnit(tenantB);
@@ -242,6 +246,30 @@ class AiToolIsolationTest {
                 .containsExactly(expirando.getId().toString(), aprovada.getId().toString()); // ordenado por urgência
         assertThat(op.retornadas()).isEqualTo(2);
         assertThat(op.maisDisponiveis()).isFalse();
+    }
+
+    @Test
+    void oportunidadesSellerSoVeProprioVendedorEProprioUnidade() throws Exception {
+        Tenant tenant = seedTenant();
+        UnitCtx unit1 = seedUnit(tenant);
+        UnitCtx unit2 = seedUnit(tenant);
+        Seller sellerDono = seedSeller(tenant);
+        Seller sellerColega = seedSeller(tenant);
+        Quotation minhaNaUnit1 = seedQuotationExpiring(tenant, unit1, sellerDono,
+                QuotationStatus.APPROVED, OffsetDateTime.now().plusDays(5));
+        seedQuotationExpiring(tenant, unit2, sellerDono,
+                QuotationStatus.APPROVED, OffsetDateTime.now().plusDays(5));      // MINHA, mas outra unidade → fora
+        seedQuotationExpiring(tenant, unit1, sellerColega,
+                QuotationStatus.APPROVED, OffsetDateTime.now().plusDays(5));      // mesma unidade, do colega → fora
+
+        AiRequestScope scope = new AiRequestScope(tenant.getId(), unit1.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "SELLER", sellerDono.getId());
+        ToolResult r = gateway.invoke(scope, "oportunidades", "{}");
+        assertThat(r.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        OportunidadesResult op = mapper.readValue(r.payloadJson(), OportunidadesResult.class);
+
+        assertThat(op.items()).extracting(OportunidadesResult.Item::quotationId)
+                .containsExactly(minhaNaUnit1.getId().toString());               // só a minha, na minha unidade
     }
 
     // ---- saude_financeira: agrega no escopo, não vaza outro tenant (aritmética recebido/a receber/vencido) ----
