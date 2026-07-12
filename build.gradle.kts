@@ -29,6 +29,9 @@ repositories {
 extra["snippetsDir"] = file("build/generated-snippets")
 extra["sentryVersion"] = "8.27.0"
 extra["awsSdkVersion"] = "2.31.9"
+// Spring AI 2.0 é forçado pelo Boot 4.0.3 (1.x não roda em Boot 4). GA de jun/2026, major recente:
+// pinado atrás da interface própria do módulo `ai` (plano B = loop direto na API do provider preserva o design).
+extra["springAiVersion"] = "2.0.0"
 
 dependencies {
     implementation(platform("software.amazon.awssdk:bom:${property("awsSdkVersion")}"))
@@ -49,6 +52,7 @@ dependencies {
     runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
     runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
     implementation("me.paulschwarz:spring-dotenv:4.0.0")
+    implementation("org.springframework.ai:spring-ai-starter-model-anthropic")
     compileOnly("org.projectlombok:lombok")
     developmentOnly("org.springframework.boot:spring-boot-devtools")
     runtimeOnly("org.postgresql:postgresql")
@@ -66,12 +70,14 @@ dependencies {
     testImplementation("org.springframework.restdocs:spring-restdocs-mockmvc")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.4.2") // 1.4.x entende bytecode do Java 25 (major 69)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 dependencyManagement {
     imports {
         mavenBom("io.sentry:sentry-bom:${property("sentryVersion")}")
+        mavenBom("org.springframework.ai:spring-ai-bom:${property("springAiVersion")}")
     }
 }
 
