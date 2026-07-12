@@ -1,0 +1,169 @@
+package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
+
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Tool DRAFT "move o sinistro no fluxo" — ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO. NÃO commita: espelha as
+ * validações do {@code SinistroService.updateStatus} (mesma máquina de estados + campos exigidos por destino)
+ * e devolve uma ação proposta que o humano confirma no {@code ChangeSinistroStatusDialog} → PUT status no
+ * endpoint já validado (que revalida a transição de fato e seta {@code paidAt}). Alucinação de parâmetro vira,
+ * no pior caso, um dialog pré-preenchido errado que o humano corrige — nunca status gravado errado.
+ *
+ * <p><b>RBAC/isolamento:</b> {OWNER,ADMIN,MANAGER} espelha o {@code PUT /status} (SELLER não movimenta
+ * sinistro) — logo o escopo nunca é de SELLER e carregar por {@code findByIdAndUnitId} (unit-scoped) basta,
+ * como na {@code RegistrarPagamentoTool}. Fora do escopo/inexistente → mesma recusa (não vaza existência).
+ */
+@Component
+@RequiredArgsConstructor
+public class AvancarStatusSinistroTool implements AiTool {
+
+    private static final AiToolSpec SPEC = new AiToolSpec(
+            "avancar_status_sinistro",
+            "Propõe avançar um sinistro no fluxo (ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO) — ação de escrita: "
+                    + "devolve um rascunho que o usuário confirma na tela, não executa sozinha. Use quando pedirem "
+                    + "para mover/analisar/aprovar/negar/pagar um sinistro. Parâmetro targetStatus deve ser um de: "
+                    + "EM_ANALISE, APROVADO, NEGADO, PAGO. Ao APROVAR informe approvedAmount; ao NEGAR informe reason.",
+            Set.of("OWNER", "ADMIN", "MANAGER"),
+            Set.of(ScopeKind.UNIT),
+            ToolNature.DRAFT,
+            4_000,
+            Duration.ofSeconds(30));
+
+    private final SinistroRepository sinistroRepository;
+
+    @Override
+    public AiToolSpec spec() {
+        return SPEC;
+    }
+
+    @Override
+    public Class<?> paramsType() {
+        return AvancarStatusSinistroParams.class;
+    }
+
+    @Override
+    @Transactional(readOnly = true) // acessa customer (LAZY) para o nome do associado no draft
+    public Object execute(EffectiveScope scope, Object paramsObj) {
+        AvancarStatusSinistroParams params = (AvancarStatusSinistroParams) paramsObj;
+
+        UUID sinistroId;
+        try {
+            sinistroId = UUID.fromString(params.sinistroId());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return AvancarStatusSinistroResult.refuse("Id de sinistro inválido.");
+        }
+
+        SinistroStatus target = parseStatus(params.targetStatus());
+        if (target == null) {
+            return AvancarStatusSinistroResult.refuse(
+                    "Status-alvo inválido. Use EM_ANALISE, APROVADO, NEGADO ou PAGO.");
+        }
+
+        Optional<Sinistro> found = sinistroRepository.findByIdAndUnitId(sinistroId, scope.unitId());
+        if (found.isEmpty()) {
+            return AvancarStatusSinistroResult.refuse("Não encontrei esse sinistro no seu escopo.");
+        }
+
+        Sinistro sinistro = found.get();
+        SinistroStatus current = sinistro.getStatus();
+
+        // Mesma máquina de estados do SinistroService.validateStatusTransition — recusa e explica em vez de lançar.
+        if (!isValidTransition(current, target)) {
+            return AvancarStatusSinistroResult.refuse(
+                    "Não dá para mover de " + current + " para " + target + ". "
+                            + describeAllowed(current));
+        }
+
+        // Campos exigidos por destino (espelha o switch do updateStatus): APROVADO→valor, NEGADO→motivo.
+        BigDecimal approvedAmount = null;
+        String denialReason = null;
+        if (target == SinistroStatus.APROVADO) {
+            approvedAmount = parseAmount(params.approvedAmount());
+            if (approvedAmount == null || approvedAmount.signum() <= 0) {
+                return AvancarStatusSinistroResult.refuse(
+                        "Para aprovar, informe o valor aprovado (maior que zero).");
+            }
+        } else if (target == SinistroStatus.NEGADO) {
+            if (params.reason() == null || params.reason().isBlank()) {
+                return AvancarStatusSinistroResult.refuse("Para negar, informe o motivo da negação.");
+            }
+            denialReason = params.reason().trim();
+        }
+
+        String customerName = sinistro.getCustomer() != null ? sinistro.getCustomer().getName() : null;
+
+        return AvancarStatusSinistroResult.draft(new AvancarStatusSinistroResult.Draft(
+                "advance_sinistro_status",
+                sinistro.getId().toString(),
+                sinistro.getClaimNumber(),
+                customerName,
+                current.name(),
+                target.name(),
+                approvedAmount,
+                denialReason,
+                "ChangeSinistroStatusDialog"));
+    }
+
+    private static boolean isValidTransition(SinistroStatus current, SinistroStatus target) {
+        return switch (current) {
+            case ABERTO -> target == SinistroStatus.EM_ANALISE;
+            case EM_ANALISE -> target == SinistroStatus.APROVADO || target == SinistroStatus.NEGADO;
+            case APROVADO -> target == SinistroStatus.PAGO;
+            default -> false;
+        };
+    }
+
+    private static String describeAllowed(SinistroStatus current) {
+        return switch (current) {
+            case ABERTO -> "De ABERTO só é possível ir para EM_ANALISE.";
+            case EM_ANALISE -> "De EM_ANALISE só é possível ir para APROVADO ou NEGADO.";
+            case APROVADO -> "De APROVADO só é possível ir para PAGO.";
+            default -> "Esse sinistro já está encerrado.";
+        };
+    }
+
+    private static SinistroStatus parseStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return SinistroStatus.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** Parse tolerante pt-BR: "5000", "5.000,00", "5000,00", "5000.00", "R$ 5000" → BigDecimal; inválido → null. */
+    private static BigDecimal parseAmount(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw.trim().replaceAll("[^0-9,.-]", "");
+        if (cleaned.contains(",") && cleaned.contains(".")) {
+            cleaned = cleaned.replace(".", "").replace(",", "."); // ponto=milhar, vírgula=decimal
+        } else if (cleaned.contains(",")) {
+            cleaned = cleaned.replace(",", ".");
+        }
+        try {
+            return new BigDecimal(cleaned);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}
