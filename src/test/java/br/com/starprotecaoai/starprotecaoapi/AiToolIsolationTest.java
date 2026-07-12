@@ -11,6 +11,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.ConverterCotacaoResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.FunnelResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.InadimplentesResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.OportunidadesResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.RegistrarPagamentoResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.SaudeFinanceiraResult;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
@@ -210,6 +211,39 @@ class AiToolIsolationTest {
         return mapper.readValue(result.payloadJson(), ConverterCotacaoResult.class);
     }
 
+    // ---- oportunidades: APPROVED + PENDING a expirar, por urgência; exclui outros status e outro tenant ----
+    @Test
+    void oportunidadesReuneAprovadasEExpirandoNoEscopo() throws Exception {
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        Seller sellerA = seedSeller(tenantA);
+        Quotation aprovada = seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.APPROVED, OffsetDateTime.now().plusDays(30));   // pronta p/ converter
+        Quotation expirando = seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.PENDING, OffsetDateTime.now().plusDays(2));      // a expirar (dentro de 3d)
+        seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.PENDING, OffsetDateTime.now().plusDays(10));     // pendente, mas longe → fora
+        seedQuotationExpiring(tenantA, unitA, sellerA,
+                QuotationStatus.REJECTED, OffsetDateTime.now().plusDays(1));     // status frio → fora
+
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+        Seller sellerB = seedSeller(tenantB);
+        seedQuotationExpiring(tenantB, unitB, sellerB,
+                QuotationStatus.APPROVED, OffsetDateTime.now().plusDays(1));     // outro tenant → fora
+
+        AiRequestScope scope = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        ToolResult r = gateway.invoke(scope, "oportunidades", "{}");
+        assertThat(r.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        OportunidadesResult op = mapper.readValue(r.payloadJson(), OportunidadesResult.class);
+
+        assertThat(op.items()).extracting(OportunidadesResult.Item::quotationId)
+                .containsExactly(expirando.getId().toString(), aprovada.getId().toString()); // ordenado por urgência
+        assertThat(op.retornadas()).isEqualTo(2);
+        assertThat(op.maisDisponiveis()).isFalse();
+    }
+
     // ---- saude_financeira: agrega no escopo, não vaza outro tenant (aritmética recebido/a receber/vencido) ----
     @Test
     void saudeFinanceiraNaoVazaOutroTenant() throws Exception {
@@ -395,6 +429,11 @@ class AiToolIsolationTest {
     }
 
     private Quotation seedOneQuotation(Tenant tenant, UnitCtx ctx, Seller seller, QuotationStatus status) {
+        return seedQuotationExpiring(tenant, ctx, seller, status, OffsetDateTime.now().plusDays(7));
+    }
+
+    private Quotation seedQuotationExpiring(Tenant tenant, UnitCtx ctx, Seller seller, QuotationStatus status,
+                                            OffsetDateTime expiresAt) {
         return quotationRepository.save(Quotation.builder()
                 .tenant(tenant)
                 .unit(ctx.unit)
@@ -406,7 +445,7 @@ class AiToolIsolationTest {
                 .adesao(new BigDecimal("200.00"))
                 .adesaoComDesconto(new BigDecimal("160.00"))
                 .fipeValue(new BigDecimal("50000.00"))
-                .expiresAt(OffsetDateTime.now().plusDays(7))
+                .expiresAt(expiresAt)
                 .build());
     }
 
