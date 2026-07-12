@@ -68,7 +68,7 @@ public class AiChatController {
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         AtomicBoolean finished = new AtomicBoolean(false);
-        Disposable subscription = assistantRuntime.stream(scope, request.message())
+        Disposable subscription = assistantRuntime.stream(scope, request.conversationId(), request.message())
                 .subscribe(
                         token -> sendToken(emitter, token, finished),
                         error -> finishOnce(finished, () -> emitter.completeWithError(error)),

@@ -5,10 +5,14 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolCallbackFactor
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolContextKeys;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.ConversationStore;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -43,8 +47,10 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
 
     private final ChatClient chatClient;
     private final AiToolCallbackFactory callbackFactory;
+    private final ConversationStore conversationStore;
 
-    public SpringAiAssistantRuntime(ChatModel chatModel, AiToolCallbackFactory callbackFactory) {
+    public SpringAiAssistantRuntime(ChatModel chatModel, AiToolCallbackFactory callbackFactory,
+                                    ConversationStore conversationStore) {
         ToolExecutionExceptionProcessor rethrowRoundLimit = DefaultToolExecutionExceptionProcessor.builder()
                 .rethrowExceptions(List.of(AiToolRoundLimitException.class))
                 .build();
@@ -60,19 +66,38 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
                 .builder(chatModel, ObservationRegistry.NOOP, null, null, toolAdvisor)
                 .build();
         this.callbackFactory = callbackFactory;
+        this.conversationStore = conversationStore;
     }
 
     @Override
-    public Flux<String> stream(AiRequestScope scope, String userMessage) {
+    public Flux<String> stream(AiRequestScope scope, String conversationId, String userMessage) {
         Map<String, Object> toolContext = new HashMap<>();
         toolContext.put(AiToolContextKeys.SCOPE, scope);            // escopo congelado — nunca vai ao modelo
         toolContext.put(AiToolContextKeys.ROUNDS, new AtomicInteger()); // teto de rodadas por turno
+
+        List<Message> history = toMessages(conversationStore.history(scope, conversationId));
+        StringBuilder assistantBuffer = new StringBuilder(); // acumula a narração p/ virar histórico no fim
+
         return chatClient.prompt()
                 .system(AiSystemPrompt.GUIDED)
+                .messages(history)          // turnos anteriores (efêmeros) antes da nova mensagem
                 .user(userMessage)
                 .toolContext(toolContext)
                 .toolCallbacks(callbackFactory.callbacks())
                 .stream()
-                .content();
+                .content()
+                .doOnNext(assistantBuffer::append)
+                // Só persiste no COMPLETE (não em erro): par (usuário, assistente) coerente na conversa efêmera.
+                .doOnComplete(() -> conversationStore.append(
+                        scope, conversationId, userMessage, assistantBuffer.toString()));
+    }
+
+    /** Turnos do store → mensagens do Spring AI (a costura com o framework mora só aqui). */
+    private static List<Message> toMessages(List<ConversationStore.Turn> turns) {
+        return turns.stream()
+                .map(t -> (Message) (t.role() == ConversationStore.Role.USER
+                        ? new UserMessage(t.content())
+                        : new AssistantMessage(t.content())))
+                .toList();
     }
 }

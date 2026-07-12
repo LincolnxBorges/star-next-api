@@ -58,7 +58,7 @@ class AiAssistantRuntimeWiringTest {
         AiRequestScope scope = new AiRequestScope(UUID.randomUUID(), UUID.randomUUID(),
                 ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null);
 
-        String content = runtime.stream(scope, "como está meu funil?")
+        String content = runtime.stream(scope, null, "como está meu funil?")
                 .collectList()
                 .map(list -> String.join("", list))
                 .block(Duration.ofSeconds(30));

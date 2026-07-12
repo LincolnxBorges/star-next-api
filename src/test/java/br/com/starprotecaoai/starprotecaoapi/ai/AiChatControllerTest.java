@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,16 +44,17 @@ class AiChatControllerTest {
         AiRequestScope scope = new AiRequestScope(tenantId, unitId, ScopeKind.UNIT, user.getUserId(), "MANAGER", null);
 
         when(scopeFactory.capture(user, unitId, false)).thenReturn(scope);
-        when(runtime.stream(scope, "como está meu funil?")).thenReturn(Flux.empty());
+        when(runtime.stream(scope, null, "como está meu funil?")).thenReturn(Flux.empty());
 
-        SseEmitter emitter = controller.chat(tenantId, unitId, new AiChatRequest("como está meu funil?"), user);
+        SseEmitter emitter = controller.chat(tenantId, unitId,
+                new AiChatRequest("como está meu funil?", null), user);
 
         assertThat(emitter).isNotNull();
         // rede canônica: valida o tenantId do path contra o JWT antes de qualquer lógica
         verify(tenantAccessValidator).validateAccess(tenantId);
         // escopo capturado com a unidade do path (nunca tenant-wide na v1) e delegado ao runtime
         verify(scopeFactory).capture(user, unitId, false);
-        verify(runtime).stream(eq(scope), eq("como está meu funil?"));
+        verify(runtime).stream(eq(scope), isNull(), eq("como está meu funil?"));
     }
 
     @Test

@@ -56,7 +56,7 @@ class AiToolRoundLimitTest {
         AiRequestScope scope = new AiRequestScope(UUID.randomUUID(), UUID.randomUUID(),
                 ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null);
 
-        assertThatThrownBy(() -> runtime.stream(scope, "fica pedindo tool")
+        assertThatThrownBy(() -> runtime.stream(scope, null, "fica pedindo tool")
                 .blockLast(Duration.ofSeconds(30)))
                 .satisfiesAnyOf(
                         e -> assertThat(e).isInstanceOf(AiToolRoundLimitException.class),

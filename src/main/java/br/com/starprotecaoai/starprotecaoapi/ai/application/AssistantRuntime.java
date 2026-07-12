@@ -13,6 +13,9 @@ public interface AssistantRuntime {
     /**
      * Responde à mensagem do usuário em streaming (token a token), executando tools do catálogo sob o escopo
      * congelado. Só o texto narrado sai por aqui; os dados estruturados das tools vão no payload auditado.
+     *
+     * @param conversationId id opaco da conversa (do cliente) para continuidade multi-turn efêmera;
+     *                       {@code null}/vazio ⇒ single-turn sem histórico.
      */
-    Flux<String> stream(AiRequestScope scope, String userMessage);
+    Flux<String> stream(AiRequestScope scope, String conversationId, String userMessage);
 }
