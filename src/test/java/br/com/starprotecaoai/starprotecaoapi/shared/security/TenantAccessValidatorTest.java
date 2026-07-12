@@ -129,4 +129,62 @@ class TenantAccessValidatorTest {
                 .doesNotThrowAnyException();
         verify(unitRepository, never()).existsByIdAndTenantId(unitId, tenantId);
     }
+
+    // --- validateTenantWideAccess: visão sem unitId (agregados de todas as unidades) ---
+    // Fecha o escalonamento em que MANAGER via o tenant inteiro omitindo unitId no dashboard.
+
+    @Test
+    void tenantWideAllowsOwner() {
+        authenticate("OWNER", false, null);
+        TenantContextHolder.setCurrentTenant(tenantId);
+
+        assertThatCode(() -> validator.validateTenantWideAccess(tenantId))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(unitRepository);
+    }
+
+    @Test
+    void tenantWideAllowsAdmin() {
+        authenticate("ADMIN", false, null);
+        TenantContextHolder.setCurrentTenant(tenantId);
+
+        assertThatCode(() -> validator.validateTenantWideAccess(tenantId))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void tenantWideAllowsPlatformAdminWithoutTenantContext() {
+        authenticate("PLATFORM_ADMIN", true, null);
+        // sem TenantContextHolder: platform admin ainda passa
+
+        assertThatCode(() -> validator.validateTenantWideAccess(tenantId))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void tenantWideDeniesManager() {
+        authenticate("MANAGER", false, List.of(unitId));
+        TenantContextHolder.setCurrentTenant(tenantId);
+
+        assertThatThrownBy(() -> validator.validateTenantWideAccess(tenantId))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void tenantWideDeniesSeller() {
+        authenticate("SELLER", false, List.of(unitId));
+        TenantContextHolder.setCurrentTenant(tenantId);
+
+        assertThatThrownBy(() -> validator.validateTenantWideAccess(tenantId))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void tenantWideDeniesWhenPathTenantDiffersFromJwtTenant() {
+        authenticate("OWNER", false, null);
+        TenantContextHolder.setCurrentTenant(UUID.randomUUID()); // outro tenant
+
+        assertThatThrownBy(() -> validator.validateTenantWideAccess(tenantId))
+                .isInstanceOf(AccessDeniedException.class);
+    }
 }
