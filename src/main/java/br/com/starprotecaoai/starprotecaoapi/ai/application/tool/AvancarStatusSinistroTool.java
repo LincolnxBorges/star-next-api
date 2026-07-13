@@ -149,19 +149,41 @@ public class AvancarStatusSinistroTool implements AiTool {
         }
     }
 
-    /** Parse tolerante pt-BR: "5000", "5.000,00", "5000,00", "5000.00", "R$ 5000" → BigDecimal; inválido → null. */
+    /**
+     * Parse tolerante de dinheiro pt-BR/US → BigDecimal (inválido → null). Regra: quando há os dois separadores,
+     * o ÚLTIMO é o decimal e o outro é milhar ("5.000,00"=5000,00; "5,000.00"=5000.00). Só vírgula ⇒ decimal
+     * ("5000,00"). Só ponto ⇒ é milhar se houver vários pontos OU o único grupo final tiver 3 dígitos
+     * ("5.000"=5000, "1.234.567"=1234567); senão é decimal ("5000.00"=5000). Cobre também "R$ 5.000".
+     */
     private static BigDecimal parseAmount(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        String cleaned = raw.trim().replaceAll("[^0-9,.-]", "");
-        if (cleaned.contains(",") && cleaned.contains(".")) {
-            cleaned = cleaned.replace(".", "").replace(",", "."); // ponto=milhar, vírgula=decimal
-        } else if (cleaned.contains(",")) {
-            cleaned = cleaned.replace(",", ".");
+        String cleaned = raw.trim().replaceAll("[^0-9.,]", "");
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+
+        boolean hasComma = cleaned.indexOf(',') >= 0;
+        boolean hasDot = cleaned.indexOf('.') >= 0;
+        String normalized;
+        if (hasComma && hasDot) {
+            char decimalSep = cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.') ? ',' : '.';
+            char thousandSep = decimalSep == ',' ? '.' : ',';
+            normalized = cleaned.replace(String.valueOf(thousandSep), "").replace(decimalSep, '.');
+        } else if (hasComma) {
+            normalized = cleaned.replace(',', '.'); // vírgula = decimal (pt-BR)
+        } else if (hasDot) {
+            int lastDot = cleaned.lastIndexOf('.');
+            boolean singleDot = cleaned.indexOf('.') == lastDot;
+            String lastGroup = cleaned.substring(lastDot + 1);
+            // Vários pontos, ou ponto único seguido de exatamente 3 dígitos ⇒ separador de milhar (não decimal).
+            normalized = (!singleDot || lastGroup.length() == 3) ? cleaned.replace(".", "") : cleaned;
+        } else {
+            normalized = cleaned;
         }
         try {
-            return new BigDecimal(cleaned);
+            return new BigDecimal(normalized);
         } catch (NumberFormatException e) {
             return null;
         }

@@ -81,6 +81,34 @@ class AvancarStatusSinistroToolTest {
     }
 
     @Test
+    void aprovarComMilharSoPontoParseiaCerto() {
+        // Regressão do review Fable: "5.000" (ponto de milhar, sem decimal) valia 5,0 → deve valer 5000.
+        Sinistro s = sinistro(SinistroStatus.EM_ANALISE);
+        stubFound(s);
+        stubDraftFields(s);
+
+        AvancarStatusSinistroResult r = (AvancarStatusSinistroResult) tool().execute(scope(),
+                new AvancarStatusSinistroParams(SIN.toString(), "APROVADO", null, "R$ 5.000"));
+
+        assertThat(r.status()).isEqualTo("draft_ready");
+        assertThat(r.draft().approvedAmount()).isEqualByComparingTo("5000");
+    }
+
+    @Test
+    void aprovarComDecimalUsMantemValor() {
+        // "5000.00" (ponto decimal US, 2 dígitos) NÃO pode virar 500000.
+        Sinistro s = sinistro(SinistroStatus.EM_ANALISE);
+        stubFound(s);
+        stubDraftFields(s);
+
+        AvancarStatusSinistroResult r = (AvancarStatusSinistroResult) tool().execute(scope(),
+                new AvancarStatusSinistroParams(SIN.toString(), "APROVADO", null, "5000.00"));
+
+        assertThat(r.status()).isEqualTo("draft_ready");
+        assertThat(r.draft().approvedAmount()).isEqualByComparingTo("5000.00");
+    }
+
+    @Test
     void negarComMotivoGeraDraft() {
         Sinistro s = sinistro(SinistroStatus.EM_ANALISE);
         stubFound(s);
