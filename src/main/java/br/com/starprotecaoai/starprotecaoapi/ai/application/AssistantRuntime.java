@@ -11,11 +11,12 @@ import reactor.core.publisher.Flux;
 public interface AssistantRuntime {
 
     /**
-     * Responde à mensagem do usuário em streaming (token a token), executando tools do catálogo sob o escopo
-     * congelado. Só o texto narrado sai por aqui; os dados estruturados das tools vão no payload auditado.
+     * Responde à mensagem do usuário em streaming, executando tools do catálogo sob o escopo congelado.
+     * O stream é tipado: {@code Token} (narração, chunk a chunk), {@code Tool} (payload estruturado de cada
+     * tool bem-sucedida, na ordem em que foi chamada) e um {@code Done} final. Ver {@link AiSseEvent}.
      *
      * @param conversationId id opaco da conversa (do cliente) para continuidade multi-turn efêmera;
      *                       {@code null}/vazio ⇒ single-turn sem histórico.
      */
-    Flux<String> stream(AiRequestScope scope, String conversationId, String userMessage);
+    Flux<AiSseEvent> stream(AiRequestScope scope, String conversationId, String userMessage);
 }

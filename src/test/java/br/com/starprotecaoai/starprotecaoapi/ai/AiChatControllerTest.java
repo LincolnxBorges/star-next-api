@@ -3,9 +3,11 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.api.AiChatController;
 import br.com.starprotecaoai.starprotecaoapi.ai.api.dto.AiChatRequest;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiScopeFactory;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,26 @@ class AiChatControllerTest {
         // escopo capturado com a unidade do path (nunca tenant-wide na v1) e delegado ao runtime
         verify(scopeFactory).capture(user, unitId, false);
         verify(runtime).stream(eq(scope), isNull(), eq("como está meu funil?"));
+    }
+
+    @Test
+    void assinaOFluxTipadoDoRuntimeSemQuebrar() {
+        // Contrato F0: o runtime devolve Token/Tool/Done — a tradução para frames SSE está provada em
+        // AiChatSseMappingTest; aqui só garante que a subscrição consome os três tipos e completa.
+        UUID tenantId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        CustomUserDetails user = new CustomUserDetails(
+                UUID.randomUUID(), "m@x.com", "", tenantId, "MANAGER", List.of(unitId), true, false);
+        AiRequestScope scope = new AiRequestScope(tenantId, unitId, ScopeKind.UNIT, user.getUserId(), "MANAGER", null);
+
+        when(scopeFactory.capture(user, unitId, false)).thenReturn(scope);
+        when(runtime.stream(scope, "c-1", "e aí?")).thenReturn(Flux.just(
+                new AiSseEvent.Token("Seu funil "),
+                new AiSseEvent.Tool("resumo_do_funil", ToolNature.READ, "{\"total\":12}"),
+                new AiSseEvent.Done("c-1")));
+
+        assertThat(controller.chat(tenantId, unitId, new AiChatRequest("e aí?", "c-1"), user)).isNotNull();
+        verify(runtime).stream(scope, "c-1", "e aí?");
     }
 
     @Test

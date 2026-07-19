@@ -2,12 +2,11 @@ package br.com.starprotecaoai.starprotecaoapi.ai.api;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.api.dto.AiChatRequest;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiScopeFactory;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,8 +29,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Endpoint de chat do assistente, SSE (streaming token a token). Fino: captura e VALIDA o escopo na thread
- * do request (via {@link AiScopeFactory}), abre o {@link SseEmitter} e assina o {@code Flux} do runtime.
+ * Endpoint de chat do assistente, SSE. Fino: captura e VALIDA o escopo na thread do request (via
+ * {@link AiScopeFactory}), abre o {@link SseEmitter} e assina o {@code Flux} do runtime, traduzindo cada
+ * {@link AiSseEvent} num frame SSE <b>nomeado</b> ({@code token} | {@code tool} | {@code done}) — o front
+ * roteia o render pelo campo {@code event:}.
  *
  * <p>Gateado por {@code @ConditionalOnExpression(hasText api-key)}: sem chave, o controller não existe (404) —
  * o front esconde o chat. A rota é unit-scoped na v1; visão tenant-wide (OWNER/ADMIN) fica para depois.
@@ -45,8 +46,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class AiChatController {
 
     private static final long SSE_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(120);
-    // Só serializa String de token → sem módulos. Cada token vai JSON-encodado (ver encodeToken).
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final TenantAccessValidator tenantAccessValidator;
     private final AiScopeFactory scopeFactory;
@@ -70,7 +69,7 @@ public class AiChatController {
         AtomicBoolean finished = new AtomicBoolean(false);
         Disposable subscription = assistantRuntime.stream(scope, request.conversationId(), request.message())
                 .subscribe(
-                        token -> sendToken(emitter, token, finished),
+                        event -> sendEvent(emitter, event, finished),
                         error -> finishOnce(finished, () -> emitter.completeWithError(error)),
                         () -> finishOnce(finished, emitter::complete));
 
@@ -84,11 +83,20 @@ public class AiChatController {
         return emitter;
     }
 
-    private void sendToken(SseEmitter emitter, String token, AtomicBoolean finished) {
+    /**
+     * Escreve UM evento nomeado no stream. O {@code data()} do evento já é JSON pronto (o front faz
+     * {@code JSON.parse}), por isso vai como {@code TEXT_PLAIN} — assim o Spring não o re-serializa (o que
+     * viraria double-encode). O framing é seguro porque todo {@code data()} é JSON de uma linha só.
+     */
+    static void sendEvent(SseEmitter emitter, AiSseEvent event, AtomicBoolean finished) {
+        // Um 'tool' que chegue depois de um timeout/erro daria IllegalStateException no emitter já fechado.
+        if (finished.get()) {
+            return;
+        }
         try {
-            // JSON-encoda o token: um token com '\n' (markdown/listas) sem encode quebraria o framing SSE
-            // (linhas sem prefixo 'data:'). O front faz JSON.parse de cada data. Ver AiChatController.encodeToken.
-            emitter.send(encodeToken(token));
+            emitter.send(SseEmitter.event()
+                    .name(event.name())
+                    .data(event.data(), MediaType.TEXT_PLAIN));
         } catch (Exception e) {
             finishOnce(finished, () -> emitter.completeWithError(e));
         }
@@ -96,11 +104,7 @@ public class AiChatController {
 
     /** Serializa o token como string JSON (escapa '\n' → uma linha). Público para teste isolado. */
     public static String encodeToken(String token) {
-        try {
-            return JSON.writeValueAsString(token);
-        } catch (JsonProcessingException e) {
-            return "\"\""; // token vazio seguro; nunca deixa a serialização derrubar o stream
-        }
+        return new AiSseEvent.Token(token).data();
     }
 
     /** Garante que o emitter seja finalizado UMA vez (evita corrida timeout×erro×complete). */

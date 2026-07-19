@@ -79,6 +79,13 @@ public class GatewayToolCallback implements ToolCallback {
         }
         ToolResult result = gateway.invoke(scope, tool.spec().name(), toolInput);
         if (result.isSuccess()) {
+            // Espelha o payload JÁ ESCOPADO para o SSE, ANTES de devolvê-lo ao modelo — assim o front recebe o
+            // event 'tool' na ordem em que a tool foi chamada (card inline entre os tokens de narração).
+            // Nada novo é exposto: é o mesmo dado que o modelo ia narrar. DENIED/ERROR não emitem (o modelo narra).
+            if (context.get(AiToolContextKeys.EVENT_SINK) instanceof AiToolEventEmitter events) {
+                events.emit(new AiSseEvent.Tool(
+                        tool.spec().name(), tool.spec().nature(), result.payloadJson()));
+            }
             return result.payloadJson();
         }
         // DENIED/ERROR: devolve a recusa curta e genérica ao modelo (sem detalhe interno).

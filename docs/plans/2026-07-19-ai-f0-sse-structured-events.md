@@ -3,7 +3,10 @@
 > **Tipo:** plano de implementação (backend). **Escopo:** SÓ transporte — expor pelo SSE os payloads estruturados
 > que as tools já produzem. **NÃO** muda tools, gateway, RBAC, escopo, auditoria nem o catálogo.
 > **Contexto:** ver `docs/ai-assistant-module.md` §4 (o gap) e §6 (os shapes). Esta spec é o "como" da F0.
-> **Estado:** proposta, ainda não implementada. Branch alvo: a mesma do módulo (`feat/ai-assistant-module`) ou uma nova.
+> **Estado:** ✅ **IMPLEMENTADO** em 2026-07-19, na branch do módulo (`feat/ai-assistant-module`). Build all-green.
+> Desvio único vs. a spec: o teste de controller virou `ai/api/AiChatSseMappingTest` (a `ResponseBodyEmitter.Handler`
+> do Spring é package-private, então o mapeamento é testado direto em `AiChatController.sendEvent` com o emitter
+> mockado, e não via subscrição ponta-a-ponta).
 
 ---
 

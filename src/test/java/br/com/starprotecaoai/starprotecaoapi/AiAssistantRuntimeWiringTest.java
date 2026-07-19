@@ -1,9 +1,11 @@
 package br.com.starprotecaoai.starprotecaoapi;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.ai.infrastructure.SpringAiAssistantRuntime;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -28,6 +30,7 @@ import reactor.core.publisher.Flux;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -58,14 +61,34 @@ class AiAssistantRuntimeWiringTest {
         AiRequestScope scope = new AiRequestScope(UUID.randomUUID(), UUID.randomUUID(),
                 ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null);
 
-        String content = runtime.stream(scope, null, "como está meu funil?")
+        List<AiSseEvent> events = runtime.stream(scope, null, "como está meu funil?")
                 .collectList()
-                .map(list -> String.join("", list))
                 .block(Duration.ofSeconds(30));
+
+        assertThat(events).isNotNull();
+        String content = events.stream()
+                .filter(AiSseEvent.Token.class::isInstance)
+                .map(e -> ((AiSseEvent.Token) e).text())
+                .collect(Collectors.joining());
 
         // O fake pede resumo_do_funil (tool real, roda contra o DB vazio → zeros) e, após o resultado, responde.
         // Se o texto final chegou, o loop de tools completou: factory→GatewayToolCallback→gateway→tool→resposta.
         assertThat(content).contains("funil resumido");
+
+        // F0: o payload estruturado da tool também sai pelo stream (é o que o front renderiza como card).
+        AiSseEvent.Tool toolEvent = events.stream()
+                .filter(AiSseEvent.Tool.class::isInstance)
+                .map(AiSseEvent.Tool.class::cast)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("nenhum evento 'tool' no stream: " + events));
+        assertThat(toolEvent.tool()).isEqualTo("resumo_do_funil");
+        assertThat(toolEvent.nature()).isEqualTo(ToolNature.READ);
+        assertThat(toolEvent.payloadJson()).startsWith("{");
+        assertThat(toolEvent.data()).contains("\"payload\":{"); // embutido verbatim, sem double-encode
+
+        // O 'done' fecha o turno e é sempre o ÚLTIMO evento.
+        assertThat(events.getLast()).isInstanceOf(AiSseEvent.Done.class);
+        assertThat(events.getLast().data()).isEqualTo("{\"conversationId\":null}");
     }
 
     @TestConfiguration

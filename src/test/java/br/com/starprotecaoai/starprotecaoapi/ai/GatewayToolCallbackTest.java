@@ -1,8 +1,10 @@
 package br.com.starprotecaoai.starprotecaoapi.ai;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolContextKeys;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolEventEmitter;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.GatewayToolCallback;
@@ -17,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -42,12 +46,21 @@ class GatewayToolCallbackTest {
     private final AiToolAuditor auditor = mock(AiToolAuditor.class);
     private final GatewayToolCallback callback = new GatewayToolCallback(new StubTool(), gateway, auditor);
 
+    private final List<AiSseEvent.Tool> emitted = new ArrayList<>();
+
     private ToolContext ctx(AtomicInteger rounds) {
+        return ctx(rounds, null);
+    }
+
+    private ToolContext ctx(AtomicInteger rounds, AiToolEventEmitter events) {
         Map<String, Object> map = new HashMap<>();
         map.put(AiToolContextKeys.SCOPE, new AiRequestScope(
                 UUID.randomUUID(), UUID.randomUUID(), ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null));
         if (rounds != null) {
             map.put(AiToolContextKeys.ROUNDS, rounds);
+        }
+        if (events != null) {
+            map.put(AiToolContextKeys.EVENT_SINK, events);
         }
         return new ToolContext(map);
     }
@@ -90,6 +103,43 @@ class GatewayToolCallbackTest {
         verify(gateway, times(5)).invoke(any(), eq("probe"), any());
         // a recusa por teto (cenário de abuso) é auditada, com o escopo disponível
         verify(auditor).record(any(), eq("probe"), eq(AiInvocationOutcome.DENIED), any(Long.class), any());
+    }
+
+    @Test
+    void sucessoEspelhaOPayloadEstruturadoNoSink() {
+        when(gateway.invoke(any(), eq("probe"), any()))
+                .thenReturn(ToolResult.success("probe", "{\"total\":12}"));
+
+        String out = callback.call("{}", ctx(new AtomicInteger(), emitted::add));
+
+        assertThat(out).isEqualTo("{\"total\":12}"); // o modelo continua recebendo o mesmo payload
+        assertThat(emitted).singleElement().satisfies(event -> {
+            assertThat(event.tool()).isEqualTo("probe");
+            assertThat(event.nature()).isEqualTo(ToolNature.READ);
+            assertThat(event.payloadJson()).isEqualTo("{\"total\":12}");
+        });
+    }
+
+    @Test
+    void recusaEErroNaoEmitemEventoDeTool() {
+        // DENIED/ERROR não viram card no front — o modelo NARRA a recusa (mantém a UX guiada).
+        when(gateway.invoke(any(), eq("probe"), any()))
+                .thenReturn(ToolResult.denied("probe", "Você não tem permissão para esta ação."))
+                .thenReturn(ToolResult.error("probe", "Não consegui completar essa ação."));
+        ToolContext context = ctx(new AtomicInteger(), emitted::add);
+
+        assertThat(callback.call("{}", context)).contains("permissão");
+        assertThat(callback.call("{}", context)).contains("Não consegui");
+        assertThat(emitted).isEmpty();
+    }
+
+    @Test
+    void semSinkNoContextoEhNoOpSemQuebrar() {
+        // Eval harness, testes e chamadas não-SSE não injetam o sink — a tool tem de rodar igual.
+        when(gateway.invoke(any(), eq("probe"), any())).thenReturn(ToolResult.success("probe", "{\"ok\":1}"));
+
+        assertThat(callback.call("{}", ctx(new AtomicInteger()))).isEqualTo("{\"ok\":1}");
+        assertThat(emitted).isEmpty();
     }
 
     @Test

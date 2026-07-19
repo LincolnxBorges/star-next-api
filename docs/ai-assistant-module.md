@@ -33,7 +33,7 @@ Dois princípios que moldam o frontend inteiro:
 │ Frontend │ ───────────────────────▶ │ AiChatController │  valida tenant do path vs JWT
 │  (chat)  │   {message,convId?}      └────────┬─────────┘  captura+congela o AiRequestScope
 │          │ ◀───────────────────────          │            (tenantId/unitId/role/sellerId do JWT, NUNCA do corpo)
-└─────────┘   SSE: tokens de texto            ▼
+└─────────┘   SSE: token/tool/done              ▼
                                      ┌──────────────────────┐
                                      │ SpringAiAssistantRuntime │  carrega histórico efêmero (convId)
                                      │  (Spring AI ChatClient)  │  monta prompt: system + histórico + msg
@@ -86,62 +86,69 @@ Content-Type: application/json
 
 ### Resposta — Server-Sent Events (streaming)
 
-O corpo é um stream SSE. **Cada evento `data:` é uma _string JSON_** (um "token" de texto do modelo). O front faz
-`JSON.parse` de cada `data:` e **concatena** para formar a narração em **markdown**, renderizada token-a-token.
+O corpo é um stream SSE de **eventos nomeados** (campo `event:`). Três tipos; **todo `data:` é JSON** — o front
+sempre faz `JSON.parse(data)` e **roteia pelo `event:`**:
 
 ```
-data: "Seu "
-data: "funil "
-data: "essa semana: **5 cotações**"
-data: "..."
+event: token
+data: "Seu funil "
+
+event: token
+data: "essa semana: **12 cotações**"
+
+event: tool
+data: {"tool":"resumo_do_funil","nature":"READ","payload":{"period":"semana","total":12,"byStatus":{"PENDING":5}}}
+
+event: done
+data: {"conversationId":"c-8f3a..."}
 ```
 
-Por que JSON-encodado: um token pode conter `\n` (markdown/listas). Sem o encode, a quebra de linha quebraria o
-framing do SSE. **Sempre `JSON.parse(event.data)`** — nunca use `event.data` cru.
+| `event:` | `data:` | O que o front faz |
+|---|---|---|
+| `token` | **string JSON** — um chunk de narração em markdown | `JSON.parse` e **concatena** (render incremental) |
+| `tool` | `{tool, nature, payload}` | `registry[tool].render(payload, nature)` — card (READ) ou CTA de confirmação (DRAFT) |
+| `done` | `{conversationId}` | fixa a conversa (multi-turn) e encerra o turno |
 
+- **`token` é JSON-encodado** porque um chunk pode conter `\n` (markdown/listas); sem encode a quebra de linha
+  quebraria o framing do SSE. **Nunca use `data` cru.**
+- **`payload` é o result da tool verbatim** — os shapes de §6, sem re-encode. Se `payload.truncated === true`,
+  o gateway cortou um resultado grande: mostre "refine o pedido", não um card quebrado.
+- **Um único tipo `tool`** (não `tool_result`/`draft`/`navigate` separados): o front tem um registry
+  `tool → renderer`, então tool nova **não** exige tipo de evento novo.
+- **Recusas não viram `event: tool`.** `DENIED`/`ERROR` (quota, timeout, sem permissão) o **modelo narra** em
+  texto — mantém a UX guiada. *(Um `event: notice` para banner de quota fica para depois.)*
 - **Timeout do SSE:** 120s (`SSE_TIMEOUT_MS`). O front deve tratar o encerramento (completo/erro/timeout).
 - **Cancelamento:** se o cliente desconecta, o backend descarta a subscription (para o loop de tools e o custo).
-  O front deve fechar o `EventSource`/stream ao trocar de pergunta ou sair da tela.
-- Arquivos: `ai/api/AiChatController.java`, `ai/api/dto/AiChatRequest.java`.
+  O front deve fechar o stream ao trocar de pergunta ou sair da tela.
+- **O `EventSource` nativo não serve** (só GET; este endpoint é POST + corpo). Leia o corpo como stream
+  (`fetch` + `ReadableStream`/`TextDecoder`) e parseie os frames SSE à mão, olhando o campo `event:`.
+- Arquivos: `ai/api/AiChatController.java`, `ai/application/AiSseEvent.java`, `ai/api/dto/AiChatRequest.java`.
 
 ---
 
-## 4. ⚠️ Gap crítico de integração — LEIA ANTES DE FASEAR O FRONT
+## 4. ✅ F0 entregue — os payloads estruturados atravessam o SSE
 
-**Hoje o SSE transmite APENAS o texto narrado pelo modelo.** Os **payloads estruturados das tools** (os JSONs de
-`FunnelResult`, os `Draft` de conversão/pagamento, o `NavegarResult` com `target`+`id`, etc.) **NÃO são enviados
-ao cliente** — eles vão para o **modelo** (que narra por cima) e para a **auditoria** (`ai_tool_invocation`), mas
-**não atravessam o SSE**.
+> **Histórico:** até a F0, o SSE transmitia **apenas** o texto narrado; os payloads das tools iam só para o modelo
+> e para a auditoria. O front não conseguia renderizar card, dialog pré-preenchido nem navegação. **Isso mudou.**
 
-Consequência prática: **com o contrato atual, o front só recebe texto.** Ele **não tem** os dados estruturados para:
+O `event: tool` (§3) entrega o **`ToolResult.payloadJson` verbatim** — o mesmo JSON que o gateway já produzia,
+agora também espelhado ao cliente. Com ele o front consegue:
 
-- renderizar **cards/tabelas determinísticos** (o modelo diz "5 cotações", mas o front não recebe o `byStatus`);
-- abrir um **dialog de confirmação pré-preenchido** (não recebe o `Draft` com `quotationId`/`confirmVia`);
-- **navegar** (não recebe `target`+`id`).
+- **cards/tabelas determinísticos** — recebe o `byStatus`, não só o "12 cotações" do texto;
+- **dialog de confirmação pré-preenchido** — recebe o `Draft` com `quotationId`/`confirmVia`;
+- **navegar** — recebe `target`+`id`.
 
-### Decisão de arquitetura que a fase F0 do front precisa destravar
+**Invariante de segurança:** o `payload` é o resultado **já escopado** (rodou sob o `EffectiveScope` do
+solicitante) — exatamente o dado que o modelo ia narrar, só que estruturado. **Nenhum dado novo é exposto**;
+nada cross-tenant. F0 é **transporte, não autorização**.
 
-Para o front renderizar tool-cards, draft-and-confirm e navegação (o valor real do módulo), o **backend precisa
-emitir eventos SSE estruturados** além dos tokens de texto. **Contrato final** (especificado em detalhe no plano
-`docs/plans/2026-07-19-ai-f0-sse-structured-events.md`) — **eventos SSE nomeados**, com um **único evento `tool`**
-que subsome cards/drafts/navegação (o front roteia o render por um registry `tool → renderer`):
+**Como funciona (backend):** o `GatewayToolCallback` empurra um `AiSseEvent.Tool` num `Sinks.Many` no `SUCCESS`
+(e só nele); o `SpringAiAssistantRuntime` **mescla** esse canal com os tokens de narração via `Flux.merge` e
+fecha com `Done`. O merge serializa o `onNext` para o assinante único (o controller) — a escrita no `SseEmitter`
+sai de uma thread por vez, mesmo com a tool rodando noutra thread. Sem sink no `ToolContext` (eval, testes,
+chamadas não-SSE) a emissão é **no-op**.
 
-```
-event: token   data: "texto..."                                             // narração (como hoje)
-event: tool    data: {"tool":"resumo_do_funil","nature":"READ","payload":{...FunnelResult...}}
-event: tool    data: {"tool":"converter_cotacao","nature":"DRAFT","payload":{"status":"draft_ready","draft":{...,"confirmVia":"ChangeQuotationStatusDialog"}}}
-event: tool    data: {"tool":"navegar","nature":"READ","payload":{"status":"resolved","target":"contract","id":"...","label":"Contrato 2026-0147"}}
-event: done    data: {"conversationId":"c-8f3a..."}
-```
-
-Os **shapes dos `payload` já existem e estão estáveis** (§6) — o `ToolGateway` já produz o `ToolResult.payloadJson`.
-O trabalho de F0 é **surfá-los pelo SSE** (mesclar um canal de eventos de tool à narração no `SpringAiAssistantRuntime`
-+ `AiChatController`), e o front consumi-los por `event:` nomeado. **Enquanto F0 não existir, o front consegue apenas
-o chat de texto (F1).** Ver o plano F0 para o desenho backend (Reactor `Sinks`+`merge`), concorrência, testes e
-consumo no front.
-
-> **Resumo para o planejador de estórias:** trate "expor eventos estruturados no SSE" como **pré-requisito de
-> backend (F0)** das fases de renderização de tool (F2+). Sem ele, só dá para entregar o chat de texto puro.
+Desenho completo, concorrência e edge cases: `docs/plans/2026-07-19-ai-f0-sse-structured-events.md`.
 
 ---
 
@@ -336,8 +343,9 @@ Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa tran
 | Timeout do SSE | 120s | stream encerra | tratar `onTimeout`/erro do stream |
 | Timeout por tool | 30s | tool ERROR | narra "a ação demorou demais…" |
 
-**Importante:** quota/erros/recusas hoje chegam ao front **como narração de texto** (o modelo explica). Se F0
-expuser eventos estruturados, considere um `event: error`/`event: denied` para o front reagir (ex.: banner de quota).
+**Importante:** quota/erros/recusas chegam ao front **como narração de texto** (o modelo explica) — invocações
+`DENIED`/`ERROR` **não** emitem `event: tool`. Um `event: notice` para o front reagir com banner (ex.: quota)
+fica para uma iteração futura.
 
 ---
 
@@ -355,9 +363,9 @@ fronteira de segurança** (a barreira real é o catálogo/gateway). O front pode
 
 | Estado | Origem | UX sugerida |
 |---|---|---|
-| Streaming de texto | tokens SSE | render markdown incremental + indicador "digitando" |
-| Tool-card (READ) | `tool_result` (pós-F0) | card/tabela determinística a partir do JSON |
-| Draft (DRAFT) | `draft` (pós-F0) | abrir `confirmVia` pré-preenchido → confirmar → PUT status |
+| Streaming de texto | `event: token` | render markdown incremental + indicador "digitando" |
+| Tool-card (READ) | `event: tool`, `nature:"READ"` | card/tabela determinística a partir do `payload` |
+| Draft (DRAFT) | `event: tool`, `nature:"DRAFT"`, `payload.status="draft_ready"` | abrir `confirmVia` pré-preenchido → confirmar → PUT status |
 | Desambiguação | `cliente_360`/`navegar` (`needs_disambiguation`) | seletor de candidatos → reenvia a escolha |
 | Navegação | `navegar` (`resolved`) | mapear `target`+`id` → rota e navegar |
 | Recusa/`not_found`/`cannot_x` | narração (e/ou evento) | mensagem clara + oferecer alternativa |
@@ -368,15 +376,15 @@ fronteira de segurança** (a barreira real é o catálogo/gateway). O front pode
 
 ## 12. Faseamento sugerido do frontend (base para as estórias)
 
-> Ordem pensada para entregar valor cedo e destravar o resto. **F0 é pré-requisito de backend** das fases de tool.
+> Ordem pensada para entregar valor cedo e destravar o resto. **F0 (backend) já está entregue** — F2+ estão livres.
 
-- **F0 — (backend) Eventos SSE estruturados.** Surfar `tool_result` / `draft` / `navigate` / `done(conversationId)`
-  além dos tokens de texto (§4). Sem isso, só F1 é possível. *Entregável: contrato de eventos + shapes já definidos aqui.*
+- **F0 — (backend) Eventos SSE estruturados. ✅ FEITO.** O SSE emite `token` / `tool` / `done` nomeados (§3, §4);
+  o `payload` de cada tool bem-sucedida chega verbatim ao front. *Contrato de wire e shapes: §3 e §6.*
 - **F1 — Shell do chat + streaming de texto + chips por papel.** Abrir o SSE, render markdown token-a-token,
   chips de sugestão filtrados por RBAC (§5/§7), esconder o chat se o endpoint for 404 (§3), tratar timeout/erro (§9).
-- **F2 — Tool-cards de leitura.** Renderizar os READ determinísticos a partir do `tool_result`:
+- **F2 — Tool-cards de leitura.** Renderizar os READ determinísticos a partir do `payload` do `event: tool`:
   `resumo_do_funil`, `saude_financeira`, `inadimplentes`, `indice_de_sinistralidade`, `oportunidades`, `briefing_do_dia`.
-- **F3 — Draft-and-confirm.** Consumir `draft` → abrir o `confirmVia` pré-preenchido → confirmar → chamar o PUT
+- **F3 — Draft-and-confirm.** Consumir o `event: tool` de `nature:"DRAFT"` → abrir o `confirmVia` pré-preenchido → confirmar → chamar o PUT
   status de sempre: `converter_cotacao`, `registrar_pagamento`, `avancar_status_sinistro` (§6). Reusa dialogs existentes.
 - **F4 — Contexto rápido.** `cliente_360` (view 360 + desambiguação) e `navegar` (resolve→rota, com desambiguação).
 - **F5 — Multi-turn + polimento.** `conversationId` (§8), sugestão de próximo passo pós-resposta, UX de quota/erros,
@@ -392,6 +400,7 @@ de confirmação** — insumo direto para escrever uma estória por tool dentro 
 | Peça | Arquivo |
 |---|---|
 | Endpoint SSE | `ai/api/AiChatController.java` |
+| Eventos do stream (token/tool/done) | `ai/application/AiSseEvent.java`, `ai/application/AiToolEventEmitter.java` |
 | DTO de request | `ai/api/dto/AiChatRequest.java` |
 | Captura/validação de escopo | `ai/application/AiScopeFactory.java`, `ai/domain/AiRequestScope.java`, `ai/domain/EffectiveScope.java` |
 | Runtime (Spring AI) | `ai/infrastructure/SpringAiAssistantRuntime.java`, `ai/application/AssistantRuntime.java` |

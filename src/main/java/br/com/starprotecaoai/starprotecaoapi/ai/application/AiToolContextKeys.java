@@ -15,4 +15,10 @@ public final class AiToolContextKeys {
 
     /** Contador mutável de rodadas de tool por turno (teto hard — o Spring AI 2.0 não tem max-iterations). */
     public static final String ROUNDS = "ai.tool.rounds";
+
+    /**
+     * {@link AiToolEventEmitter} — emissor dos payloads estruturados de tool para o SSE.
+     * Ausente ⇒ a tool não emite nada (eval/testes/chamadas não-SSE).
+     */
+    public static final String EVENT_SINK = "ai.event.sink";
 }
