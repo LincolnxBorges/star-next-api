@@ -122,20 +122,23 @@ Consequência prática: **com o contrato atual, o front só recebe texto.** Ele 
 ### Decisão de arquitetura que a fase F0 do front precisa destravar
 
 Para o front renderizar tool-cards, draft-and-confirm e navegação (o valor real do módulo), o **backend precisa
-emitir eventos SSE estruturados** além dos tokens de texto. Recomendação (nomear os eventos SSE):
+emitir eventos SSE estruturados** além dos tokens de texto. **Contrato final** (especificado em detalhe no plano
+`docs/plans/2026-07-19-ai-f0-sse-structured-events.md`) — **eventos SSE nomeados**, com um **único evento `tool`**
+que subsome cards/drafts/navegação (o front roteia o render por um registry `tool → renderer`):
 
 ```
-event: token         data: "texto..."                         // narração (como hoje)
-event: tool_result   data: {"tool":"resumo_do_funil","payload":{...FunnelResult...}}
-event: draft         data: {"tool":"converter_cotacao","draft":{...Draft..., "confirmVia":"ChangeQuotationStatusDialog"}}
-event: navigate      data: {"target":"contract","id":"...","label":"Contrato 2026-0147"}
-event: done          data: {"conversationId":"c-8f3a..."}
+event: token   data: "texto..."                                             // narração (como hoje)
+event: tool    data: {"tool":"resumo_do_funil","nature":"READ","payload":{...FunnelResult...}}
+event: tool    data: {"tool":"converter_cotacao","nature":"DRAFT","payload":{"status":"draft_ready","draft":{...,"confirmVia":"ChangeQuotationStatusDialog"}}}
+event: tool    data: {"tool":"navegar","nature":"READ","payload":{"status":"resolved","target":"contract","id":"...","label":"Contrato 2026-0147"}}
+event: done    data: {"conversationId":"c-8f3a..."}
 ```
 
-Os **shapes desses payloads já existem e estão estáveis** (§6) — o `ToolGateway` já produz o `ToolResult.payloadJson`.
-O trabalho de F0 é **surfá-los pelo SSE** (um pequeno canal paralelo à narração no `SpringAiAssistantRuntime` +
-`AiChatController`) e o front consumi-los por tipo de evento. **Enquanto isso não existir, o front consegue apenas
-o chat de texto (F1).** Este documento descreve os shapes para que F0 e as fases seguintes sejam desenhadas juntas.
+Os **shapes dos `payload` já existem e estão estáveis** (§6) — o `ToolGateway` já produz o `ToolResult.payloadJson`.
+O trabalho de F0 é **surfá-los pelo SSE** (mesclar um canal de eventos de tool à narração no `SpringAiAssistantRuntime`
++ `AiChatController`), e o front consumi-los por `event:` nomeado. **Enquanto F0 não existir, o front consegue apenas
+o chat de texto (F1).** Ver o plano F0 para o desenho backend (Reactor `Sinks`+`merge`), concorrência, testes e
+consumo no front.
 
 > **Resumo para o planejador de estórias:** trate "expor eventos estruturados no SSE" como **pré-requisito de
 > backend (F0)** das fases de renderização de tool (F2+). Sem ele, só dá para entregar o chat de texto puro.
