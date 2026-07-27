@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.config;
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtAuthenticationFilter;
 import br.com.starprotecaoai.starprotecaoapi.shared.dto.ErrorResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -33,6 +34,15 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // Streaming (SSE do assistente de IA) faz o container RE-DESPACHAR a mesma requisição com
+                // DispatcherType.ASYNC ao final. Nesse re-despacho o SecurityContextHolderFilter não roda
+                // (já marcou FILTER_APPLIED no request) e, como somos STATELESS, não há nada para recarregar:
+                // o SecurityContextHolder do thread de dispatch está vazio. O AuthorizationFilter, que desde o
+                // Spring Security 6 filtra TODOS os dispatch types, então reprovava `anyRequest().authenticated()`
+                // e lançava AuthorizationDeniedException com a resposta já committed (stream já enviado).
+                // Autorizar ASYNC/ERROR aqui não afrouxa nada: o dispatch REQUEST original já passou por esta
+                // chain e pelo @PreAuthorize do handler, e nenhum cliente consegue emitir esses dispatches.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 // Só o GET de download de arquivo é público — restringir por método evita que um
                 // DELETE /files/{id} anônimo passe pela filter chain (hoje só barrado pelo @PreAuthorize).
                 .requestMatchers(HttpMethod.GET, "/api/v1/tenants/*/files/*").permitAll()
