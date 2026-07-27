@@ -1,8 +1,10 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.infrastructure;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSystemPrompt;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolCallbackFactory;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolContextKeys;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolEventEmitter;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ConversationStore;
@@ -21,7 +23,9 @@ import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,15 +74,23 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
     }
 
     @Override
-    public Flux<String> stream(AiRequestScope scope, String conversationId, String userMessage) {
+    public Flux<AiSseEvent> stream(AiRequestScope scope, String conversationId, String userMessage) {
+        // As tools rodam noutra thread (executor do gateway) — elas NÃO escrevem no emitter, empurram para este
+        // sink. O Flux.merge abaixo drena sink+tokens serializando o onNext para o assinante único (contrato
+        // Reactive Streams) ⇒ a escrita no SseEmitter sai de uma thread por vez, sem lock e sem framing corrompido.
+        Sinks.Many<AiSseEvent> toolSink = Sinks.many().unicast().onBackpressureBuffer();
+        AiToolEventEmitter events = event ->
+                toolSink.emitNext(event, Sinks.EmitFailureHandler.busyLooping(Duration.ofMillis(50)));
+
         Map<String, Object> toolContext = new HashMap<>();
         toolContext.put(AiToolContextKeys.SCOPE, scope);            // escopo congelado — nunca vai ao modelo
         toolContext.put(AiToolContextKeys.ROUNDS, new AtomicInteger()); // teto de rodadas por turno
+        toolContext.put(AiToolContextKeys.EVENT_SINK, events);      // ponte dos payloads estruturados p/ o SSE
 
         List<Message> history = toMessages(conversationStore.history(scope, conversationId));
         StringBuilder assistantBuffer = new StringBuilder(); // acumula a narração p/ virar histórico no fim
 
-        return chatClient.prompt()
+        Flux<AiSseEvent> tokens = chatClient.prompt()
                 .system(AiSystemPrompt.GUIDED)
                 .messages(history)          // turnos anteriores (efêmeros) antes da nova mensagem
                 .user(userMessage)
@@ -87,9 +99,20 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
                 .stream()
                 .content()
                 .doOnNext(assistantBuffer::append)
+                .<AiSseEvent>map(AiSseEvent.Token::new)
                 // Só persiste no COMPLETE (não em erro): par (usuário, assistente) coerente na conversa efêmera.
-                .doOnComplete(() -> conversationStore.append(
-                        scope, conversationId, userMessage, assistantBuffer.toString()));
+                .doOnComplete(() -> {
+                    conversationStore.append(scope, conversationId, userMessage, assistantBuffer.toString());
+                    // O merge só completa quando AMBAS as fontes completam: o fim do texto é o fim do turno,
+                    // logo é ele que fecha o sink (senão o stream ficaria pendurado até o timeout do SSE).
+                    toolSink.tryEmitComplete();
+                })
+                .doOnError(toolSink::tryEmitError)
+                .doOnCancel(toolSink::tryEmitComplete);
+
+        return Flux.merge(toolSink.asFlux(), tokens)
+                // 'done' só no caminho feliz (concatWith não emite se o upstream errar) — o front fixa a conversa.
+                .concatWith(Flux.just(new AiSseEvent.Done(conversationId)));
     }
 
     /** Turnos do store → mensagens do Spring AI (a costura com o framework mora só aqui). */
