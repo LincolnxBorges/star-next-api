@@ -1,0 +1,124 @@
+package br.com.starprotecaoai.starprotecaoapi.ai;
+
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolContextKeys;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.GatewayToolCallback;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ToolContext;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * {@link GatewayToolCallback} — a ponte ChatClient→gateway: fail-closed sem escopo e teto HARD de rodadas
+ * de tool por turno (o Spring AI 2.0 não tem max-iterations; o advisor recursaria sem limite).
+ */
+class GatewayToolCallbackTest {
+
+    private final ToolGateway gateway = mock(ToolGateway.class);
+    private final AiToolAuditor auditor = mock(AiToolAuditor.class);
+    private final GatewayToolCallback callback = new GatewayToolCallback(new StubTool(), gateway, auditor);
+
+    private ToolContext ctx(AtomicInteger rounds) {
+        Map<String, Object> map = new HashMap<>();
+        map.put(AiToolContextKeys.SCOPE, new AiRequestScope(
+                UUID.randomUUID(), UUID.randomUUID(), ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null));
+        if (rounds != null) {
+            map.put(AiToolContextKeys.ROUNDS, rounds);
+        }
+        return new ToolContext(map);
+    }
+
+    @Test
+    void semToolContextRecusaSemInvocarGateway() {
+        String out = callback.call("{}");
+        assertThat(out).contains("indisponível");
+        verify(gateway, times(0)).invoke(any(), any(), any());
+    }
+
+    @Test
+    void semEscopoNoContextoRecusa() {
+        String out = callback.call("{}", new ToolContext(Map.of("outra", "coisa")));
+        assertThat(out).contains("indisponível");
+        verify(gateway, times(0)).invoke(any(), any(), any());
+    }
+
+    @Test
+    void delegaAoGatewayQuandoTemEscopo() {
+        when(gateway.invoke(any(), eq("probe"), any())).thenReturn(ToolResult.success("probe", "{\"ok\":1}"));
+        String out = callback.call("{}", ctx(new AtomicInteger()));
+        assertThat(out).isEqualTo("{\"ok\":1}");
+        verify(gateway).invoke(any(), eq("probe"), any());
+    }
+
+    @Test
+    void tetoDeRodadasRecusaAlemDoLimiteSemInvocarGateway() {
+        when(gateway.invoke(any(), eq("probe"), any())).thenReturn(ToolResult.success("probe", "{}"));
+        AtomicInteger rounds = new AtomicInteger();
+        ToolContext context = ctx(rounds);
+
+        // 5 rodadas passam; a 6ª ABORTA (lança a exceção de teto → o manager do runtime a relança e o loop para).
+        for (int i = 0; i < 5; i++) {
+            assertThat(callback.call("{}", context)).isEqualTo("{}");
+        }
+
+        assertThatThrownBy(() -> callback.call("{}", context))
+                .isInstanceOf(AiToolRoundLimitException.class);
+        verify(gateway, times(5)).invoke(any(), eq("probe"), any());
+        // a recusa por teto (cenário de abuso) é auditada, com o escopo disponível
+        verify(auditor).record(any(), eq("probe"), eq(AiInvocationOutcome.DENIED), any(Long.class), any());
+    }
+
+    @Test
+    void semContadorDeRodadasRecusaFailClosed() {
+        // ROUNDS ausente ⇒ o teto não existiria; fail-closed simétrico ao escopo ausente.
+        String out = callback.call("{}", ctx(null));
+        assertThat(out).contains("indisponível");
+        verify(gateway, times(0)).invoke(any(), any(), any());
+    }
+
+    // Stub mínimo de AiTool (params record vazio → schema à mão trivial).
+    private static final class StubTool implements AiTool {
+        @Override
+        public AiToolSpec spec() {
+            return new AiToolSpec("probe", "sonda", Set.of("MANAGER"),
+                    Set.of(ScopeKind.UNIT), ToolNature.READ, 8000, Duration.ofSeconds(5));
+        }
+
+        @Override
+        public Class<?> paramsType() {
+            return P.class;
+        }
+
+        @Override
+        public Object execute(EffectiveScope scope, Object params) {
+            return "unused"; // o gateway é mockado; nunca chega aqui
+        }
+
+        record P() {
+        }
+    }
+}

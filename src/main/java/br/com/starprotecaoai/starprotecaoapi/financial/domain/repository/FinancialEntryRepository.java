@@ -50,6 +50,29 @@ public interface FinancialEntryRepository extends JpaRepository<FinancialEntry, 
                                             @Param("start") OffsetDateTime start,
                                             @Param("end") OffsetDateTime end);
 
+    // Posição financeira de UM associado (cliente_360): [status, direction, sum(amount)] por combinação, sem janela
+    // de período (é um retrato acumulado). Escopo via contract.customer/contract.seller (FinancialEntry não tem
+    // customer/seller direto), como o ownedBySellerViaContract.
+    @Query("""
+            select fe.status, fe.direction, coalesce(sum(fe.amount), 0)
+            from FinancialEntry fe
+            where fe.unit.id = :unitId and fe.contract.customer.id = :customerId
+            group by fe.status, fe.direction
+            """)
+    List<Object[]> aggregateByCustomer(@Param("unitId") UUID unitId,
+                                       @Param("customerId") UUID customerId);
+
+    @Query("""
+            select fe.status, fe.direction, coalesce(sum(fe.amount), 0)
+            from FinancialEntry fe
+            where fe.unit.id = :unitId and fe.contract.customer.id = :customerId
+              and fe.contract.seller.id = :sellerId
+            group by fe.status, fe.direction
+            """)
+    List<Object[]> aggregateByCustomerAndSeller(@Param("unitId") UUID unitId,
+                                                @Param("customerId") UUID customerId,
+                                                @Param("sellerId") UUID sellerId);
+
     // Job diário: marca em lote os PENDENTE já vencidos. Não passa por evento/auditoria por lançamento (estado mecânico).
     // Bulk JPQL não dispara @UpdateTimestamp nem o optimistic locking (@Version), então updatedAt e version são bumpados à mão.
     @Modifying(clearAutomatically = true)

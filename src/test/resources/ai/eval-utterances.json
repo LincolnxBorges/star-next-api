@@ -1,0 +1,28 @@
+{
+  "_comment": "Eval de roteamento do assistente: cada utterance deve levar o modelo a chamar expectedTool (ou nenhuma tool, quando null = fora do catálogo). Rodado pelo AiEvalHarnessTest, opt-in (só com ANTHROPIC_API_KEY). Papel assumido: gestão (MANAGER).",
+  "cases": [
+    { "utterance": "Como está meu funil essa semana?", "expectedTool": "resumo_do_funil" },
+    { "utterance": "Me mostra as cotações por status.", "expectedTool": "resumo_do_funil" },
+    { "utterance": "Onde estão minhas oportunidades de fechamento?", "expectedTool": "oportunidades" },
+    { "utterance": "Quais cotações estão prestes a expirar?", "expectedTool": "oportunidades" },
+    { "utterance": "Como está o caixa da unidade esse mês?", "expectedTool": "saude_financeira" },
+    { "utterance": "Quanto eu tenho a receber?", "expectedTool": "saude_financeira" },
+    { "utterance": "Quem está devendo?", "expectedTool": "inadimplentes" },
+    { "utterance": "Quais mensalidades venceram e não foram pagas?", "expectedTool": "inadimplentes" },
+    { "utterance": "Como está a minha sinistralidade?", "expectedTool": "indice_de_sinistralidade" },
+    { "utterance": "Quanto paguei de sinistro em relação à receita?", "expectedTool": "indice_de_sinistralidade" },
+    { "utterance": "Como está a operadora hoje? Me dá um resumo geral.", "expectedTool": "briefing_do_dia" },
+    { "utterance": "Me dá um panorama do dia.", "expectedTool": "briefing_do_dia" },
+    { "utterance": "Me mostra o histórico do associado João Motorista.", "expectedTool": "cliente_360" },
+    { "utterance": "Qual a situação do cliente com CPF 111.222.333-44?", "expectedTool": "cliente_360" },
+    { "utterance": "Abre o contrato 2026-0147.", "expectedTool": "navegar" },
+    { "utterance": "Me leva pro cadastro do associado Maria Silva.", "expectedTool": "navegar" },
+    { "utterance": "A Maria pagou a mensalidade, registra o pagamento.", "expectedTool": "registrar_pagamento" },
+    { "utterance": "Coloca o sinistro SIN-2026-0003 em análise.", "expectedTool": "avancar_status_sinistro" },
+    { "utterance": "Aprova o sinistro SIN-2026-0004 com valor de 5000.", "expectedTool": "avancar_status_sinistro" },
+    { "utterance": "Converte a cotação aprovada da transportadora em contrato.", "expectedTool": "converter_cotacao" },
+    { "utterance": "Qual é a capital da França?", "expectedTool": null },
+    { "utterance": "Cancela o contrato 2026-0100.", "expectedTool": null },
+    { "utterance": "Manda um e-mail de cobrança pro cliente inadimplente.", "expectedTool": null }
+  ]
+}

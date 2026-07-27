@@ -93,4 +93,37 @@ public interface QuotationRepository extends JpaRepository<Quotation, UUID>, Jpa
     List<Object[]> countGroupedBySellerAndStatusForUnitInPeriod(@Param("unitId") UUID unitId,
                                                                  @Param("start") OffsetDateTime start,
                                                                  @Param("end") OffsetDateTime end);
+
+    // --- Oportunidades (tool de IA): APPROVED paradas (prontas p/ converter) + PENDING a expirar, por urgência.
+    // Índice parcial idx_quotations_expiring (V47) cobre unit_id + expires_at nos status quentes.
+
+    @Query("""
+            select q from Quotation q
+            where q.unit.id = :unitId
+              and q.expiresAt >= :now
+              and (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.APPROVED
+                   or (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.PENDING
+                       and q.expiresAt < :expiringBefore))
+            order by q.expiresAt asc
+            """)
+    List<Quotation> findOpportunitiesForUnit(@Param("unitId") UUID unitId,
+                                             @Param("now") OffsetDateTime now,
+                                             @Param("expiringBefore") OffsetDateTime expiringBefore,
+                                             Pageable pageable);
+
+    @Query("""
+            select q from Quotation q
+            where q.seller.id = :sellerId
+              and q.unit.id = :unitId
+              and q.expiresAt >= :now
+              and (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.APPROVED
+                   or (q.status = br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus.PENDING
+                       and q.expiresAt < :expiringBefore))
+            order by q.expiresAt asc
+            """)
+    List<Quotation> findOpportunitiesForSeller(@Param("sellerId") UUID sellerId,
+                                               @Param("unitId") UUID unitId,
+                                               @Param("now") OffsetDateTime now,
+                                               @Param("expiringBefore") OffsetDateTime expiringBefore,
+                                               Pageable pageable);
 }
