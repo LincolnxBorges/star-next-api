@@ -1,13 +1,13 @@
 {
   "info": {
     "name": "Star Protecao API",
-    "description": "Collection completa com auto-login, salvamento automático de IDs e testes em todos os endpoints.",
+    "description": "Collection completa com auto-login, salvamento automático de IDs e testes em todos os endpoints.\n\nCredenciais NÃO acompanham este arquivo: preencha authEmail/authPassword no seu Environment local do Postman (nunca nas variáveis da collection, que são versionadas). Use os valores de BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD do ambiente que você for testar.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "baseUrl",       "value": "http://localhost:8080" },
-    { "key": "authEmail",     "value": "admin@starprotecao.com.br" },
-    { "key": "authPassword",  "value": "Star@2026!" },
+    { "key": "authEmail",     "value": "" },
+    { "key": "authPassword",  "value": "" },
     { "key": "token",         "value": "" },
     { "key": "refreshToken",  "value": "" },
     { "key": "tokenExpiry",   "value": "0" },
