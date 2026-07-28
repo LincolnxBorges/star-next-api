@@ -77,8 +77,10 @@ jobs:
           JWT_SECRET: ci-only-secret-key-must-be-at-least-32-chars-long
           JWT_ACCESS_TOKEN_EXPIRATION: '900000'
           JWT_REFRESH_TOKEN_EXPIRATION: '604800000'
-          # openssl rand -base64 32 — valor fixo e público, só vale neste job efêmero
-          ENCRYPTION_KEY: Y2ktb25seS1lbmNyeXB0aW9uLWtleS0zMmJ5dGVz
+          # Precisa ser base64 de EXATAMENTE 32 bytes (AES-256) ou o EncryptionService
+          # aborta o boot. Aqui: base64 de 'ci-ephemeral-key-not-a-secret!!!'.
+          # Valor fixo e público de propósito — só vale neste job efêmero.
+          ENCRYPTION_KEY: Y2ktZXBoZW1lcmFsLWtleS1ub3QtYS1zZWNyZXQhISE=
           ANTHROPIC_API_KEY: ''
           APP_CORS_ALLOWED_ORIGINS: http://localhost:3000
           # Provisiona a conta-âncora do seed (que nasce inativa e sem credencial
