@@ -14,22 +14,6 @@ test.describe("Quotation Flow", () => {
 
   test.beforeAll(async ({ request }) => {
     ownerToken = await loginAsOwner(request);
-
-    // A cotação pública é distribuída por round-robin: sem nenhum vendedor na
-    // fila da unidade, a criação falha com 400. Num ambiente efêmero o banco
-    // nasce vazio, então a suite precisa garantir o próprio pré-requisito.
-    await request.post(
-      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/sellers`,
-      {
-        headers: authHeaders(ownerToken),
-        data: {
-          name: "Round Robin Seed",
-          email: `roundrobin.seed.${Date.now()}@example.com`,
-          password: "Test123456",
-          cargo: "Vendedor",
-        },
-      }
-    );
   });
 
   test("lookup veículo com LEVE retorna NORMAL como VehicleCategory", async ({ request }) => {
@@ -62,6 +46,9 @@ test.describe("Quotation Flow", () => {
   });
 
   test("cotação pública (landing) cria e distribui por round-robin", async ({ request }) => {
+    // O endpoint revalida a placa do payload via PowerCRM antes de criar a
+    // cotação, então também depende de credencial externa.
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/quotations`,
       {
