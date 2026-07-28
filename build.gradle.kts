@@ -36,6 +36,8 @@ extra["springAiVersion"] = "2.0.0"
 dependencies {
     implementation(platform("software.amazon.awssdk:bom:${property("awsSdkVersion")}"))
     implementation("software.amazon.awssdk:s3")
+    // Health check do Fly (bluegreen) e smoke test de produção dependem de /actuator/health.
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-rest")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
