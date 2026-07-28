@@ -1,5 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsSeller, authHeaders } from "./helpers";
+import {
+  API_URL,
+  TENANT_ID,
+  UNIT_ID,
+  SKIP_WITHOUT_EXTERNAL_APIS,
+  loginAsOwner,
+  loginAsSeller,
+  authHeaders,
+} from "./helpers";
 
 test.describe("Quotation Flow", () => {
   let ownerToken: string;
@@ -9,6 +17,7 @@ test.describe("Quotation Flow", () => {
   });
 
   test("lookup veículo com LEVE retorna NORMAL como VehicleCategory", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
       {
@@ -23,6 +32,7 @@ test.describe("Quotation Flow", () => {
   });
 
   test("lookup veículo inexistente retorna erro amigável", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
       {
@@ -36,6 +46,9 @@ test.describe("Quotation Flow", () => {
   });
 
   test("cotação pública (landing) cria e distribui por round-robin", async ({ request }) => {
+    // O endpoint revalida a placa do payload via PowerCRM antes de criar a
+    // cotação, então também depende de credencial externa.
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/quotations`,
       {

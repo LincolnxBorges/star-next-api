@@ -5,6 +5,9 @@ export default defineConfig({
   timeout: 30000,
   retries: 0,
   use: {
-    baseURL: process.env.API_URL ?? "https://api.starprotecaoai.com.br",
+    // Default LOCAL de propósito: a suite cria sellers, cotações e contratos.
+    // Apontá-la para produção escreveria dados reais. O ambiente efêmero do CI
+    // (e o docker-compose local) sobem em localhost:8080.
+    baseURL: process.env.API_URL ?? "http://localhost:8080",
   },
 });

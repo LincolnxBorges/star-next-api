@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsPlatformAdmin, authHeaders } from "./helpers";
+import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsPlatformAdmin, authHeaders, SKIP_WITHOUT_EXTERNAL_APIS } from "./helpers";
 
 test.describe("Upload", () => {
   test("upload de arquivo retorna URL proxy", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const token = await loginAsOwner(request);
     const res = await request.post(
       `${API_URL}/api/v1/tenants/${TENANT_ID}/files`,
@@ -88,15 +89,28 @@ test.describe("Public Landing", () => {
 });
 
 test.describe("Email", () => {
+  // Este teste bate na API real da Resend e ENVIA um e-mail de verdade. Fica
+  // desligado por padrão: rodá-lo no CI dispararia um envio a cada PR, e a
+  // chave nunca pode viver no repositório. Para exercitá-lo pontualmente,
+  // exporte RESEND_API_KEY, RESEND_FROM e RESEND_TO no seu ambiente local.
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM;
+  const to = process.env.RESEND_TO;
+
   test("Resend API key funciona", async ({ request }) => {
+    test.skip(
+      !apiKey || !from || !to,
+      "Defina RESEND_API_KEY, RESEND_FROM e RESEND_TO para rodar este teste."
+    );
+
     const res = await request.post("https://api.resend.com/emails", {
       headers: {
-        Authorization: "Bearer re_DBtBZ54U_7EYyC38NGuZX4W345aspGjLi",
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       data: {
-        from: "Star Next <noreply@mail.starprotecaoai.com.br>",
-        to: "starautomacaodigital@gmail.com",
+        from,
+        to,
         subject: "E2E Test",
         html: "<p>E2E test email</p>",
       },

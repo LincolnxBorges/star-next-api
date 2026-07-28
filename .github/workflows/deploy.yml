@@ -1,0 +1,77 @@
+name: Deploy API
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api
+  # Nunca cancelar um deploy em andamento: interromper o flyctl no meio
+  # deixa máquinas em estados mistos.
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy para Fly.io
+    runs-on: ubuntu-latest
+    # Só deploya se o CI (build + testes + E2E) passou.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # --remote-only usa o builder da Fly (não precisa de Docker no runner).
+      # As migrations Flyway rodam via release_command do fly.toml: se falharem,
+      # o deploy aborta antes de promover qualquer máquina.
+      - name: Deploy
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  smoke:
+    name: Smoke test em produção (read-only)
+    runs-on: ubuntu-latest
+    needs: deploy
+    env:
+      API_URL: https://api.starnext.com.br
+    steps:
+      # Nenhum passo abaixo escreve dados. O E2E completo, que cria sellers e
+      # cotações, roda no job `e2e` do CI contra ambiente efêmero — nunca aqui.
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf "$API_URL/actuator/health" | grep -q '"status":"UP"'; then
+              echo "health UP"; exit 0
+            fi
+            sleep 2
+          done
+          echo "health não respondeu UP em 60s"; exit 1
+
+      - name: Probe da cadeia de auth (espera 401)
+        run: |
+          # Valida que security + JPA + Postgres estão vivos: o handler precisa
+          # consultar o banco para negar. Não cria nem altera nada.
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST "$API_URL/api/v1/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"smoke-probe@invalid.local","password":"invalid"}')
+          if [ "$status" != "401" ]; then
+            echo "esperado 401, recebido $status"; exit 1
+          fi
+          echo "auth chain OK"
+
+      - name: Probe de rota protegida (espera 401)
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            "$API_URL/api/v1/tenants/00000000-0000-0000-0000-000000000000/sellers")
+          if [ "$status" != "401" ]; then
+            echo "esperado 401, recebido $status"; exit 1
+          fi
+          echo "rota protegida OK"

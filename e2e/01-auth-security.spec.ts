@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, loginAsOwner, loginAsSeller, authHeaders } from "./helpers";
+import {
+  API_URL,
+  TENANT_ID,
+  OWNER_EMAIL,
+  loginAsOwner,
+  loginAsSeller,
+  authHeaders,
+} from "./helpers";
 
 test.describe("Auth & Security", () => {
   test("login sem tenantId retorna mensagem genérica (não expõe lógica interna)", async ({ request }) => {
@@ -15,7 +22,7 @@ test.describe("Auth & Security", () => {
 
   test("login com senha errada retorna mensagem genérica", async ({ request }) => {
     const res = await request.post(`${API_URL}/api/v1/auth/login`, {
-      data: { email: "owner@starprotecao.com.br", password: "errada", tenantId: TENANT_ID },
+      data: { email: OWNER_EMAIL, password: "errada", tenantId: TENANT_ID },
     });
     expect(res.status()).toBe(401);
     const body = await res.json();

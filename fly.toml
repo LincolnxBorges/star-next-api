@@ -1,20 +1,49 @@
-app = 'star-protecao-api'
+app = 'star-next-api'
 primary_region = 'gru'
 
 [build]
 
 [env]
   SPRING_PROFILES_ACTIVE = 'prod'
+  # Sem isso o HotSpot reserva só ~25% da RAM para o heap — com 2GB de máquina
+  # seriam ~512MB para Spring Boot + JPA + Flyway + AWS SDK. Candidato a OOM.
+  JAVA_TOOL_OPTIONS = '-XX:MaxRAMPercentage=75.0'
+
+[deploy]
+  # Roda as migrations Flyway numa máquina efêmera ANTES de promover qualquer
+  # máquina de produção: migration quebrada aborta o deploy em vez de derrubar a
+  # API. Também evita duas JVMs disputando o lock do Flyway no boot quando há 2+
+  # máquinas. Requer o "$@" após -jar no entrypoint.sh.
+  release_command = './entrypoint.sh --spring.main.web-application-type=none'
+  # bluegreen só promove máquinas novas depois que elas passam no health check
+  # abaixo — daí os dois andarem juntos.
+  strategy = 'bluegreen'
 
 [http_service]
   internal_port = 8080
   force_https = true
   auto_stop_machines = 'off'
   auto_start_machines = true
-  min_machines_running = 1
+  # Só vincula quando auto_stop_machines está ligado. Com 'off', a contagem vem
+  # de `fly scale count 2 --region gru` — que é o que dá HA de verdade.
+  min_machines_running = 2
   processes = ['app']
 
+  [http_service.concurrency]
+    type = 'requests'
+    soft_limit = 200
+    hard_limit = 250
+
+  # Sem isto o proxy só valida TCP: uma JVM que subiu mas quebrou no
+  # ApplicationContext continuaria recebendo tráfego.
+  [[http_service.checks]]
+    interval = '15s'
+    timeout = '3s'
+    grace_period = '40s'
+    method = 'GET'
+    path = '/actuator/health'
+
 [[vm]]
-  memory = '1gb'
+  memory = '2gb'
   cpu_kind = 'shared'
   cpus = 1
