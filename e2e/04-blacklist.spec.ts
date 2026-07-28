@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, authHeaders } from "./helpers";
+import {
+  API_URL,
+  TENANT_ID,
+  UNIT_ID,
+  SKIP_WITHOUT_EXTERNAL_APIS,
+  loginAsOwner,
+  authHeaders,
+} from "./helpers";
 
 test.describe("Blacklist", () => {
   let ownerToken: string;
@@ -30,12 +37,14 @@ test.describe("Blacklist", () => {
       { headers: authHeaders(ownerToken) }
     );
     expect(res.status()).toBe(200);
-    const entries = await res.json();
-    const found = entries.find((e: any) => e.id === blacklistEntryId);
+    // O endpoint devolve Page<BlacklistEntryResponse>, não um array.
+    const page = await res.json();
+    const found = page.content.find((e: any) => e.id === blacklistEntryId);
     expect(found).toBeTruthy();
   });
 
   test("lookup de veículo blacklisted retorna BLACKLISTED", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     // Adicionar HONDA CB 650F na blacklist temporariamente
     const addRes = await request.post(
       `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/blacklist`,

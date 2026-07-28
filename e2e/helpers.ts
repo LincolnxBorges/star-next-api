@@ -26,6 +26,21 @@ const UNIT_ID = process.env.E2E_UNIT_ID ?? "d0000000-0000-0000-0000-000000000001
 const OWNER_EMAIL = requireEnv("E2E_OWNER_EMAIL");
 const OWNER_PASSWORD = requireEnv("E2E_OWNER_PASSWORD");
 
+/**
+ * Alguns testes dependem de serviços de terceiros que a API chama por baixo
+ * (WDAPI/FIPE no lookup de placa, S3 no upload). Num ambiente efêmero sem
+ * essas credenciais eles não têm como passar. Exporte E2E_EXTERNAL_APIS=1
+ * apenas quando estiver rodando contra uma API que tenha as chaves reais.
+ */
+const EXTERNAL_APIS_ENABLED = process.env.E2E_EXTERNAL_APIS === "1";
+
+export const SKIP_WITHOUT_EXTERNAL_APIS = {
+  condition: !EXTERNAL_APIS_ENABLED,
+  reason:
+    "Depende de API externa (FIPE/S3). Defina E2E_EXTERNAL_APIS=1 contra uma " +
+    "API com POWERCRM_API_KEY, WDAPI_TOKEN e credenciais AWS configuradas.",
+};
+
 export { API_URL, TENANT_ID, UNIT_ID, OWNER_EMAIL };
 
 export async function loginAsOwner(request: APIRequestContext): Promise<string> {

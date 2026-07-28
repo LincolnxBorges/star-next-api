@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsPlatformAdmin, authHeaders } from "./helpers";
+import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsPlatformAdmin, authHeaders, SKIP_WITHOUT_EXTERNAL_APIS } from "./helpers";
 
 test.describe("Upload", () => {
   test("upload de arquivo retorna URL proxy", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const token = await loginAsOwner(request);
     const res = await request.post(
       `${API_URL}/api/v1/tenants/${TENANT_ID}/files`,

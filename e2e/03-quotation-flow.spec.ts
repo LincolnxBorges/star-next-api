@@ -1,14 +1,39 @@
 import { test, expect } from "@playwright/test";
-import { API_URL, TENANT_ID, UNIT_ID, loginAsOwner, loginAsSeller, authHeaders } from "./helpers";
+import {
+  API_URL,
+  TENANT_ID,
+  UNIT_ID,
+  SKIP_WITHOUT_EXTERNAL_APIS,
+  loginAsOwner,
+  loginAsSeller,
+  authHeaders,
+} from "./helpers";
 
 test.describe("Quotation Flow", () => {
   let ownerToken: string;
 
   test.beforeAll(async ({ request }) => {
     ownerToken = await loginAsOwner(request);
+
+    // A cotação pública é distribuída por round-robin: sem nenhum vendedor na
+    // fila da unidade, a criação falha com 400. Num ambiente efêmero o banco
+    // nasce vazio, então a suite precisa garantir o próprio pré-requisito.
+    await request.post(
+      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/sellers`,
+      {
+        headers: authHeaders(ownerToken),
+        data: {
+          name: "Round Robin Seed",
+          email: `roundrobin.seed.${Date.now()}@example.com`,
+          password: "Test123456",
+          cargo: "Vendedor",
+        },
+      }
+    );
   });
 
   test("lookup veículo com LEVE retorna NORMAL como VehicleCategory", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
       {
@@ -23,6 +48,7 @@ test.describe("Quotation Flow", () => {
   });
 
   test("lookup veículo inexistente retorna erro amigável", async ({ request }) => {
+    test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
       `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
       {
