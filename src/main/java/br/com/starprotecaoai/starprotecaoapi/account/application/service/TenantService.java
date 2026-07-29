@@ -10,6 +10,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepos
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserTenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.HostnameRules;
 import br.com.starprotecaoai.starprotecaoapi.whatsapp.application.service.WhatsAppFlowTemplateService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -158,7 +159,7 @@ public class TenantService {
         if (request.name() != null) tenant.setName(request.name());
         if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
         if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
-        if (request.customDomain() != null) tenant.setCustomDomain(request.customDomain().isBlank() ? null : request.customDomain());
+        if (request.customDomain() != null) tenant.setCustomDomain(normalizeCustomDomain(request.customDomain()));
         if (request.cnpj() != null) tenant.setCnpj(request.cnpj().isBlank() ? null : request.cnpj());
         if (request.phone() != null) tenant.setPhone(request.phone().isBlank() ? null : request.phone());
         if (request.email() != null) tenant.setEmail(request.email().isBlank() ? null : request.email());
@@ -176,6 +177,27 @@ public class TenantService {
 
         tenant = tenantRepository.save(tenant);
         return toResponse(tenant);
+    }
+
+    /**
+     * Canoniza o domínio customizado antes de gravar. Desde que ele passou a compor a allowlist de
+     * CORS ({@code TenantCorsOriginRegistry} monta {@code "https://app." + domínio}), divergência de
+     * caixa ou um espaço colado no fim significam cliente com o front bloqueado e nenhuma pista
+     * óbvia no log — o valor precisa estar canônico no banco, não só na leitura.
+     *
+     * <p>Vazio/branco continua sendo o contrato do painel para limpar o domínio.
+     *
+     * <p>A validação repete a do {@code @Pattern} do DTO de propósito: defesa em profundidade para
+     * caminhos que não passam pelo Bean Validation (chamada interna, DTO alterado no futuro).
+     * {@code IllegalArgumentException} é o que o {@code GlobalExceptionHandler} mapeia para 400.
+     */
+    private static String normalizeCustomDomain(String raw) {
+        if (raw.isBlank()) return null;
+        String normalized = HostnameRules.normalize(raw);
+        if (normalized == null) {
+            throw new IllegalArgumentException("Domínio customizado inválido: " + raw);
+        }
+        return normalized;
     }
 
     /**
