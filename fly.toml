@@ -14,10 +14,20 @@ primary_region = 'gru'
   # máquina de produção: migration quebrada aborta o deploy em vez de derrubar a
   # API. Também evita duas JVMs disputando o lock do Flyway no boot quando há 2+
   # máquinas. Requer o "$@" após -jar no entrypoint.sh.
-  release_command = './entrypoint.sh --spring.main.web-application-type=none'
+  # --app.release-command=true faz o main() encerrar a JVM ao fim do contexto. Sem isso as threads
+  # não-daemon de @EnableScheduling/@EnableAsync seguram o processo e o deploy morre no timeout.
+  #
+  # NÃO usar --spring.main.web-application-type=none aqui: sem o Spring MVC, o CorsConfig (um
+  # WebMvcConfigurer) não publica o CorsConfigurationSource que o .cors() do SecurityConfig exige, e o
+  # contexto falha com "APPLICATION FAILED TO START". Subir a app inteira custa alguns segundos de
+  # Tomcat numa máquina efêmera e, em troca, valida o mesmo contexto que vai para produção.
+  release_command = './entrypoint.sh --app.release-command=true'
   # bluegreen só promove máquinas novas depois que elas passam no health check
   # abaixo — daí os dois andarem juntos.
   strategy = 'bluegreen'
+  # A Fly NÃO aplica [[vm]] à máquina de release — ela nasceria com o default de 512MB e a JVM
+  # (Spring Boot + Hibernate + AWS SDK) apanha do OOM killer. Esta chave é a que vale para ela.
+  release_command_vm = { cpu_kind = 'shared', cpus = 2, memory = '2gb' }
 
 [http_service]
   internal_port = 8080
@@ -45,5 +55,6 @@ primary_region = 'gru'
 
 [[vm]]
   memory = '2gb'
+  processes = ['app']
   cpu_kind = 'shared'
   cpus = 1

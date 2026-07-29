@@ -2,13 +2,14 @@ package br.com.starprotecaoai.starprotecaoapi.config;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.util.UUID;
@@ -24,6 +25,15 @@ import java.util.UUID;
  *
  * <p>Em produção, defina-os com {@code fly secrets set}. Em CI, o workflow injeta valores
  * efêmeros para a suite E2E. É idempotente: reexecutar apenas reaplica o hash.
+ *
+ * <p><b>Por que o advisory lock:</b> {@code BaseEntity} tem {@code @Version}, então gravar o
+ * admin é um {@code UPDATE ... WHERE id=? AND version=?}. Com duas ou mais máquinas subindo
+ * em paralelo (deploy {@code bluegreen}, ou o release command sobrepondo o boot), todas leem
+ * a mesma {@code version}, uma vence e as demais afetam 0 linhas — {@code StaleStateException}
+ * propagada por um {@code ApplicationRunner} derruba o contexto e a máquina nunca fica
+ * saudável. O lock serializa o trecho entre instâncias: quem chega depois espera, relê a
+ * linha já atualizada e grava sobre a {@code version} corrente. É {@code xact}, então o
+ * Postgres o libera sozinho no fim da transação, inclusive se o boot falhar.
  */
 @Component
 @Slf4j
@@ -33,26 +43,37 @@ public class BootstrapAdminRunner implements ApplicationRunner {
     private static final UUID BOOTSTRAP_USER_ID =
             UUID.fromString("a0000000-0000-0000-0000-000000000001");
 
+    /**
+     * Chave do advisory lock. Derivada do id da conta-âncora para ser estável entre deploys e
+     * não colidir por acaso com outro lock que venha a existir no mesmo banco.
+     */
+    private static final long BOOTSTRAP_LOCK_KEY = BOOTSTRAP_USER_ID.getMostSignificantBits();
+
     private static final int MIN_PASSWORD_LENGTH = 12;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final EntityManager entityManager;
+    private final TransactionTemplate transactionTemplate;
     private final String bootstrapEmail;
     private final String bootstrapPassword;
 
     public BootstrapAdminRunner(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
+            EntityManager entityManager,
+            TransactionTemplate transactionTemplate,
             @Value("${app.bootstrap.admin.email:}") String bootstrapEmail,
             @Value("${app.bootstrap.admin.password:}") String bootstrapPassword) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.entityManager = entityManager;
+        this.transactionTemplate = transactionTemplate;
         this.bootstrapEmail = bootstrapEmail;
         this.bootstrapPassword = bootstrapPassword;
     }
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) {
         if (!StringUtils.hasText(bootstrapEmail) || !StringUtils.hasText(bootstrapPassword)) {
             log.info("Bootstrap admin não configurado: a conta-âncora permanece inativa e sem "
@@ -67,6 +88,19 @@ public class BootstrapAdminRunner implements ApplicationRunner {
                     "BOOTSTRAP_ADMIN_PASSWORD precisa ter ao menos " + MIN_PASSWORD_LENGTH
                             + " caracteres.");
         }
+
+        transactionTemplate.executeWithoutResult(status -> provision());
+    }
+
+    /**
+     * Roda inteiramente sob o advisory lock — inclusive a leitura. Ler antes de travar
+     * reintroduziria a corrida: a instância que esperasse no lock gravaria com a
+     * {@code version} que leu antes, já obsoleta.
+     */
+    private void provision() {
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:key)")
+                .setParameter("key", BOOTSTRAP_LOCK_KEY)
+                .getSingleResult();
 
         User admin = userRepository.findById(BOOTSTRAP_USER_ID).orElse(null);
         if (admin == null) {
