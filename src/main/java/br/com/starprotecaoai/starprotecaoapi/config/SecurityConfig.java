@@ -17,6 +17,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfigurationSource;
 
 @Configuration
 @EnableWebSecurity
@@ -27,10 +28,20 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ObjectMapper objectMapper;
 
+    /**
+     * O {@code CorsConfigurationSource} é injetado explicitamente, e não deixado para a resolução
+     * implícita de {@code .cors(cors -> {})}. Aquela forma depende de o bean se chamar literalmente
+     * {@code corsConfigurationSource}; se não achar, o Spring Security cai no fallback do MVC, que
+     * desde a migração do {@code CorsConfig} não tem mais nenhum mapping. O resultado seria CORS
+     * desligado em produção com o contexto subindo normalmente e o health check passando — falha
+     * silenciosa que o bluegreen promoveria. Injetar transforma isso em erro de compilação.
+     */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            CorsConfigurationSource corsConfigurationSource) throws Exception {
         http
-            .cors(cors -> {})
+            .cors(cors -> cors.configurationSource(corsConfigurationSource))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth

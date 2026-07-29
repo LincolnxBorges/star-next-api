@@ -17,10 +17,13 @@ primary_region = 'gru'
   # --app.release-command=true faz o main() encerrar a JVM ao fim do contexto. Sem isso as threads
   # não-daemon de @EnableScheduling/@EnableAsync seguram o processo e o deploy morre no timeout.
   #
-  # NÃO usar --spring.main.web-application-type=none aqui: sem o Spring MVC, o CorsConfig (um
-  # WebMvcConfigurer) não publica o CorsConfigurationSource que o .cors() do SecurityConfig exige, e o
-  # contexto falha com "APPLICATION FAILED TO START". Subir a app inteira custa alguns segundos de
-  # Tomcat numa máquina efêmera e, em troca, valida o mesmo contexto que vai para produção.
+  # NÃO usar --spring.main.web-application-type=none aqui. A razão ORIGINAL caiu: o CorsConfig era um
+  # WebMvcConfigurer e, sem o Spring MVC, não publicava o CorsConfigurationSource que o .cors() do
+  # SecurityConfig exige — hoje ele publica um bean CorsConfigurationSource comum, que não depende de MVC.
+  # Mantido mesmo assim porque @EnableWebSecurity + SecurityFilterChain num contexto não-web é caminho
+  # não exercitado aqui, e o ganho são segundos de Tomcat numa máquina efêmera contra o risco de abortar
+  # o deploy. Subir a app inteira valida o mesmo contexto que vai para produção — incluindo a primeira
+  # carga do TenantCorsOriginRegistry, que agora consulta tenants no boot.
   release_command = './entrypoint.sh --app.release-command=true'
   # bluegreen só promove máquinas novas depois que elas passam no health check
   # abaixo — daí os dois andarem juntos.

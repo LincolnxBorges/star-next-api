@@ -1,11 +1,20 @@
 package br.com.starprotecaoai.starprotecaoapi.account.application.dto;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.HostnameRules;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record UpdateTenantRequest(
     @Size(max = 255) String name,
     String logoUrl,
     @Size(max = 7) String primaryColor,
+    // O valor alimenta a allowlist de CORS (TenantCorsOriginRegistry), então formato aqui é questão de
+    // segurança, não de estética: vírgula, curinga, esquema ou porta viram origin indevida. A alternativa
+    // "^$" é obrigatória — @Pattern ignora null mas NÃO ignora string vazia, e "" é o contrato do painel
+    // para limpar o domínio; sem ela, ninguém mais conseguiria remover um domínio já cadastrado.
+    @Size(max = HostnameRules.MAX_LENGTH)
+    @Pattern(regexp = "^$|^" + HostnameRules.HOSTNAME_REGEX + "$",
+             message = "Domínio inválido: informe apenas o host (ex.: cliente.com.br), sem protocolo, porta, caminho ou curinga")
     String customDomain,
     @Size(max = 18) String cnpj,
     @Size(max = 20) String phone,
