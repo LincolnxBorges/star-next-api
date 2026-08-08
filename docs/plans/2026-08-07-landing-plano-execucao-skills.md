@@ -394,22 +394,162 @@ Repo: **`star-protecao-api`** (+ pequena parte no front).
 
 ### Pendências
 
-- **Front:** alerta de "unidade sem regra de preço" na tela de unidades (consome `hasPricingRules`), e
-  os campos novos (`phone`/`email` da unidade, `source`/UTM em cotações e leads) na UI.
+- ~~**Front:** alerta de "unidade sem regra de preço", campos novos na UI~~ → **feito** (ver 2F abaixo).
 - **Nenhum E2E novo foi executado** — mesma limitação das fases anteriores.
+
+### ✅ 2F · Frontend — consumo da Fase 2 (`star-protecao-admin`) — **CONCLUÍDA** (2026-08-08)
+
+| # | Etapa | Skill | Status |
+|---|---|---|---|
+| 2F.1 | Contrato: `Origin`/`QuotationSource`, pixel no `Tenant`, `phone`/`email`/`hasPricingRules` na `Unit` | ✅ `star-web-data-contract` | ✅ |
+| 2F.2 | `tenantApi` + `hooks/use-tenant.ts` (`PUT /api/v1/tenants/{id}`) | ✅ `star-web-query-hooks` | ✅ |
+| 2F.3 | Rota `/~/configuracoes` — marca, contato e **pixel** | ❌ sem skill (recurso singular) | ✅ |
+| 2F.4 | `phone`/`email` no `unit-form-sheet` | ❌ manual | ✅ |
+| 2F.5 | Coluna "Cotação" com alerta de unidade sem regra de preço | ❌ manual | ✅ |
+| 2F.6 | `origin`/UTM em cotações (coluna + card) e leads (card) | ❌ manual | ✅ |
+
+Gates: `bun run build` verde, `bun run test` **218 testes** (16 novos), lint sem problema novo.
+
+#### O que motivou a ordem
+
+**O pixel não tinha onde ser preenchido.** A landing (1C) lê `analytics.metaPixelId`, o backend guarda
+desde a V49 e a 1.2 marcou o item como feito — mas o front **não tinha binding para
+`PUT /api/v1/tenants/{tenantId}`**. O único caminho de escrita de tenant era `adminTenantsApi`
+(`/api/v1/admin/tenants`, PLATFORM_ADMIN). Resultado: `metaPixelId` nulo em todo tenant, e o banner de
+consentimento + gate do pixel da 1C eram **código inalcançável**. O critério de aceite da Fase 1
+("pixel não dispara antes do aceite") não tinha como ser demonstrado. Por isso 2F.2/2F.3 vieram antes
+do resto.
+
+#### O que ficou diferente do previsto
+
+- **Achado fora da lista: a landing exibia o contato errado.** A 2.5 resolve `phone`/`email` da unidade
+  no servidor (com fallback para o tenant) e os devolve em `LandingResponse.unit`. A 1C, escrita antes,
+  lia `tenant.phone` — exatamente o contato da matriz que a 2.5 existe para corrigir. Header, rodapé e
+  o encerramento sem captura passaram a ler `unit.phone`/`unit.email`. **O fallback continua sendo do
+  servidor** — o front não o reimplementa.
+- **`/~/configuracoes` é OWNER-only**, não OWNER+ADMIN como as demais telas de configuração:
+  `PUT /api/v1/tenants/{id}` é `@PreAuthorize("hasRole('OWNER')")`. Dar o link ao ADMIN renderizaria um
+  formulário que só devolve 403 ao salvar. Guard na rota **e** no menu.
+- **Sem coluna de origem na lista de leads.** Lead só nasce da landing, então `source` é praticamente
+  constante ali — coluna constante é ruído. A origem entra no **card de detalhe**, onde os UTM
+  respondem "de qual campanha veio". Em cotações a coluna vale: lá o valor varia de verdade
+  (painel × landing × WhatsApp).
+- **Validação de formato do pixel no cliente** (Meta só dígitos, GA4 com prefixo `G-`). O backend só
+  limita tamanho; um ID digitado errado não falha em lugar nenhum — a campanha sobe e o pixel
+  simplesmente não conta, que é o pior modo de falha possível.
+- **`useUpdateTenant` invalida também `tenantResolverKeys`.** O resolver por hostname cacheia com
+  `staleTime: Infinity` e alimenta a marca da sidebar; sem isso, trocar o logo só apareceria após
+  reload — e pareceria que o salvamento não pegou.
+
+#### Ajuste após validação com a API real (credenciais de OWNER)
+
+- **Bug no backend, provado ao vivo:** `TenantService.update` (o `PUT` do OWNER) persiste só `name`,
+  `logoUrl`, `primaryColor`, pixel e WhatsApp. `phone`/`email` existem no `UpdateTenantRequest`,
+  respondem **200** e são **descartados** — só o `adminUpdate` os grava. A tela passou a expor o
+  contato do tenant como **somente leitura**: um input ali diria "salvo" e jogaria o valor fora.
+  Correção especificada em [`2026-08-08-pixel-por-unidade-spec-backend.md`](2026-08-08-pixel-por-unidade-spec-backend.md).
+- **Ciclo do pixel fechado:** gravado `metaPixelId` pela tela nova → `GET .../units/slug/{slug}`
+  devolveu `analytics.metaPixelId` → banner de consentimento passa a aparecer. É o critério de aceite
+  da Fase 1 que estava aberto. Dados de teste revertidos depois.
+- **`hasPricingRules` confirmado com dado real:** `filial-bahia` volta `false` — um caso verdadeiro da
+  falha silenciosa que o alerta existe para expor.
 
 ---
 
-## Fase 3 — Link pronto no painel
+## ✅ Fase 3 — Página de cotação por unidade (`star-protecao-admin`) — **CONCLUÍDA** (2026-08-08)
 
-Repo: **`star-protecao-admin`**.
+Substitui o plano original ("link + QR na tela de unidades") por decisão do usuário: a landing tem
+**dois níveis de configuração**, e misturá-los na tela da operadora confunde.
 
-| # | Etapa | Skill |
+| Nível | Campos | Onde |
 |---|---|---|
-| 3.1 | Link + copiar + QR + UTM em `routes/tenant/unidades.tsx` | ⚠️ `star-web-list-route` só como **referência de padrão** — é modificação de tela existente, não geração |
-| 3.2 | Estado "ative seu domínio para liberar a página de cotação" | ❌ manual |
+| Operadora (um p/ todas) | logo, cor, CNPJ/endereço do rodapé, domínio, pixel* | `/~/configuracoes` |
+| **Unidade (por filial)** | link+QR+UTM, telefone, e-mail, cidade/UF (headline), regra de preço | **`/$unitSlug/configuracoes/landing`** |
 
-O helper `tenantHostname(slug, customDomain)` já monta o host — não escrever domínio à mão.
+| # | Etapa | Status |
+|---|---|---|
+| 3.1 | Link pronto + copiar + abrir + QR (SVG, baixável) + montador de UTM | ✅ |
+| 3.2 | Estado "sem domínio próprio" (o link da plataforma já funciona) | ✅ |
+| 3.3 | Contato e cidade/UF da filial, editáveis (`UnitService.update` os persiste) | ✅ |
+| 3.4 | Alerta de unidade sem regra de preço, em destaque | ✅ |
+
+- **QR:** `qrcode-generator` (MIT, ~52 kB) renderizado como **SVG inline** — escala sem borrar em
+  material impresso, que é o caso de uso (balcão, adesivo, vitrine). Correção de erro `M` (~15%)
+  porque QR em adesivo pega risco e sujeira. Cai no chunk lazy da tela (30 kB), fora do bundle de
+  entrada.
+- **UTM vazios são omitidos** do link: `?utm_source=` gravaria string vazia no `Lead`/`Quotation` e
+  poluiria o relatório com um valor que não distingue "sem campanha" de "campanha sem nome".
+- **O host sai do `tenantHostname`**, nunca escrito à mão — é o helper que espelha o
+  `getTenantLookup()` (domínio próprio em produção, `{slug}.localhost` em dev).
+
+\* **Pixel vai virar por unidade** (decidido), mas exige backend — ver a spec citada acima.
+
+#### Pendência
+
+Não foi possível exercitar o `PUT` contra a API local: o admin semeado tem hash inválido de propósito
+(`V7__seed_initial_data.sql`; o acesso real vem de `BOOTSTRAP_ADMIN_*`). Verificado só que
+`GET`/`PUT /api/v1/tenants/{id}` respondem **401** (rota existe e exige sessão), e que a API rodando já
+serve o `LandingResponse` com o contato da filial resolvido.
+
+---
+
+## ✅ Fase 3B · Backend — pendências levantadas pelo front — **CONCLUÍDA** (2026-08-08)
+
+Repo: **`star-protecao-api`**. Não é fase do plano original: nasceu de dois achados da sessão do front
+(spec [`2026-08-08-pixel-por-unidade-spec-backend.md`](2026-08-08-pixel-por-unidade-spec-backend.md)).
+
+| # | Etapa | Status |
+|---|---|---|
+| 3B.1 | `PUT /api/v1/tenants/{id}` parava de descartar campos em silêncio | ✅ |
+| 3B.2 | Pixel por unidade + **migration V52** + fallback unidade→tenant | ✅ |
+| 3B.3 | Auditoria (`star-multitenant-review`) | ✅ **aprovar** |
+
+### 3B.1 — o descarte era maior que o relatado
+
+A spec apontou `phone`/`email`. Medindo o DTO contra o service: o `UpdateTenantRequest` tem **22
+campos**, o `update` do OWNER persistia **8**, e **14** respondiam 200 e eram jogados fora — CNPJ,
+endereço completo e remetente de e-mail junto com o contato. No rodapé da landing é exatamente o que a
+operadora precisa manter.
+
+`applyOwnerEditableFields` passou a ser compartilhado por `update` e `adminUpdate`. **Dois campos
+continuam exclusivos do PLATFORM_ADMIN**, por decisão:
+
+- **`customDomain`** — exige DNS e certificado que só a plataforma provisiona e alimenta a allowlist de
+  CORS (recarga a cada 60s). Um OWNER apontando para um valor errado perde acesso ao próprio painel.
+- **`active`** — auto-bloqueio irreversível: o `update` carrega por `findByIdAndActive(id, true)`, então
+  ele não conseguiria reverter.
+
+Ambos marcados no DTO, porque a assimetria não é visível de dentro dele — e foi justamente isso que
+deixou o bug passar.
+
+### Achado da auditoria: injeção de header no remetente
+
+Elevar o OWNER trouxe um efeito de segunda ordem que a spec não previa. `emailFromAddress` e
+`emailFromName` eram admin-only e passaram a ser editáveis pela operadora — e os dois vão
+**interpolados** no header `From` (`EmailService.resolveFrom` monta `Nome <endereço>`), **sem nenhuma
+validação de formato**. CR/LF ali é injeção de header.
+
+Fechado nos dois níveis, no mesmo padrão de `normalizeCustomDomain`: `@Pattern` no DTO como portão, e
+saneamento no `EmailService` como defesa em profundidade — o valor é lido do banco e pode ter sido
+gravado antes da regra existir.
+
+> Nota do teste: o texto injetado **sobrevive**, e tudo bem. Sem CR/LF ele colapsa para dentro do
+> endereço e vira um `From` malformado que o Resend recusa — lixo, não injeção. Sanear mais
+> agressivamente mutilaria nome legítimo ("Operadora X" tem espaço).
+
+### 3B.2 — pixel por unidade
+
+Implementado como a spec pede, com o fallback resolvido **no servidor**: `AnalyticsInfo` não mudou de
+forma, então a landing lê `analytics.*` sem saber qual nível respondeu. Herança é **por campo** — dá
+para ter pixel próprio e continuar no telefone da matriz.
+
+Branco não configura nada: `"  "` herda em vez de desligar o pixel da filial em silêncio.
+
+### Pendência
+
+O front ainda precisa dos passos 1–3 da spec (campos no `types.ts`, card de medição migrando para
+`/$unitSlug/configuracoes/landing`, `/~/configuracoes` como fallback da operadora). Nenhum deles muda o
+contrato público.
 
 ---
 
@@ -450,6 +590,6 @@ entrada direta da `star-module-scaffold`.
 ## Migrations
 
 Aplicadas nesta branch: **V48** (`leads`), **V49** (pixels no `Tenant`), **V50** (`source`/UTM),
-**V51** (`phone`/`email` na `Unit`). A próxima livre é a **V52** — mas **não reserve**: confira sempre
+**V51** (`phone`/`email` na `Unit`), **V52** (pixels na `Unit`). A próxima livre é a **V53** — mas **não reserve**: confira sempre
 lendo o diretório, porque outra branch pode mergear antes. A `star-jpa-entity` detecta o próximo número
 (`ls src/main/resources/db/migration | sort -V | tail -1`), não o `CLAUDE.md`.
