@@ -42,14 +42,36 @@ new AnalyticsInfo(
     unit.getGaMeasurementId() != null ? unit.getGaMeasurementId() : tenant.getGaMeasurementId())
 ```
 
-## O que o front faz depois (pequeno)
+## ✅ O que o front faz depois — **FEITO** (2026-08-08)
 
-1. `Unit` em `types.ts` ganha os dois campos.
-2. Card "Medição de anúncios" migra de `/~/configuracoes` para
-   `/$unitSlug/configuracoes/landing`, com nota de que em branco herda da operadora.
-3. `/~/configuracoes` mantém o pixel como **fallback da operadora**.
+1. ✅ `Unit` em `types.ts` ganhou os dois campos.
+2. ✅ Card "Medição de anúncios desta unidade" em `/$unitSlug/configuracoes/landing`, com as mesmas
+   validações de formato da tela da operadora (Meta só dígitos, GA4 com `G-`).
+3. ✅ `/~/configuracoes` virou "Medição de anúncios (**padrão da operadora**)", apontando que cada
+   filial pode sobrescrever.
 
-Nenhum desses passos exige mudança no contrato público — só leitura de dois campos a mais.
+Como previsto, nada mudou no contrato público.
+
+### O que ficou diferente do previsto
+
+- **"Vazio" era ambíguo e virou explícito.** Um campo de pixel em branco não distingue "não anuncio"
+  de "herdo da operadora" — e as duas coisas levam a decisões opostas. Cada campo mostra qual dos dois
+  é, com o valor herdado à vista (`Em branco: herda o da operadora (111…).`), ou avisa quando nenhum
+  dos dois níveis tem pixel e nada será carregado. O `placeholder` também passou a ser o valor da
+  operadora, não um exemplo genérico.
+- **A herança é por campo, e a tela diz isso** — dá para ter Meta próprio e continuar no GA da
+  operadora.
+- **O contato do tenant voltou a ser editável** em `/~/configuracoes`. Ele tinha nascido como `<dl>`
+  somente-leitura por causa do bug do `TenantService.update`; com o bug corrigido, o motivo sumiu. O
+  teste que afirmava "é somente leitura porque o PUT descarta" foi substituído por um que verifica
+  que o valor **chega na mutation**.
+- **Teste novo em `landing.test.tsx`**, que não existia para essa tela.
+
+### Achado colateral (não corrigido)
+
+`landing.page.tsx:275` emite `Base UI: A component that acts as a button expected a native <button>`.
+É **pré-existente** — reproduzido com as mudanças desta etapa revertidas — e mora em código ainda não
+commitado da sessão do front, então ficou para quem o escreveu.
 
 ## Não confundir com o bug do `TenantService.update`
 

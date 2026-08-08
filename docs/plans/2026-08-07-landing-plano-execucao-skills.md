@@ -545,11 +545,22 @@ para ter pixel próprio e continuar no telefone da matriz.
 
 Branco não configura nada: `"  "` herda em vez de desligar o pixel da filial em silêncio.
 
-### Pendência
+### ✅ 3C · Frontend — consumo do pixel por unidade — **CONCLUÍDA** (2026-08-08)
 
-O front ainda precisa dos passos 1–3 da spec (campos no `types.ts`, card de medição migrando para
-`/$unitSlug/configuracoes/landing`, `/~/configuracoes` como fallback da operadora). Nenhum deles muda o
-contrato público.
+Passos 1–3 da spec, no `star-protecao-admin`. Gates: `bun run build` verde, `bun run test`
+**233 testes** (6 novos), lint nas mesmas 28 ocorrências pré-existentes.
+
+- **"Vazio" era ambíguo e virou explícito.** Campo de pixel em branco não distingue "não anuncio" de
+  "herdo da operadora", e as duas coisas levam a decisões opostas. Cada campo agora diz qual dos dois
+  é, com o valor herdado à vista — e avisa quando nenhum dos níveis tem pixel.
+- **O contato do tenant voltou a ser editável.** Tinha nascido somente-leitura por causa do bug do
+  `TenantService.update`; com o bug corrigido em 3B.1, o motivo deixou de existir. O teste que
+  afirmava "é somente leitura porque o PUT descarta" foi trocado por um que verifica que o valor
+  chega na mutation.
+- **`landing.test.tsx` passou a existir** — a tela não tinha teste.
+- **Achado colateral não corrigido:** `landing.page.tsx:275` emite um aviso de acessibilidade do Base
+  UI (`acts as a button expected a native <button>`). É pré-existente — reproduzido com estas
+  mudanças revertidas — e está em código não commitado da sessão do front.
 
 ---
 
