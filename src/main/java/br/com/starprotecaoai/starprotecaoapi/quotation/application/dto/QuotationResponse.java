@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.quotation.application.dto;
 
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 
@@ -14,6 +15,7 @@ public record QuotationResponse(
     VehicleSummary vehicle,
     PricingSummary pricing,
     SellerSummary seller,
+    OriginSummary origin,
     String notes,
     String rejectionReason,
     OffsetDateTime expiresAt,
@@ -28,4 +30,11 @@ public record QuotationResponse(
                                   BigDecimal adesao, BigDecimal adesaoComDesconto) {}
 
     public record SellerSummary(UUID id, String name) {}
+
+    /**
+     * Origem do funil. Existe para responder "esta unidade ainda converte?" e "de qual campanha veio
+     * isto?" — um funil que zera é o alerta de que algo quebrou no caminho do cliente.
+     */
+    public record OriginSummary(QuotationSource source, String utmSource, String utmMedium,
+                                String utmCampaign, String utmContent, String utmTerm) {}
 }

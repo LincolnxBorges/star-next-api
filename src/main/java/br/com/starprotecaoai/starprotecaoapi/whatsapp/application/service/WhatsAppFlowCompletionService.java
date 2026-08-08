@@ -6,6 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCust
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupRequest;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupResponse;
@@ -81,7 +82,8 @@ public class WhatsAppFlowCompletionService {
         QuotationResponse quotation;
         try {
             CreateQuotationRequest request = buildQuotationRequest(data, fromPhone, unit, tenant);
-            quotation = quotationService.create(tenant.getId(), unit.getId(), null, request);
+            quotation = quotationService.create(tenant.getId(), unit.getId(), null, request,
+                    TrafficOrigin.whatsappFlow());
             log.info("Cotação criada via WhatsApp Flow: id={}, cliente={}", quotation.id(), fromPhone);
         } catch (Exception e) {
             log.error("Falha ao criar cotação do Flow para {}: {}", fromPhone, e.getMessage(), e);

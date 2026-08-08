@@ -63,12 +63,15 @@ class WhatsAppFlowCompletionPricingTest {
 
         QuotationResponse created = mock(QuotationResponse.class);
         when(created.id()).thenReturn(UUID.randomUUID());
-        when(quotationService.create(eq(tenantId), eq(unitId), isNull(), any())).thenReturn(created);
+        when(quotationService.create(eq(tenantId), eq(unitId), isNull(), any(), any())).thenReturn(created);
 
         service.process(unit, tenant, "5511999998888", responseJson);
 
         var captor = org.mockito.ArgumentCaptor.forClass(CreateQuotationRequest.class);
-        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture());
+        var originCaptor = org.mockito.ArgumentCaptor.forClass(
+                br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin.class);
+        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture(),
+                originCaptor.capture());
         CreateQuotationRequest req = captor.getValue();
 
         // usa os valores do servidor, não os 1.00 / 0.01 forjados
@@ -76,6 +79,9 @@ class WhatsAppFlowCompletionPricingTest {
         assertThat(req.monthlyFee()).isEqualByComparingTo("189.90");
         assertThat(req.adesao()).isEqualByComparingTo("1000");
         verify(vehicleLookupService).lookup(eq(tenantId), eq(unitId), any());
+        // Cotação vinda do Flow é carimbada na entrada, não pelo payload do Flow.
+        assertThat(originCaptor.getValue().source()).isEqualTo(
+                br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource.WHATSAPP_FLOW);
     }
 
     @Test
@@ -96,6 +102,6 @@ class WhatsAppFlowCompletionPricingTest {
 
         service.process(unit, tenant, "5511999998888", responseJson);
 
-        verify(quotationService, never()).create(any(), any(), any(), any());
+        verify(quotationService, never()).create(any(), any(), any(), any(), any());
     }
 }
