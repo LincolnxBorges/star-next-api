@@ -28,6 +28,20 @@ public class Unit extends BaseEntity {
     @Column(length = 2)
     private String state;
 
+    /**
+     * Contato <b>da filial</b>, exibido na landing daquela unidade.
+     *
+     * <p>Nuláveis com fallback para o tenant: numa rede regional, cair no telefone do tenant significa
+     * mandar quem está em Sorocaba ligar para a matriz — contato errado justamente na página de
+     * conversão. Quem não preencher continua com o comportamento antigo, que é o que faz este campo
+     * poder ser nulo em vez de obrigatório.
+     */
+    @Column(length = 20)
+    private String phone;
+
+    @Column(length = 255)
+    private String email;
+
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;
