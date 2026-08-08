@@ -74,16 +74,20 @@ test.describe("Admin Tenants", () => {
 
 test.describe("Public Landing", () => {
   test("buscar unidade por slug retorna branding do tenant", async ({ request }) => {
-    const res = await request.get(`${API_URL}/api/v1/public/units/slug/matriz`);
+    const res = await request.get(`${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/slug/matriz`);
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.tenantName).toBeTruthy();
-    expect(body.tenantId).toBe(TENANT_ID);
-    expect(body.id).toBe(UNIT_ID);
+    // LandingResponse: allowlist campo a campo, com unit/tenant aninhados. Traz tudo que a página
+    // precisa numa chamada — e nunca a entidade Tenant, que carrega credenciais cifradas do WhatsApp.
+    expect(body.tenant.name).toBeTruthy();
+    expect(body.tenant.id).toBe(TENANT_ID);
+    expect(body.unit.id).toBe(UNIT_ID);
+    expect(body.tenant.whatsappAccessToken).toBeUndefined();
+    expect(body.tenant.whatsappAppSecret).toBeUndefined();
   });
 
   test("unidade inexistente retorna 404", async ({ request }) => {
-    const res = await request.get(`${API_URL}/api/v1/public/units/slug/nao-existe`);
+    const res = await request.get(`${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/slug/nao-existe`);
     expect(res.status()).toBe(404);
   });
 });

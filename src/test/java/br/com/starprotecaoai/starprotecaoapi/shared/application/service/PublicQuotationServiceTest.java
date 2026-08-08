@@ -4,8 +4,13 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CaptureLeadRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.LeadService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
+import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.PublicFunnelResponse;
 import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.PublicQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleLookupResponse;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleResponse;
@@ -15,6 +20,8 @@ import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategor
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleLookupError;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -33,14 +40,16 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
- * Funil público: recomputa veículo + pricing no servidor (não confia no payload) e só opera sobre
- * unidade ATIVA — desativar a filial fecha o funil (404).
+ * Funil público: recomputa veículo + pricing no servidor (não confia no payload) e resolve a unidade
+ * sempre pelo PAR (tenantId, unitId) — unidade de outro tenant, filial desativada ou operadora
+ * suspensa fecham o funil com 404 (gate G1 da landing pública).
  */
 @ExtendWith(MockitoExtension.class)
 class PublicQuotationServiceTest {
 
     @Mock private UnitRepository unitRepository;
     @Mock private QuotationService quotationService;
+    @Mock private LeadService leadService;
     @Mock private VehicleLookupService vehicleLookupService;
 
     @InjectMocks private PublicQuotationService service;
@@ -52,7 +61,8 @@ class PublicQuotationServiceTest {
         return new PublicQuotationRequest(
                 "João Lead", "joao@example.com", "11999998888",
                 "01001000", "Rua A", "100", null, "Centro", "São Paulo", "SP",
-                "ABC1D23", UsageType.PARTICULAR, null);
+                "ABC1D23", UsageType.PARTICULAR, null,
+                "google", "cpc", "verao-2026", null, null);
     }
 
     private void stubActiveUnit() {
@@ -60,7 +70,7 @@ class PublicQuotationServiceTest {
         lenient().when(tenant.getId()).thenReturn(tenantId);
         Unit unit = mock(Unit.class);
         lenient().when(unit.getTenant()).thenReturn(tenant);
-        when(unitRepository.findByIdAndActive(unitId, true)).thenReturn(Optional.of(unit));
+        when(unitRepository.findActiveByIdAndActiveTenant(unitId, tenantId)).thenReturn(Optional.of(unit));
     }
 
     @Test
@@ -75,12 +85,13 @@ class PublicQuotationServiceTest {
                 new BigDecimal("850.80"), new BigDecimal("680.64"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
-        when(quotationService.create(any(), any(), any(), any())).thenReturn(null);
+        when(quotationService.create(any(), any(), any(), any(), any())).thenReturn(null);
 
-        service.createQuotation(unitId, request());
+        service.createQuotation(tenantId, unitId, request());
 
         ArgumentCaptor<CreateQuotationRequest> captor = ArgumentCaptor.forClass(CreateQuotationRequest.class);
-        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture());
+        ArgumentCaptor<TrafficOrigin> originCaptor = ArgumentCaptor.forClass(TrafficOrigin.class);
+        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture(), originCaptor.capture());
         CreateQuotationRequest sent = captor.getValue();
 
         // Valores autoritativos do lookup — não do payload
@@ -91,27 +102,121 @@ class PublicQuotationServiceTest {
         assertThat(sent.participationQuota()).isEqualByComparingTo("1000.00");
         assertThat(sent.category()).isEqualTo(VehicleCategory.NORMAL);
         assertThat(sent.brand()).isEqualTo("VW");
+
+        // Origem vem do ENDPOINT, não do corpo — o payload público não tem campo `source`.
+        assertThat(originCaptor.getValue().source()).isEqualTo(QuotationSource.LANDING_PUBLICA);
+        assertThat(originCaptor.getValue().utmCampaign()).isEqualTo("verao-2026");
     }
 
+    /**
+     * {@code BLACKLISTED} é o único erro com {@code saveAsLead = false}: não se promete atendimento a
+     * quem a unidade decidiu não atender. Continua sendo 400, sem captura.
+     */
     @Test
-    void createQuotationLookupFailureIsRejected() {
+    void blacklistedIsRejectedAndCapturesNoLead() {
         stubActiveUnit();
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.error(
                         VehicleLookupError.BLACKLISTED, "Veículo está na lista de restrições", false));
 
-        assertThatThrownBy(() -> service.createQuotation(unitId, request()))
+        assertThatThrownBy(() -> service.createQuotation(tenantId, unitId, request()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("restrições");
+
+        verifyNoInteractions(leadService, quotationService);
+    }
+
+    /**
+     * Os quatro erros com {@code saveAsLead = true} capturam o contato em vez de descartá-lo. Antes
+     * disso, {@code OVER_LIMIT} — lead qualificado, carro caro — virava 400 e ia para o lixo.
+     */
+    @ParameterizedTest(name = "{0} captura lead em vez de 400")
+    @EnumSource(value = VehicleLookupError.class, names = {"NOT_FOUND", "OVER_LIMIT", "API_ERROR", "FIPE_NOT_FOUND"})
+    void saveAsLeadErrorsCaptureTheContact(VehicleLookupError error) {
+        stubActiveUnit();
+        when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
+                .thenReturn(VehicleLookupResponse.error(error, "não deu para cotar", true));
+
+        PublicFunnelResponse response = service.createQuotation(tenantId, unitId, request());
+
+        assertThat(response.outcome()).isEqualTo(PublicFunnelResponse.Outcome.LEAD);
+        assertThat(response.quotation()).isNull();
+        assertThat(response.lead().reason()).isEqualTo(error);
+
+        ArgumentCaptor<CaptureLeadRequest> captor = ArgumentCaptor.forClass(CaptureLeadRequest.class);
+        verify(leadService).capture(eq(tenantId), eq(unitId), captor.capture());
+        assertThat(captor.getValue().customerName()).isEqualTo("João Lead");
+        assertThat(captor.getValue().plate()).isEqualTo("ABC1D23");
+        assertThat(captor.getValue().lookupError()).isEqualTo(error);
+
+        // Lead sem preço NÃO vira cotação — é o motivo de a entidade existir.
+        verifyNoInteractions(quotationService);
+    }
+
+    /**
+     * {@code OVER_LIMIT} e {@code FIPE_NOT_FOUND} chegam com veículo resolvido; o lead precisa herdar
+     * esses dados, senão o vendedor liga sem saber de que carro se trata.
+     */
+    @Test
+    void leadInheritsVehicleDataWhenTheLookupResolvedIt() {
+        stubActiveUnit();
+        VehicleResponse vehicle = new VehicleResponse(
+                "ABC1D23", "BMW", "X5", "2023",
+                new BigDecimal("450000.00"), "004278-1", "FLEX", "Preto",
+                VehicleCategory.NORMAL, UsageType.PARTICULAR);
+        when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
+                .thenReturn(VehicleLookupResponse.errorWithVehicle(
+                        VehicleLookupError.OVER_LIMIT, "Acima do limite", true, vehicle));
+
+        service.createQuotation(tenantId, unitId, request());
+
+        ArgumentCaptor<CaptureLeadRequest> captor = ArgumentCaptor.forClass(CaptureLeadRequest.class);
+        verify(leadService).capture(any(), any(), captor.capture());
+        assertThat(captor.getValue().vehicle()).isNotNull();
+        assertThat(captor.getValue().vehicle().brand()).isEqualTo("BMW");
+        assertThat(captor.getValue().vehicle().fipeValue()).isEqualByComparingTo("450000.00");
+    }
+
+    /**
+     * Cobre os três casos que o finder escopado colapsa numa resposta só: unidade inativa, tenant
+     * inativo e unidade que não pertence ao tenant. Todos devolvem {@code Optional.empty()} e viram
+     * 404 — a query nunca chega a materializar a unidade alheia.
+     */
+    @Test
+    void createQuotationOnUnresolvableUnitIsRejected() {
+        when(unitRepository.findActiveByIdAndActiveTenant(unitId, tenantId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createQuotation(tenantId, unitId, request()))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        verifyNoInteractions(quotationService, leadService);
+    }
+
+    /**
+     * Gate G1: {@code unitId} do tenant A + {@code tenantId} do tenant B não pode criar nada. O
+     * isolamento é a própria consulta — o service nunca busca a unidade só por id.
+     */
+    @Test
+    void createQuotationWithUnitFromAnotherTenantIsRejected() {
+        UUID otherTenantId = UUID.randomUUID();
+        when(unitRepository.findActiveByIdAndActiveTenant(unitId, otherTenantId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createQuotation(otherTenantId, unitId, request()))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        verify(unitRepository).findActiveByIdAndActiveTenant(unitId, otherTenantId);
+        verifyNoInteractions(quotationService, leadService, vehicleLookupService);
     }
 
     @Test
-    void createQuotationOnInactiveUnitIsRejected() {
-        when(unitRepository.findByIdAndActive(unitId, true)).thenReturn(Optional.empty());
+    void getUnitBySlugIsScopedToTenant() {
+        String slug = "matriz";
+        when(unitRepository.findActiveBySlugAndActiveTenant(slug, tenantId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.createQuotation(unitId, request()))
+        assertThatThrownBy(() -> service.getUnitBySlug(tenantId, slug))
                 .isInstanceOf(EntityNotFoundException.class);
 
-        verifyNoInteractions(quotationService);
+        // O finder ambíguo por slug-sem-tenant foi removido do repositório; o único caminho é este.
+        verify(unitRepository).findActiveBySlugAndActiveTenant(slug, tenantId);
     }
 }

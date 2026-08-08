@@ -12,14 +12,40 @@ import java.util.UUID;
 
 public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findByIdAndTenantId(UUID id, UUID tenantId);
-    Optional<Unit> findByIdAndActive(UUID id, boolean active);
     boolean existsByIdAndTenantId(UUID id, UUID tenantId);
     Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
     // Listagem escopada às unidades do usuário (unit_ids do JWT) para roles MANAGER/SELLER.
     Page<Unit> findAllByTenantIdAndActiveAndIdIn(UUID tenantId, boolean active, Collection<UUID> ids, Pageable pageable);
     Optional<Unit> findBySlugAndTenantId(String slug, UUID tenantId);
     boolean existsBySlugAndTenantId(String slug, UUID tenantId);
-    Optional<Unit> findBySlugAndActive(String slug, boolean active);
+
+    /**
+     * Resolve a unidade do funil PÚBLICO por slug, dentro de um tenant.
+     *
+     * <p>Substitui o antigo {@code findBySlugAndActive(slug, active)}, deletado deliberadamente: o
+     * slug só é único <em>por tenant</em> ({@code UNIQUE (tenant_id, slug)}, V30). Sem o tenant no
+     * filtro, dois clientes com uma unidade {@code matriz} faziam o lookup resolver para o tenant
+     * errado em silêncio (ou estourar {@code IncorrectResultSizeDataAccessException} → 500). Enquanto
+     * o método existisse, alguém voltaria a chamá-lo — remover é o que torna o erro impossível, não
+     * improvável.
+     *
+     * <p>Filtra {@code unit.active} <em>e</em> {@code tenant.active}: desativar a filial ou suspender
+     * a operadora fecha o funil (404). O {@code JOIN FETCH} traz o tenant na mesma query porque a
+     * resposta pública lê nome/logo/cor dele — mesmo motivo de
+     * {@link #findByWhatsappPhoneNumberIdWithTenant(String)}.
+     */
+    @Query("SELECT u FROM Unit u JOIN FETCH u.tenant t "
+            + "WHERE u.slug = :slug AND t.id = :tenantId AND u.active = true AND t.active = true")
+    Optional<Unit> findActiveBySlugAndActiveTenant(@Param("slug") String slug, @Param("tenantId") UUID tenantId);
+
+    /**
+     * Mesma resolução por id, para os passos 2 e 3 do funil público. Substitui
+     * {@code findByIdAndActive(unitId, active)} — que também não conhecia tenant e permitia injetar
+     * lead anônimo em qualquer unidade ativa da plataforma a partir de um UUID vazado.
+     */
+    @Query("SELECT u FROM Unit u JOIN FETCH u.tenant t "
+            + "WHERE u.id = :unitId AND t.id = :tenantId AND u.active = true AND t.active = true")
+    Optional<Unit> findActiveByIdAndActiveTenant(@Param("unitId") UUID unitId, @Param("tenantId") UUID tenantId);
 
     /**
      * Carrega a Unit com o Tenant via JOIN FETCH. Usado no processamento do webhook do WhatsApp,
