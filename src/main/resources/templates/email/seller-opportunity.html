@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+</head>
+<body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <div style="background-color: #1a237e; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
+        <h1 style="margin: 0; font-size: 24px;">Star Next</h1>
+    </div>
+    <div style="background-color: #f5f5f5; padding: 30px; border-radius: 0 0 8px 8px;">
+        <p style="font-size: 16px;">Ola, <strong th:text="${sellerName}">Vendedor</strong>!</p>
+        <p style="font-size: 16px;" th:text="${opportunity}">Uma nova oportunidade foi atribuida a voce.</p>
+        <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
+            <p style="margin: 0; color: #666;">Cliente:</p>
+            <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${customerName}">Nome do cliente</p>
+            <p style="margin: 12px 0 0 0; color: #666;">Telefone:</p>
+            <p style="margin: 5px 0 0 0; font-size: 16px;" th:text="${customerPhone}">(00) 00000-0000</p>
+            <p style="margin: 12px 0 0 0; color: #666;">Placa:</p>
+            <p style="margin: 5px 0 0 0; font-size: 16px;" th:text="${plate}">ABC1D23</p>
+        </div>
+        <p style="font-size: 14px; color: #888;">Acesse o painel para ver os detalhes e dar andamento.</p>
+    </div>
+</body>
+</html>
