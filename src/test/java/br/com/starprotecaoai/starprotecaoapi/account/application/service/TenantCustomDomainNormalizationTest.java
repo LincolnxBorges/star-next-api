@@ -53,7 +53,7 @@ class TenantCustomDomainNormalizationTest {
 
     private static UpdateTenantRequest withDomain(String domain) {
         return new UpdateTenantRequest(null, null, null, domain, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     @Test

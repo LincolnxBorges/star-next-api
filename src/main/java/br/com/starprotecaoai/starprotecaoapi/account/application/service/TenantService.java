@@ -116,6 +116,7 @@ public class TenantService {
         if (request.name() != null) tenant.setName(request.name());
         if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
         if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
+        applyAdPixelConfig(tenant, request);
         applyWhatsAppConfig(tenant, request);
 
         tenant = tenantRepository.save(tenant);
@@ -173,6 +174,7 @@ public class TenantService {
         if (request.emailFromAddress() != null) tenant.setEmailFromAddress(request.emailFromAddress().isBlank() ? null : request.emailFromAddress());
         if (request.emailFromName() != null) tenant.setEmailFromName(request.emailFromName().isBlank() ? null : request.emailFromName());
         if (request.active() != null) tenant.setActive(request.active());
+        applyAdPixelConfig(tenant, request);
         applyWhatsAppConfig(tenant, request);
 
         tenant = tenantRepository.save(tenant);
@@ -228,6 +230,18 @@ public class TenantService {
         return toResponse(tenant);
     }
 
+    /**
+     * Pixel de anúncio da landing. Fica junto do WhatsApp na aplicação do update por ser o mesmo tipo
+     * de coisa — config de integração que o OWNER preenche no self-service, disponível tanto no
+     * {@link #update} do tenant quanto no {@link #adminUpdate}.
+     */
+    private void applyAdPixelConfig(Tenant tenant, UpdateTenantRequest request) {
+        if (request.metaPixelId() != null)
+            tenant.setMetaPixelId(request.metaPixelId().isBlank() ? null : request.metaPixelId());
+        if (request.gaMeasurementId() != null)
+            tenant.setGaMeasurementId(request.gaMeasurementId().isBlank() ? null : request.gaMeasurementId());
+    }
+
     private void applyWhatsAppConfig(Tenant tenant, UpdateTenantRequest request) {
         if (request.whatsappWabaId() != null)
             tenant.setWhatsappWabaId(request.whatsappWabaId().isBlank() ? null : request.whatsappWabaId());
@@ -261,6 +275,7 @@ public class TenantService {
                 tenant.getAddressCity(), tenant.getAddressState(), tenant.getAddressCep(),
                 tenant.getEmailFromAddress(), tenant.getEmailFromName(),
                 tenant.getOwnerId(), tenant.isActive(), tenant.getCreatedAt(),
+                tenant.getMetaPixelId(), tenant.getGaMeasurementId(),
                 tenant.getWhatsappWabaId(),
                 tenant.getWhatsappFlowId(),
                 tenant.getWhatsappAccessToken() != null && !tenant.getWhatsappAccessToken().isBlank(),

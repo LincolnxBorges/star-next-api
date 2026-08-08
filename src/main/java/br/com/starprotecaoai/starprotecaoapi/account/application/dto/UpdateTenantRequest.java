@@ -29,6 +29,11 @@ public record UpdateTenantRequest(
     @Size(max = 255) String emailFromAddress,
     @Size(max = 255) String emailFromName,
     Boolean active,
+    // Pixel de anúncio da landing pública — cada cliente com o seu, configurado pelo OWNER.
+    // Não são segredo (o id vai no HTML da página), então vão e voltam em claro, ao contrário do
+    // whatsappAccessToken. String vazia limpa o campo, como nos demais.
+    @Size(max = 32) String metaPixelId,
+    @Size(max = 32) String gaMeasurementId,
     // WhatsApp Flows — configurado pelo OWNER no painel self-service
     @Size(max = 64) String whatsappWabaId,
     @Size(max = 64) String whatsappFlowId,
