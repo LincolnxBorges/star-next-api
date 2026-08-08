@@ -1,0 +1,155 @@
+package br.com.starprotecaoai.starprotecaoapi.shared.infrastructure;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Duration;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+/**
+ * Gate G3 da landing pública: o lookup de placa dispara duas APIs pagas por chamada e é anônimo.
+ * Cobre o freio, o 429 com {@code Retry-After}, o segundo eixo (por unidade) e — o mais importante —
+ * o que o filtro <b>não</b> pode frear: o webhook do WhatsApp e o painel autenticado.
+ */
+class PublicRateLimitFilterTest {
+
+    private static final String TENANT = UUID.randomUUID().toString();
+    private static final String UNIT = UUID.randomUUID().toString();
+    private static final String LOOKUP_PATH =
+            "/api/v1/public/tenants/" + TENANT + "/units/" + UNIT + "/vehicles/lookup";
+
+    private InMemoryRateLimiter limiter;
+    private PublicRateLimitFilter filter;
+    private FilterChain chain;
+
+    @BeforeEach
+    void setUp() {
+        limiter = new InMemoryRateLimiter();
+        ReflectionTestUtils.setField(limiter, "maxKeys", 100_000);
+        ReflectionTestUtils.setField(limiter, "idleEviction", Duration.ofHours(1));
+        // findAndRegisterModules: o corpo do 429 é um ErrorResponse com OffsetDateTime, que um
+        // ObjectMapper cru não serializa. Em produção o mapper vem do Boot, já com o módulo JSR-310.
+        filter = new PublicRateLimitFilter(limiter, new ObjectMapper().findAndRegisterModules());
+        chain = mock(FilterChain.class);
+    }
+
+    private MockHttpServletResponse call(String method, String path, String ip) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.addHeader("Fly-Client-IP", ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
+    @Test
+    void vehicleLookup_isThrottledPerIp_and429CarriesRetryAfter() throws Exception {
+        // capacity default = 6 por 10min (JÁ dividido por 2: são 2 máquinas em produção)
+        for (int i = 0; i < 6; i++) {
+            assertThat(call("POST", LOOKUP_PATH, "203.0.113.10").getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse blocked = call("POST", LOOKUP_PATH, "203.0.113.10");
+
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isNotNull();
+        assertThat(Long.parseLong(blocked.getHeader("Retry-After"))).isPositive();
+        assertThat(blocked.getContentAsString()).contains("Muitas tentativas");
+        verify(chain, times(6)).doFilter(any(), any());
+    }
+
+    /** Baldes são por IP: quem estourou não pode derrubar o visitante seguinte. */
+    @Test
+    void throttlingOneIpDoesNotBlockAnother() throws Exception {
+        for (int i = 0; i < 7; i++) {
+            call("POST", LOOKUP_PATH, "203.0.113.10");
+        }
+        assertThat(call("POST", LOOKUP_PATH, "203.0.113.99").getStatus()).isEqualTo(200);
+    }
+
+    /**
+     * Segundo eixo: IP distribuído contorna o limite por IP, mas o alvo (a unidade) não muda. Com
+     * limite por unidade em 3, o quarto IP distinto já bate no teto da unidade.
+     */
+    @Test
+    void distributedIpsStillHitThePerUnitCeiling() throws Exception {
+        ReflectionTestUtils.setField(filter, "vehicleLookupPerUnit", 3);
+
+        assertThat(call("POST", LOOKUP_PATH, "198.51.100.1").getStatus()).isEqualTo(200);
+        assertThat(call("POST", LOOKUP_PATH, "198.51.100.2").getStatus()).isEqualTo(200);
+        assertThat(call("POST", LOOKUP_PATH, "198.51.100.3").getStatus()).isEqualTo(200);
+
+        MockHttpServletResponse blocked = call("POST", LOOKUP_PATH, "198.51.100.4");
+        assertThat(blocked.getStatus()).isEqualTo(429);
+    }
+
+    /** Unidades diferentes têm baldes diferentes — raspar o cliente A não fecha o funil do cliente B. */
+    @Test
+    void perUnitCeilingIsScopedToTheUnit() throws Exception {
+        ReflectionTestUtils.setField(filter, "vehicleLookupPerUnit", 2);
+        call("POST", LOOKUP_PATH, "198.51.100.1");
+        call("POST", LOOKUP_PATH, "198.51.100.2");
+        assertThat(call("POST", LOOKUP_PATH, "198.51.100.3").getStatus()).isEqualTo(429);
+
+        String otherUnitPath = "/api/v1/public/tenants/" + TENANT + "/units/"
+                + UUID.randomUUID() + "/vehicles/lookup";
+        assertThat(call("POST", otherUnitPath, "198.51.100.4").getStatus()).isEqualTo(200);
+    }
+
+    /** Page load é folgado; o lookup de placa é que sangra. Custos diferentes, limites diferentes. */
+    @Test
+    void unitLookupIsFarMoreGenerousThanVehicleLookup() throws Exception {
+        String slugPath = "/api/v1/public/tenants/" + TENANT + "/units/slug/matriz";
+        for (int i = 0; i < 30; i++) {
+            assertThat(call("GET", slugPath, "203.0.113.20").getStatus()).isEqualTo(200);
+        }
+        assertThat(call("GET", slugPath, "203.0.113.20").getStatus()).isEqualTo(429);
+    }
+
+    /**
+     * O webhook e o exchange de Flows são chamados pela Meta, de poucos IPs, em volume legítimo e com
+     * retry. Um 429 ali derruba mensagem de cliente — por isso o filtro cobre
+     * {@code /api/v1/public/tenants/}, não {@code /api/v1/public/}.
+     */
+    @Test
+    void whatsappWebhookIsNeverThrottled() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            MockHttpServletResponse response =
+                    call("POST", "/api/v1/public/whatsapp/webhook", "203.0.113.30");
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        verify(chain, times(200)).doFilter(any(), any());
+    }
+
+    /** O painel autenticado não é do escopo deste filtro. */
+    @Test
+    void authenticatedPanelIsNeverThrottled() throws Exception {
+        String panelPath = "/api/v1/tenants/" + TENANT + "/units/" + UNIT + "/quotations";
+        for (int i = 0; i < 100; i++) {
+            assertThat(call("POST", panelPath, "203.0.113.40").getStatus()).isEqualTo(200);
+        }
+    }
+
+    /** Rota inexistente sob o prefixo do funil não é trabalho do filtro — segue e o Spring dá 404. */
+    @Test
+    void unknownPathUnderFunnelPrefixPassesThrough() throws Exception {
+        for (int i = 0; i < 50; i++) {
+            assertThat(call("GET", "/api/v1/public/tenants/" + TENANT + "/units", "203.0.113.50")
+                    .getStatus()).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void disabledFilterLetsEverythingThrough() throws Exception {
+        ReflectionTestUtils.setField(filter, "enabled", false);
+        for (int i = 0; i < 50; i++) {
+            assertThat(call("POST", LOOKUP_PATH, "203.0.113.60").getStatus()).isEqualTo(200);
+        }
+    }
+}
