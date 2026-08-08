@@ -68,7 +68,17 @@ Pacote raiz: `br.com.starprotecaoai.starprotecaoapi`. Cada módulo segue a mesma
 
 Módulos: `account` (Tenant/Unit/User/roles), `auth`, `customer`, `seller`, `vehicle`,
 `pricing`, `blacklist`, `quotation`, `contract`, `sinistro`, `dashboard`, `audit`,
-`notification`, `whatsapp`, e `shared` (transversais).
+`notification`, `whatsapp`, `financial`, `ai`, e `shared` (transversais).
+
+- **`financial`** — contas a receber/pagar (`FinancialEntry`). Lançamentos gerados
+  automaticamente por eventos: `ContractFinancialListener` (adesão + 1ª mensalidade na
+  conversão da cotação, mesma transação) e `SinistroFinancialListener` (despesa quando
+  sinistro vira PAGO). `FinancialOverdueJob` marca `VENCIDO` diariamente (03:30).
+- **`ai`** — assistente operacional agêntico sobre **Spring AI 2.0 + Anthropic Claude**
+  (`claude-sonnet-5`). Chat SSE (`/ai/chat`), gateado por `ANTHROPIC_API_KEY` (sem chave,
+  bean não existe → 404). 11 tools (analíticas READ + operacionais DRAFT que só propõem).
+  Toda invocação passa pelo `ToolGateway` (catálogo→RBAC→escopo→cota→auditoria); o LLM
+  **nunca** vê identidade/escopo; conversas são efêmeras (memória, TTL 30min).
 
 Toda entidade estende `shared/domain/BaseEntity` → `id` (UUID gerado), `createdAt`, `updatedAt`.
 
@@ -126,8 +136,9 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   Para novo efeito colateral em mudança de status, **prefira um listener** a acoplar no service.
 - **Paginação:** `Pageable` + `@PageableDefault(sort = "createdAt", direction = DESC)`.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; próxima após V36). `open-in-view=false` (cuidado com LAZY
-  fora de transação).
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V51** — financeiro entrou em V37, IA em V46,
+  a landing de cotação pública em V48–V51). Confira sempre lendo o diretório, nunca este arquivo.
+  `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
 
@@ -155,3 +166,22 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
 - `docs/specs/` — specs de features (ex. upload genérico).
 - `docs/*whatsapp*.md` — configuração e ativação local do WhatsApp Flows.
 - `docs/star-protecao-api.postman_collection.json` — coleção Postman da API.
+
+### Landing de cotação pública (em desenvolvimento — branch `feat/landing-cotacao-publica`)
+
+Ler **nesta ordem** antes de tocar no funil público:
+
+1. `docs/plans/2026-08-07-landing-plano-execucao-skills.md` — plano de execução, etapa por etapa,
+   com a skill que gera cada uma (a Fase 0 é backend puro).
+2. `docs/plans/2026-08-04-landing-cotacao-publica-design.md` — design e decisões travadas.
+3. `star-protecao-admin/docs/funil-cotacao-publica.md` — estado atual do código (outro repo).
+
+⚠️ **Desvio deliberado do padrão, não o "corrija".** O `PublicController` é `permitAll`
+(`SecurityConfig:65`) e **não tem** `tenantAccessValidator.validateAccess` nem `@PreAuthorize` — não
+existe JWT no funil público contra o qual validar. A `star-rest-controller` trata os dois como
+invioláveis e a `star-multitenant-review` **vai apontá-los como violação crítica**: é achado esperado,
+resolvido como exceção documentada. Adicionar `validateAccess` ali quebra o funil.
+
+Fases 0, 1 e 2 estão **concluídas** (backend); o plano registra o que ficou diferente do previsto e as
+pendências. Entidades novas do módulo: `Lead` (contato capturado quando o veículo não pôde ser cotado,
+com máquina de estados própria) e os campos `source`/UTM em `Quotation` e `Lead`.
