@@ -42,6 +42,23 @@ public class Unit extends BaseEntity {
     @Column(length = 255)
     private String email;
 
+    /**
+     * Pixel de anúncio <b>desta filial</b>, com o tenant como fallback — mesmo padrão de
+     * {@code phone}/{@code email} logo acima.
+     *
+     * <p>Cada filial pode rodar o próprio anúncio. Com um pixel só por operadora, o custo por lead de
+     * cada unidade fica indistinguível e o público de remarketing mistura cidades diferentes — a rede
+     * de Sorocaba pagando para reimpactar quem visitou a página de Bauru.
+     *
+     * <p>Quem não preencher herda o da operadora, e é por isso que o campo é nulável em vez de
+     * obrigatório.
+     */
+    @Column(name = "meta_pixel_id", length = 32)
+    private String metaPixelId;
+
+    @Column(name = "ga_measurement_id", length = 32)
+    private String gaMeasurementId;
+
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;

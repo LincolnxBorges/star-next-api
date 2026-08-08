@@ -50,6 +50,8 @@ public class UnitService {
                 .state(request.state())
                 .phone(blankToNull(request.phone()))
                 .email(blankToNull(request.email()))
+                .metaPixelId(blankToNull(request.metaPixelId()))
+                .gaMeasurementId(blankToNull(request.gaMeasurementId()))
                 .active(true)
                 .build();
         unit = unitRepository.save(unit);
@@ -106,6 +108,8 @@ public class UnitService {
         if (request.state() != null) unit.setState(request.state());
         if (request.phone() != null) unit.setPhone(blankToNull(request.phone()));
         if (request.email() != null) unit.setEmail(blankToNull(request.email()));
+        if (request.metaPixelId() != null) unit.setMetaPixelId(blankToNull(request.metaPixelId()));
+        if (request.gaMeasurementId() != null) unit.setGaMeasurementId(blankToNull(request.gaMeasurementId()));
         if (request.active() != null) unit.setActive(request.active());
         if (request.whatsappPhoneNumberId() != null)
             unit.setWhatsappPhoneNumberId(request.whatsappPhoneNumberId().isBlank() ? null : request.whatsappPhoneNumberId());
@@ -127,7 +131,9 @@ public class UnitService {
         return new UnitResponse(
                 unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(),
-                unit.getPhone(), unit.getEmail(), unit.isActive(), hasPricingRules,
+                unit.getPhone(), unit.getEmail(),
+                unit.getMetaPixelId(), unit.getGaMeasurementId(),
+                unit.isActive(), hasPricingRules,
                 unit.getCreatedAt(),
                 unit.getWhatsappPhoneNumberId(),
                 unit.isWhatsappEnabled()

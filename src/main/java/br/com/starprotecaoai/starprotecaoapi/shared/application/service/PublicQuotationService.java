@@ -81,7 +81,12 @@ public class PublicQuotationService {
                                 tenant.getAddressComplement(), tenant.getAddressNeighborhood(),
                                 tenant.getAddressCity(), tenant.getAddressState(),
                                 tenant.getAddressCep())),
-                new AnalyticsInfo(tenant.getMetaPixelId(), tenant.getGaMeasurementId()));
+                // Pixel da filial quando houver; senão o da operadora. Mesmo fallback do contato, e
+                // pelo mesmo motivo de resolvê-lo aqui: a landing lê `analytics.*` sem saber — nem
+                // precisar saber — qual nível respondeu. O formato do AnalyticsInfo não mudou.
+                new AnalyticsInfo(
+                        firstNonBlank(unit.getMetaPixelId(), tenant.getMetaPixelId()),
+                        firstNonBlank(unit.getGaMeasurementId(), tenant.getGaMeasurementId())));
     }
 
     @Transactional(readOnly = true)

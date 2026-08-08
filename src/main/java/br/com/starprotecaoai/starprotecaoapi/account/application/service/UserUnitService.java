@@ -84,7 +84,9 @@ public class UserUnitService {
         return new UnitResponse(
                 unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
                 unit.getCity(), unit.getState(),
-                unit.getPhone(), unit.getEmail(), unit.isActive(), hasPricingRules,
+                unit.getPhone(), unit.getEmail(),
+                unit.getMetaPixelId(), unit.getGaMeasurementId(),
+                unit.isActive(), hasPricingRules,
                 unit.getCreatedAt(),
                 unit.getWhatsappPhoneNumberId(),
                 unit.isWhatsappEnabled()

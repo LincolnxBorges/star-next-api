@@ -11,5 +11,8 @@ public record CreateUnitRequest(
     // Contato DA FILIAL, exibido na landing daquela unidade. Nulável: sem ele, a página cai no contato
     // do tenant — que numa rede regional é a matriz, e portanto o telefone errado.
     @Size(max = 20) String phone,
-    @Size(max = 255) String email
+    @Size(max = 255) String email,
+    // Pixel DESTA filial; em branco herda o da operadora. Cada filial pode rodar o próprio anúncio.
+    @Size(max = 32) String metaPixelId,
+    @Size(max = 32) String gaMeasurementId
 ) {}
