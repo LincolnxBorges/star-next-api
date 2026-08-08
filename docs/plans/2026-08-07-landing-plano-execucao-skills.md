@@ -564,6 +564,58 @@ Passos 1–3 da spec, no `star-protecao-admin`. Gates: `bun run build` verde, `b
 
 ---
 
+## ✅ Fase 3C — Redesenho da landing (3 passos) — **CONCLUÍDA** (2026-08-08)
+
+Redesenho a partir de telas de referência do usuário. Muda a **ordem dos passos**, não só o visual.
+
+| # | Etapa | Status |
+|---|---|---|
+| 3C.1 | Nova ordem: **contato → veículo → endereço** (era veículo → contato+endereço) | ✅ |
+| 3C.2 | Trilha de 3 passos (`quote-stepper.tsx`), com ✓ no concluído e `aria-current` | ✅ |
+| 3C.3 | Consulta da placa **no próprio passo 2**, com cartão de veículo e mensalidade | ✅ |
+| 3C.4 | Autopreenchimento por CEP no passo 3 | ⚠️ front pronto, **backend pendente** |
+| 3C.5 | Header (marca + "Fale conosco") e hero com 3 selos | ✅ |
+| 3C.6 | Rodapé em duas colunas: unidade + institucional | ✅ |
+| 3C.7 | Rampa OKLCH **clara e escura**, seguindo o tema do sistema | ✅ |
+
+Gates: `bun run build` verde, `bun run test` **255 testes** (+22), lint sem problema novo.
+
+### O que ficou diferente das telas de referência
+
+- **O "+500 veículos protegidos" saiu.** É uma afirmação sobre o negócio de cada operadora — falsa
+  para uma recém-cadastrada — e a landing não tem esse dado para checar. Os 3 selos
+  (24h / sem franquia / cobertura nacional) ficaram como copy institucional do template.
+- **A headline regional virou subtítulo.** O design travado pedia "Proteção veicular em Sorocaba"
+  (de `unit.city`); as telas trazem uma headline institucional. As duas cabem: a chamada grande é a
+  da referência e a região entra no subtítulo — nenhuma intenção se perde.
+- **O aceite de dado pessoal foi mantido**, embora não apareça nas telas. Cobre coisa diferente do
+  banner de cookies (um é dado pessoal, o outro é cookie de terceiro) e é decisão travada no design.
+- **O rodapé manteve os dados da unidade**, a pedido — as telas mostram um rodapé mínimo.
+
+### Decisões de implementação
+
+- **A consulta paga é cacheada por `placa|categoria|uso`.** Dispara no blur e ao trocar
+  categoria/uso, nunca a cada tecla: cada chamada custa **duas APIs pagas**. Trocar a categoria
+  reconsulta porque o preço depende dela. Falha libera a chave, para o visitante poder repetir.
+- **Duas rampas de cor, não uma com opacidade.** No claro, `--brand-subtle` é um quase-branco; no
+  escuro, esse mesmo valor vira uma faixa clara no meio de uma página preta. Superfície e texto
+  **invertem de papel**, então cada modo tem a sua rampa. Entregues como `<style>` escopado em
+  `[data-landing]` + `.dark [data-landing]` — propriedade customizada inline não varia por tema, e
+  ler o modo no React reintroduz flash.
+- **A nova ordem reduz o dano da regra do lead.** O contato passa a ser digitado antes do lookup,
+  então uma falha no passo 2 já encontra nome e telefone preenchidos. A regra continua valendo: o
+  passo do veículo **avança mesmo com lookup falho** (`saveAsLead`), e só `BLACKLISTED` encerra.
+
+### Pendência
+
+**Autopreenchimento por CEP não funciona até o backend entregar.** O `GET /api/v1/cep/{cep}` atual
+é autenticado (401 para o visitante). Spec em
+[`2026-08-08-cep-publico-spec-backend.md`](2026-08-08-cep-publico-spec-backend.md) — com a ressalva
+de que a rota precisa nascer **dentro** de `/api/v1/public/tenants/`, senão fica fora do rate limit.
+O front já chama a URL final; a falha é silenciosa e o visitante preenche à mão, como antes.
+
+---
+
 ## Fase 4 — Automação de domínio/certificado
 
 Nenhuma skill se aplica (cliente de API externa + job). Padrões a seguir no código existente:

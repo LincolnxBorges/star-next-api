@@ -136,6 +136,53 @@ class PublicRateLimitFilterTest {
         }
     }
 
+    /**
+     * O CEP nasceu sob {@code /tenants/} justamente para cair aqui: ele dispara uma chamada externa
+     * por requisição, e fora do prefixo nasceria sem freio. Mas estar sob o prefixo não basta — o
+     * {@code classify} precisa conhecer a forma {@code {tenantId}/cep/{cep}}, que tem 3 segmentos e
+     * não casa com o {@code units/} das outras três rotas. Este teste é o que prova que conhece.
+     */
+    @Test
+    void cepLookupIsThrottledOnItsOwnBucket() throws Exception {
+        String cepPath = "/api/v1/public/tenants/" + TENANT + "/cep/18000000";
+
+        for (int i = 0; i < 20; i++) {
+            assertThat(call("GET", cepPath, "203.0.113.70").getStatus()).isEqualTo(200);
+        }
+
+        MockHttpServletResponse blocked = call("GET", cepPath, "203.0.113.70");
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isNotNull();
+    }
+
+    /** Balde próprio: esgotar o CEP não pode fechar o lookup de placa do mesmo visitante. */
+    @Test
+    void cepBucketIsSeparateFromVehicleLookup() throws Exception {
+        String cepPath = "/api/v1/public/tenants/" + TENANT + "/cep/18000000";
+        for (int i = 0; i < 25; i++) {
+            call("GET", cepPath, "203.0.113.71");
+        }
+
+        assertThat(call("POST", LOOKUP_PATH, "203.0.113.71").getStatus()).isEqualTo(200);
+    }
+
+    /**
+     * Sem segundo eixo, de propósito: o análogo seria um balde por tenant, mas o endpoint não valida
+     * o {@code tenantId} — bastaria variar o UUID para escapar. Um eixo que o atacante escolhe não é
+     * um eixo, e fingir que é seria pior que não ter.
+     */
+    @Test
+    void cepHasNoSecondAxis_soTrocarDeTenantNaoLibera() throws Exception {
+        for (int i = 0; i < 21; i++) {
+            call("GET", "/api/v1/public/tenants/" + TENANT + "/cep/18000000", "203.0.113.72");
+        }
+
+        // Mesmo IP, tenant diferente: continua barrado, porque o balde que conta é o do IP.
+        MockHttpServletResponse other =
+                call("GET", "/api/v1/public/tenants/" + UUID.randomUUID() + "/cep/18000000", "203.0.113.72");
+        assertThat(other.getStatus()).isEqualTo(429);
+    }
+
     /** Rota inexistente sob o prefixo do funil não é trabalho do filtro — segue e o Spring dá 404. */
     @Test
     void unknownPathUnderFunnelPrefixPassesThrough() throws Exception {

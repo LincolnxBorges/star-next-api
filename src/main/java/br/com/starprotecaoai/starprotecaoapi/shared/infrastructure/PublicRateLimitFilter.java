@@ -84,6 +84,16 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
     @Value("${app.public-funnel.rate-limit.quotation.per-ip-window:PT10M}")
     private Duration quotationPerIpWindow = Duration.ofMinutes(10);
 
+    /**
+     * Autopreenchimento de endereço: uma chamada externa (ViaCep) por requisição, mas grátis e
+     * cacheada — por isso mais folgado que o lookup de placa (que gasta duas APIs pagas) e mais
+     * apertado que o page load. Um visitante preenche 1 CEP; 20 num intervalo de 10min já é automação.
+     */
+    @Value("${app.public-funnel.rate-limit.cep.per-ip:20}")
+    private int cepPerIp = 20;
+    @Value("${app.public-funnel.rate-limit.cep.per-ip-window:PT10M}")
+    private Duration cepPerIpWindow = Duration.ofMinutes(10);
+
     // --- Eixo unidade --------------------------------------------------------------------------
     @Value("${app.public-funnel.rate-limit.unit-lookup.per-unit:600}")
     private int unitLookupPerUnit = 600;
@@ -122,7 +132,7 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         // IP não deve drenar a cota da unidade, senão o bloqueio dele vira negação de serviço para os
         // visitantes legítimos daquela filial.
         long retryAfter = rateLimiter.acquire("ip:" + target.kind() + ":" + clientIp(request), target.perIp());
-        if (retryAfter == 0) {
+        if (retryAfter == 0 && target.perUnit() != null) {
             retryAfter = rateLimiter.acquire("unit:" + target.kind() + ":" + target.unitKey(), target.perUnit());
         }
 
@@ -158,11 +168,23 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
      */
     private Target classify(HttpServletRequest request) {
         String[] parts = request.getRequestURI().substring(FUNNEL_PREFIX.length()).split("/");
-        if (parts.length < 4 || !"units".equals(parts[1])) {
+        if (parts.length < 3) {
             return null;
         }
         String tenantId = parts[0];
         String method = request.getMethod();
+
+        // {tenantId}/cep/{cep} — SEM segundo eixo, de propósito. O análogo seria um balde por tenant,
+        // mas este endpoint não valida o tenantId (ele não autoriza nada aqui): bastaria variar o UUID
+        // para escapar do balde. Um eixo que o atacante escolhe não é um eixo.
+        if (parts.length == 3 && "cep".equals(parts[1]) && HttpMethod.GET.matches(method)) {
+            return new Target("cep", tenantId,
+                    new InMemoryRateLimiter.Limit(cepPerIp, cepPerIpWindow), null);
+        }
+
+        if (parts.length < 4 || !"units".equals(parts[1])) {
+            return null;
+        }
 
         if (parts.length == 4 && "slug".equals(parts[2]) && HttpMethod.GET.matches(method)) {
             // Chave por tenant+slug: o unitId ainda não é conhecido neste passo.
@@ -198,6 +220,7 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         return request.getRemoteAddr();
     }
 
+    /** {@code perUnit} nulo = só o eixo por IP se aplica (ver o caso do CEP em {@link #classify}). */
     private record Target(String kind, String unitKey,
                           InMemoryRateLimiter.Limit perIp, InMemoryRateLimiter.Limit perUnit) {}
 }

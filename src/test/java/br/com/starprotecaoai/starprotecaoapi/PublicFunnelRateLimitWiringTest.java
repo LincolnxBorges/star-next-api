@@ -56,6 +56,21 @@ class PublicFunnelRateLimitWiringTest {
                 .andExpect(header().exists("Retry-After"));
     }
 
+    /**
+     * O problema que o endpoint novo resolve era exatamente este: a landing é anônima e o
+     * {@code /api/v1/cep} do painel exige role, então o visitante levava <b>401</b>.
+     *
+     * <p>CEP malformado de propósito — devolve 400 no próprio handler, provando que a requisição
+     * atravessou a filter chain sem autenticação e chegou ao controller, <b>sem</b> tocar a ViaCep
+     * (um teste não pode depender de rede de terceiro).
+     */
+    @Test
+    void publicCepRouteIsReachableWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/api/v1/public/tenants/" + UUID.randomUUID() + "/cep/123")
+                        .header("Fly-Client-IP", "203.0.113.99"))
+                .andExpect(status().isBadRequest());
+    }
+
     /** O painel autenticado não pode herdar o freio do funil público. */
     @Test
     void authenticatedRoutesAreUntouchedByTheFilter() throws Exception {

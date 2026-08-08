@@ -1,5 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.shared.api;
 
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CepResponse;
+import br.com.starprotecaoai.starprotecaoapi.customer.infrastructure.CepLookupService;
 import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.PublicFunnelResponse;
 import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.PublicQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.shared.application.dto.LandingResponse;
@@ -59,6 +61,7 @@ import java.util.UUID;
 public class PublicController {
 
     private final PublicQuotationService publicQuotationService;
+    private final CepLookupService cepLookupService;
 
     @Operation(summary = "Buscar unidade por slug dentro do tenant",
             description = "Slug é único POR TENANT; sem o tenantId a resolução é ambígua entre clientes.")
@@ -67,6 +70,27 @@ public class PublicController {
             @PathVariable UUID tenantId,
             @PathVariable String unitSlug) {
         return ResponseEntity.ok(publicQuotationService.getUnitBySlug(tenantId, unitSlug));
+    }
+
+    /**
+     * Autopreenchimento de endereço no formulário. Delega ao mesmo {@code CepLookupService} do
+     * endpoint autenticado — nenhuma lógica nova.
+     *
+     * <h2>Por que sob {@code /tenants/{tenantId}} se CEP não é dado de tenant</h2>
+     * O {@code tenantId} aqui <b>não autoriza nada</b> e nem é lido: serve para a rota cair sob o
+     * prefixo que o {@code PublicRateLimitFilter} vigia. Fora dele, este endpoint — que dispara uma
+     * chamada externa por requisição — nasceria sem freio, que é exatamente o custo registrado na
+     * Fase 0 ("endpoint público fora do prefixo tenants/ nasce sem freio"). De quebra, mantém a forma
+     * das outras três rotas do funil.
+     *
+     * <p>Por isso o {@code tenantId} não é declarado como parâmetro: seria ruído sugerindo um uso que
+     * não existe.
+     */
+    @Operation(summary = "Consultar endereço por CEP",
+            description = "Autopreenchimento do formulário. Devolve 404 para CEP inexistente e 400 para malformado.")
+    @GetMapping("/cep/{cep}")
+    public ResponseEntity<CepResponse> lookupCep(@PathVariable String cep) {
+        return ResponseEntity.ok(cepLookupService.lookup(cep));
     }
 
     @Operation(summary = "Consultar veículo por placa",
