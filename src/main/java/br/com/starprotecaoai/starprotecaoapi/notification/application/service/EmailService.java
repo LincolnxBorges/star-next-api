@@ -60,9 +60,18 @@ public class EmailService {
                 String name = (tenant.getEmailFromName() != null && !tenant.getEmailFromName().isBlank())
                         ? tenant.getEmailFromName()
                         : notificationConfig.getFromName();
-                return name + " <" + tenant.getEmailFromAddress() + ">";
+                // Defesa em profundidade, no mesmo espírito de TenantService.normalizeCustomDomain:
+                // o Bean Validation do DTO é o portão, mas este valor é LIDO DO BANCO e pode ter sido
+                // gravado antes daquela regra existir (ou por um caminho que não passe por ela). Como
+                // ele é concatenado num header de e-mail, CR/LF ou <> aqui seriam injeção de header.
+                return stripHeaderUnsafe(name) + " <" + stripHeaderUnsafe(tenant.getEmailFromAddress()) + ">";
             }
         }
         return notificationConfig.getFromName() + " <" + notificationConfig.getFromEmail() + ">";
+    }
+
+    /** Remove o que quebraria o header {@code From}: controle (CR/LF) e os delimitadores {@code <>}. */
+    private static String stripHeaderUnsafe(String value) {
+        return value == null ? null : value.replaceAll("[\\p{Cntrl}<>]", "").trim();
     }
 }

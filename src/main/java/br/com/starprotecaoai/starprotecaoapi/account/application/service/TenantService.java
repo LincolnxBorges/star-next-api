@@ -20,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+
+import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.blankToNull;
 import java.util.List;
 import java.util.UUID;
 
@@ -113,11 +115,7 @@ public class TenantService {
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
 
-        if (request.name() != null) tenant.setName(request.name());
-        if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
-        if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
-        applyAdPixelConfig(tenant, request);
-        applyWhatsAppConfig(tenant, request);
+        applyOwnerEditableFields(tenant, request);
 
         tenant = tenantRepository.save(tenant);
         return toResponse(tenant);
@@ -157,13 +155,43 @@ public class TenantService {
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant not found"));
 
+        applyOwnerEditableFields(tenant, request);
+
+        // Exclusivos do PLATFORM_ADMIN — ver o Javadoc de applyOwnerEditableFields.
+        if (request.customDomain() != null) tenant.setCustomDomain(normalizeCustomDomain(request.customDomain()));
+        if (request.active() != null) tenant.setActive(request.active());
+
+        tenant = tenantRepository.save(tenant);
+        return toResponse(tenant);
+    }
+
+    /**
+     * Campos que a própria operadora administra. Compartilhado por {@link #update} (OWNER) e
+     * {@link #adminUpdate} (PLATFORM_ADMIN).
+     *
+     * <h2>Por que este método existe</h2>
+     * O {@code update} do OWNER aplicava só nome, logo, cor, pixel e WhatsApp — mas o
+     * {@code UpdateTenantRequest} aceita 22 campos. Os outros <b>14</b> respondiam 200 e eram
+     * descartados em silêncio: a operadora trocava o próprio telefone, via "salvo", e o valor sumia.
+     * Pior no rodapé da landing, onde CNPJ e endereço são exatamente o que ela precisa manter.
+     *
+     * <h2>O que deliberadamente NÃO está aqui</h2>
+     * <ul>
+     *   <li><b>{@code customDomain}</b> — exige DNS e certificado que só a plataforma provisiona, e
+     *       alimenta a allowlist de CORS ({@code TenantCorsOriginRegistry}, recarga a cada 60s). Um
+     *       OWNER apontando o domínio para um valor errado perderia acesso ao próprio painel.</li>
+     *   <li><b>{@code active}</b> — desativar o próprio tenant é auto-bloqueio sem volta: este
+     *       {@code update} carrega por {@code findByIdAndActive(id, true)}, então o OWNER não
+     *       conseguiria reverter.</li>
+     * </ul>
+     */
+    private void applyOwnerEditableFields(Tenant tenant, UpdateTenantRequest request) {
         if (request.name() != null) tenant.setName(request.name());
         if (request.logoUrl() != null) tenant.setLogoUrl(request.logoUrl());
         if (request.primaryColor() != null) tenant.setPrimaryColor(request.primaryColor());
-        if (request.customDomain() != null) tenant.setCustomDomain(normalizeCustomDomain(request.customDomain()));
-        if (request.cnpj() != null) tenant.setCnpj(request.cnpj().isBlank() ? null : request.cnpj());
-        if (request.phone() != null) tenant.setPhone(request.phone().isBlank() ? null : request.phone());
-        if (request.email() != null) tenant.setEmail(request.email().isBlank() ? null : request.email());
+        if (request.cnpj() != null) tenant.setCnpj(blankToNull(request.cnpj()));
+        if (request.phone() != null) tenant.setPhone(blankToNull(request.phone()));
+        if (request.email() != null) tenant.setEmail(blankToNull(request.email()));
         if (request.addressStreet() != null) tenant.setAddressStreet(request.addressStreet());
         if (request.addressNumber() != null) tenant.setAddressNumber(request.addressNumber());
         if (request.addressComplement() != null) tenant.setAddressComplement(request.addressComplement());
@@ -171,14 +199,10 @@ public class TenantService {
         if (request.addressCity() != null) tenant.setAddressCity(request.addressCity());
         if (request.addressState() != null) tenant.setAddressState(request.addressState());
         if (request.addressCep() != null) tenant.setAddressCep(request.addressCep());
-        if (request.emailFromAddress() != null) tenant.setEmailFromAddress(request.emailFromAddress().isBlank() ? null : request.emailFromAddress());
-        if (request.emailFromName() != null) tenant.setEmailFromName(request.emailFromName().isBlank() ? null : request.emailFromName());
-        if (request.active() != null) tenant.setActive(request.active());
+        if (request.emailFromAddress() != null) tenant.setEmailFromAddress(blankToNull(request.emailFromAddress()));
+        if (request.emailFromName() != null) tenant.setEmailFromName(blankToNull(request.emailFromName()));
         applyAdPixelConfig(tenant, request);
         applyWhatsAppConfig(tenant, request);
-
-        tenant = tenantRepository.save(tenant);
-        return toResponse(tenant);
     }
 
     /**
