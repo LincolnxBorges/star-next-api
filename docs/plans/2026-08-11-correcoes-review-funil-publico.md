@@ -1,8 +1,8 @@
 # Correções do review do funil de cotação público
 
 > **Data:** 2026-08-11 · **Status:** Lacunas 1, 2 e 3 ✅ corrigidas (a 3 em 2026-08-12) · review do
-> diff ✅ **aprovado** · abertos: alinhar o `@UF` no zod da landing, rodar o e2e (faltam credenciais)
-> e os pré-requisitos de lançamento — sendo que o **item 3 (LGPD) parece já implementado no front**
+> diff ✅ **aprovado** · **backend do funil fechado**. Abertos: rodar o e2e (faltam credenciais) e os
+> pré-requisitos de lançamento — sendo que o **item 3 (LGPD) parece já implementado no front**
 >
 > **Origem:** auditoria `star-multitenant-review` do diff `main...HEAD` da branch
 > `feat/landing-cotacao-publica` (15 commits, ~78 arquivos, migrations V48–V52).
@@ -211,9 +211,10 @@ ela acerta, com o desvio já documentado do controller público.
 >    o padrão idêntico ao `PlacaValidator`, telefone 10–11 dígitos, CEP 8 dígitos. Ou seja: o trade-off
 >    "rigor × lead perdido" não existe, porque o visitante real já é barrado antes, inline e com
 >    mensagem melhor. Quem passa a ser recusado é só quem nunca abriu o formulário. Adotadas as cinco.
-> 2. **`@UF` é o único ponto em que o servidor ficou mais estrito que a landing**, que só confere
->    tamanho 2 — `XX` passa no site e leva 400 na API. ⏳ **Pendente:** alinhar o zod à lista de UFs
->    (uma linha em `quote-form-schema.ts`), para o visitante receber o erro inline em vez do 400.
+> 2. **`@UF` foi o único ponto em que o servidor ficou mais estrito que a landing**, que só conferia
+>    tamanho 2 — `XX` passava no site e voltava como 400 da API. ✅ **Alinhado** no front em 2026-08-12
+>    (`star-protecao-admin`, `cb31be9`): o zod passou a exigir uma das 27 siglas do `UFValidator`, e o
+>    visitante recebe o erro inline em vez do 400. `tsc -b`, 47 testes de landing e eslint verdes.
 > 3. **Achado extra, corrigido junto — e mais grave que o resto da lacuna.** `PublicQuotationService`
 >    decidia o e-mail-placeholder com `!= null`. A landing manda `null` quando o campo fica vazio, mas
 >    um chamador direto manda `""`, que passava batido e virava o **e-mail fixo** que o placeholder
@@ -349,7 +350,7 @@ Backend fechado. O que sobra do funil não é mais código deste repositório:
 
 | Pendência | Onde | Bloqueia go-live? |
 |---|---|---|
-| Alinhar `@UF` ao zod da landing | `star-protecao-admin` | não (só UX do erro) |
+| ~~Alinhar `@UF` ao zod da landing~~ ✅ `cb31be9` | `star-protecao-admin` | — |
 | Rodar `e2e/06` e `07` (Casos 6 e 7) | aqui, faltam `E2E_OWNER_*` | não, mas confirma antes de subir |
 | LGPD / pixel | `star-protecao-admin` — **parece feito**, ver item 3 | sim |
 | Domínio na Resend | ops | sim |
