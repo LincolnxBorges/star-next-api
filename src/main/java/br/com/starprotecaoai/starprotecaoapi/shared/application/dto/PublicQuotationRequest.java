@@ -1,7 +1,12 @@
 package br.com.starprotecaoai.starprotecaoapi.shared.application.dto;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.CEP;
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.Phone;
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.Placa;
+import br.com.starprotecaoai.starprotecaoapi.shared.validation.UF;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.ClientCategory;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -25,21 +30,34 @@ import jakarta.validation.constraints.Size;
  * {@code customer_addresses} só 100 (V13). Espelhar os 255 de {@code leads} manteria o bug vivo no
  * caminho da cotação, com o agravante de o valor passar a depender do resultado do lookup.
  *
- * <p>Validar <b>formato</b> (regex de placa, CEP, telefone) está fora daqui de propósito: é outra
- * decisão de produto — quanto o funil rejeita na entrada versus quanto o vendedor corrige depois.
+ * <h2>Formato: o servidor não pode delegar isso ao navegador</h2>
+ * As mesmas regras já rodavam em dois lugares — no zod da landing e nos validadores do
+ * {@code QuotationController} autenticado — e em <b>nenhum</b> deles no caminho público: o
+ * {@code PublicQuotationService} constrói {@code CreateQuotationRequest}/{@code CaptureLeadRequest}
+ * em código, e Bean Validation de parâmetro não roda (não há {@code @Validated} neste projeto).
+ * Resultado: a única coisa que impedia duas APIs pagas de rodarem com uma placa inválida era
+ * JavaScript no cliente — que um chamador direto simplesmente não executa.
+ *
+ * <p>Espelhar aqui não aperta o funil para o visitante: a landing recusa os mesmos valores antes,
+ * inline. Quem passa a ser recusado é o tráfego que nunca abriu o formulário.
+ *
+ * <p>Reusa os validadores da casa ({@code shared/validation}) em vez de regex solto — eles
+ * normalizam antes de checar (placa em maiúsculas sem hífen, telefone e CEP só com dígitos) e tratam
+ * nulo/vazio como válido, deixando a obrigatoriedade inteira por conta do {@code @NotBlank}.
+ * {@code @UF} é o único mais estrito que o cliente, que hoje só confere o tamanho 2.
  */
 public record PublicQuotationRequest(
         @NotBlank @Size(max = 255) String customerName,
-        @Size(max = 255) String customerEmail,
-        @NotBlank @Size(max = 20) String customerPhone,
-        @NotBlank @Size(max = 9) String cep,
+        @Email @Size(max = 255) String customerEmail,
+        @NotBlank @Phone @Size(max = 20) String customerPhone,
+        @NotBlank @CEP @Size(max = 9) String cep,
         @NotBlank @Size(max = 255) String street,
         @NotBlank @Size(max = 20) String number,
         @Size(max = 100) String complement,
         @NotBlank @Size(max = 100) String neighborhood,
         @NotBlank @Size(max = 100) String city,
-        @NotBlank @Size(max = 2) String state,
-        @NotBlank @Size(max = 8) String plate,
+        @NotBlank @UF @Size(max = 2) String state,
+        @NotBlank @Placa @Size(max = 8) String plate,
         @NotNull UsageType usageType,
         ClientCategory clientCategory,
 

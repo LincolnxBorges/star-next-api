@@ -124,20 +124,13 @@ class RequestValidationTest {
      */
     @Test
     void publicQuotation_everyFreeTextField_hasItsColumnLimit() {
-        assertThat(validator.validate(publicQuotation(f -> f.customerName = "x".repeat(256))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("customerName");
-        assertThat(validator.validate(publicQuotation(f -> f.customerEmail = "x".repeat(256))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("customerEmail");
-        assertThat(validator.validate(publicQuotation(f -> f.customerPhone = "1".repeat(21))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("customerPhone");
-        assertThat(validator.validate(publicQuotation(f -> f.cep = "1".repeat(10))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("cep");
-        assertThat(validator.validate(publicQuotation(f -> f.street = "x".repeat(256))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("street");
-        assertThat(validator.validate(publicQuotation(f -> f.number = "1".repeat(21))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("number");
-        assertThat(validator.validate(publicQuotation(f -> f.plate = "ABC12345X")))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("plate");
+        rejectsOnly("customerName", publicQuotation(f -> f.customerName = "x".repeat(256)));
+        rejectsOnly("customerEmail", publicQuotation(f -> f.customerEmail = "x".repeat(256)));
+        rejectsOnly("customerPhone", publicQuotation(f -> f.customerPhone = "1".repeat(21)));
+        rejectsOnly("cep", publicQuotation(f -> f.cep = "1".repeat(10)));
+        rejectsOnly("street", publicQuotation(f -> f.street = "x".repeat(256)));
+        rejectsOnly("number", publicQuotation(f -> f.number = "1".repeat(21)));
+        rejectsOnly("plate", publicQuotation(f -> f.plate = "ABC12345X"));
     }
 
     /**
@@ -148,30 +141,91 @@ class RequestValidationTest {
      */
     @Test
     void publicQuotation_addressFields_useTheTighterOfTheTwoDestinations() {
-        assertThat(validator.validate(publicQuotation(f -> f.complement = "x".repeat(101))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("complement");
-        assertThat(validator.validate(publicQuotation(f -> f.neighborhood = "x".repeat(101))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("neighborhood");
-        assertThat(validator.validate(publicQuotation(f -> f.city = "x".repeat(101))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("city");
+        rejectsOnly("complement", publicQuotation(f -> f.complement = "x".repeat(101)));
+        rejectsOnly("neighborhood", publicQuotation(f -> f.neighborhood = "x".repeat(101)));
+        rejectsOnly("city", publicQuotation(f -> f.city = "x".repeat(101)));
 
         // 100 é o limite, não 99: o teto espelha a coluna, não uma folga arbitrária.
-        assertThat(validator.validate(publicQuotation(f -> f.city = "x".repeat(100)))).isEmpty();
+        accepts(publicQuotation(f -> f.city = "x".repeat(100)));
     }
 
     /** O caso benigno que virava 409 ilegível: UF com 3 letras agora diz qual campo está errado. */
     @Test
     void publicQuotation_threeLetterState_isRejectedWithTheFieldName() {
-        assertThat(validator.validate(publicQuotation(f -> f.state = "SPO")))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("state");
+        rejectsOnly("state", publicQuotation(f -> f.state = "SPO"));
+    }
+
+    // --- Formato: o servidor deixou de delegar isso ao navegador ---------------------------------
+    // As regras já rodavam no zod da landing e no controller autenticado, e em nenhum dos dois no
+    // caminho público. Um chamador direto não executa JavaScript.
+
+    /**
+     * A placa é a que custa dinheiro: malformada, ela ainda era enviada ao lookup e gastava as duas
+     * APIs pagas para receber um "não encontrado" que o regex responde de graça.
+     */
+    @Test
+    void publicQuotation_plate_acceptsBothBrazilianFormatsAndRejectsGarbage() {
+        accepts(publicQuotation(f -> f.plate = "ABC1D23"));  // Mercosul
+        accepts(publicQuotation(f -> f.plate = "ABC1234"));  // antiga
+        accepts(publicQuotation(f -> f.plate = "ABC-1234")); // hífen normalizado pelo validador
+        accepts(publicQuotation(f -> f.plate = "abc1d23"));  // caixa normalizada pelo validador
+
+        rejectsOnly("plate", publicQuotation(f -> f.plate = "XX"));
+        rejectsOnly("plate", publicQuotation(f -> f.plate = "1234567"));
+    }
+
+    /** Máscara é aceita (o validador olha só os dígitos); o que cai é o número inutilizável. */
+    @Test
+    void publicQuotation_phoneAndCep_acceptMasksAndRejectWrongLength() {
+        accepts(publicQuotation(f -> f.customerPhone = "(15) 99999-8888"));
+        accepts(publicQuotation(f -> f.customerPhone = "1533334444"));
+        rejectsOnly("customerPhone", publicQuotation(f -> f.customerPhone = "999998888"));
+
+        accepts(publicQuotation(f -> f.cep = "18000-000"));
+        accepts(publicQuotation(f -> f.cep = "18000000"));
+        rejectsOnly("cep", publicQuotation(f -> f.cep = "1800000"));
+    }
+
+    /**
+     * O único campo em que o servidor é MAIS estrito que a landing, que hoje só confere o tamanho 2:
+     * {@code XX} tem duas letras e não é UF nenhuma.
+     */
+    @Test
+    void publicQuotation_state_mustBeARealUf() {
+        accepts(publicQuotation(f -> f.state = "SP"));
+        accepts(publicQuotation(f -> f.state = "sp"));
+        rejectsOnly("state", publicQuotation(f -> f.state = "XX"));
+    }
+
+    /** E-mail continua OPCIONAL — o backend gera um placeholder único quando falta. */
+    @Test
+    void publicQuotation_emailIsOptionalButMustLookLikeAnEmailWhenPresent() {
+        accepts(publicQuotation(f -> f.customerEmail = null));
+        accepts(publicQuotation(f -> f.customerEmail = ""));
+        rejectsOnly("customerEmail", publicQuotation(f -> f.customerEmail = "nao-e-email"));
     }
 
     /** UTM continuam com o teto que já tinham — esta correção não os afrouxou. */
     @Test
     void publicQuotation_utmKeepTheir100CharCeiling() {
-        assertThat(validator.validate(publicQuotation(f -> f.utmCampaign = "x".repeat(101))))
-                .singleElement().extracting(v -> v.getPropertyPath().toString()).isEqualTo("utmCampaign");
-        assertThat(validator.validate(publicQuotation(f -> {}))).isEmpty();
+        rejectsOnly("utmCampaign", publicQuotation(f -> f.utmCampaign = "x".repeat(101)));
+        accepts(publicQuotation(f -> {}));
+    }
+
+    /**
+     * Todas as violações apontam para ESTE campo. Não é {@code singleElement}: um campo pode reprovar
+     * em duas constraints ao mesmo tempo — {@code "SPO"} viola {@code @Size} e {@code @UF} —, e o que
+     * importa é que nenhum outro campo entrou na conta.
+     */
+    private static void rejectsOnly(String field, PublicQuotationRequest request) {
+        assertThat(validator.validate(request))
+                .isNotEmpty()
+                .extracting(v -> v.getPropertyPath().toString())
+                .containsOnly(field);
+    }
+
+    private static void accepts(PublicQuotationRequest request) {
+        assertThat(validator.validate(request)).isEmpty();
     }
 
     /** Campos mutáveis só para o teste montar variações legíveis de um payload válido. */

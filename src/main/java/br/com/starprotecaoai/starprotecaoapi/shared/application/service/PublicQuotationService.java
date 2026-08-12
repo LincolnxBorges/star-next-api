@@ -121,9 +121,13 @@ public class PublicQuotationService {
                 // `.invalid` é reservado pela RFC 2606 e garantidamente não resolve. O domínio anterior
                 // (semcadastro.com) é registrável por qualquer um — quem o registrasse passaria a
                 // receber e-mail destinado a associados desta plataforma.
-                request.customerEmail() != null
-                        ? request.customerEmail()
-                        : "lead+" + UUID.randomUUID() + "@semcadastro.invalid",
+                //
+                // firstNonBlank, e não `!= null`: a landing manda `null` quando o campo fica vazio, mas
+                // um chamador direto manda `""` — que passava batido e virava o tal e-mail fixo. O
+                // findOrCreateByEmail casava o mesmo Customer a cada chamada e produzia exatamente o
+                // colapso que este placeholder existe para evitar.
+                firstNonBlank(request.customerEmail(),
+                        "lead+" + UUID.randomUUID() + "@semcadastro.invalid"),
                 request.customerPhone(),
                 null,
                 new CreateCustomerAddressRequest(

@@ -109,6 +109,53 @@ class PublicQuotationServiceTest {
     }
 
     /**
+     * A landing manda {@code null} quando o e-mail fica vazio, mas um chamador direto manda {@code ""}
+     * — e o endpoint é anônimo, então os dois chegam. Com o antigo {@code != null}, o {@code ""} passava
+     * batido e virava o e-mail fixo que o placeholder existe para evitar: o
+     * {@code findOrCreateByEmail} casaria o MESMO {@code Customer} a cada chamada e leads distintos
+     * colapsariam num associado só, com cotações de pessoas diferentes penduradas nele.
+     */
+    @Test
+    void blankEmailGetsAUniquePlaceholder_justLikeNull() {
+        stubActiveUnit();
+        VehicleResponse vehicle = new VehicleResponse(
+                "ABC1D23", "VW", "Gol", "2020",
+                new BigDecimal("42540.00"), "004278-1", "FLEX", "Prata",
+                VehicleCategory.NORMAL, UsageType.PARTICULAR);
+        PricingCalculationResult pricing = new PricingCalculationResult(
+                new BigDecimal("189.90"), new BigDecimal("1000.00"),
+                new BigDecimal("850.80"), new BigDecimal("680.64"));
+        when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
+                .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
+        when(quotationService.create(any(), any(), any(), any(), any())).thenReturn(null);
+
+        service.createQuotation(tenantId, unitId, requestWithEmail(""));
+        service.createQuotation(tenantId, unitId, requestWithEmail("   "));
+        service.createQuotation(tenantId, unitId, requestWithEmail(null));
+
+        ArgumentCaptor<CreateQuotationRequest> captor = ArgumentCaptor.forClass(CreateQuotationRequest.class);
+        verify(quotationService, times(3))
+                .create(eq(tenantId), eq(unitId), isNull(), captor.capture(), any());
+
+        assertThat(captor.getAllValues())
+                .extracting(CreateQuotationRequest::customerEmail)
+                .allSatisfy(email -> assertThat(email).endsWith("@semcadastro.invalid"))
+                // O ponto: três chamadas, três e-mails DISTINTOS — nada de colapsar no mesmo Customer.
+                .doesNotHaveDuplicates();
+    }
+
+    private PublicQuotationRequest requestWithEmail(String email) {
+        PublicQuotationRequest base = request();
+        return new PublicQuotationRequest(
+                base.customerName(), email, base.customerPhone(),
+                base.cep(), base.street(), base.number(), base.complement(),
+                base.neighborhood(), base.city(), base.state(),
+                base.plate(), base.usageType(), base.clientCategory(),
+                base.utmSource(), base.utmMedium(), base.utmCampaign(),
+                base.utmContent(), base.utmTerm());
+    }
+
+    /**
      * {@code BLACKLISTED} é o único erro com {@code saveAsLead = false}: não se promete atendimento a
      * quem a unidade decidiu não atender. Continua sendo 400, sem captura.
      */

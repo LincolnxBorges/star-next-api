@@ -98,6 +98,35 @@ class PublicControllerValidationTest {
     }
 
     /**
+     * O caso economicamente mais relevante da correção de formato. Antes, uma placa malformada
+     * atravessava o {@code @Valid}, o funil a mandava assim mesmo ao {@code VehicleLookupService} e
+     * <b>gastava as duas APIs pagas</b> para receber um "não encontrado" que o regex responde de graça.
+     * A landing já barrava isso no zod — mas um chamador direto não executa JavaScript.
+     */
+    @Test
+    void malformedPlate_isRejectedBeforeThePaidLookup() throws Exception {
+        mockMvc.perform(post(PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload(body -> body.put("plate", "XX"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("plate")));
+
+        verifyNoInteractions(publicQuotationService);
+    }
+
+    /** UF que não existe: o servidor é mais estrito que a landing, que só confere o tamanho 2. */
+    @Test
+    void nonExistentState_isRejectedBeforeThePaidLookup() throws Exception {
+        mockMvc.perform(post(PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload(body -> body.put("state", "XX"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("state")));
+
+        verifyNoInteractions(publicQuotationService);
+    }
+
+    /**
      * Contraprova: sem ela os testes acima passariam mesmo que o payload estivesse sendo recusado por
      * outro motivo qualquer, e o corte "antes do service" não provaria nada.
      */

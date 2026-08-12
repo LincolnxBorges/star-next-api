@@ -1,7 +1,8 @@
 # Correções do review do funil de cotação público
 
-> **Data:** 2026-08-11 · **Status:** Lacunas 1 e 2 ✅ corrigidas · review do diff ✅ **aprovado**
-> (2026-08-11) · abertos: **Lacuna 3** (achado do próprio review) e os dois pré-requisitos de lançamento
+> **Data:** 2026-08-11 · **Status:** Lacunas 1, 2 e 3 ✅ corrigidas (a 3 em 2026-08-12) · review do
+> diff ✅ **aprovado** · abertos: alinhar o `@UF` no zod da landing, rodar o e2e (faltam credenciais)
+> e os pré-requisitos de lançamento — sendo que o **item 3 (LGPD) parece já implementado no front**
 >
 > **Origem:** auditoria `star-multitenant-review` do diff `main...HEAD` da branch
 > `feat/landing-cotacao-publica` (15 commits, ~78 arquivos, migrations V48–V52).
@@ -200,8 +201,33 @@ ela acerta, com o desvio já documentado do controller público.
 ## Lacuna 3 — 🟡 P1 · As regras de formato existem, mas não rodam no funil público
 
 > **Origem:** `star-multitenant-review` do diff das correções (passo 3, 2026-08-11) — não estava na
-> auditoria original. **Status:** registrado, nada codado. **Pré-existente**: não foi introduzido pelas
-> Lacunas 1 e 2.
+> auditoria original. **Pré-existente**: não foi introduzido pelas Lacunas 1 e 2.
+>
+> ✅ **Corrigida em 2026-08-12**, pela saída 1 (espelhar as constraints no DTO público). O que a
+> execução acrescentou ao que estava escrito aqui:
+>
+> 1. **A decisão de produto foi resolvida por evidência, não por preferência.** A landing
+>    (`star-protecao-admin`, `quote-form-schema.ts`) já valida **as mesmas regras** no zod — placa com
+>    o padrão idêntico ao `PlacaValidator`, telefone 10–11 dígitos, CEP 8 dígitos. Ou seja: o trade-off
+>    "rigor × lead perdido" não existe, porque o visitante real já é barrado antes, inline e com
+>    mensagem melhor. Quem passa a ser recusado é só quem nunca abriu o formulário. Adotadas as cinco.
+> 2. **`@UF` é o único ponto em que o servidor ficou mais estrito que a landing**, que só confere
+>    tamanho 2 — `XX` passa no site e leva 400 na API. ⏳ **Pendente:** alinhar o zod à lista de UFs
+>    (uma linha em `quote-form-schema.ts`), para o visitante receber o erro inline em vez do 400.
+> 3. **Achado extra, corrigido junto — e mais grave que o resto da lacuna.** `PublicQuotationService`
+>    decidia o e-mail-placeholder com `!= null`. A landing manda `null` quando o campo fica vazio, mas
+>    um chamador direto manda `""`, que passava batido e virava o **e-mail fixo** que o placeholder
+>    existe para evitar: o `findOrCreateByEmail` casava o **mesmo `Customer`** a cada chamada e leads
+>    distintos colapsavam num associado só, com cotações de pessoas diferentes penduradas nele. Trocado
+>    por `firstNonBlank`, que já existia no arquivo.
+> 4. Os testes de tamanho da Lacuna 2 passaram de `singleElement()` para o helper `rejectsOnly(...)`:
+>    um campo agora pode reprovar em duas constraints ao mesmo tempo (`"SPO"` viola `@Size` **e** `@UF`),
+>    e o que importa é que nenhum outro campo entre na conta.
+> 5. As mensagens dos validadores custom são em inglês (`"Invalid license plate"`) — pré-existente,
+>    herdado do caminho autenticado. Sem impacto prático: a landing nunca deixa o visitante chegar lá.
+>
+> `./gradlew build` all-green; as quatro regras verificadas contra a API local. ⚠️ O **Caso 7** do
+> `e2e/06-public-funnel.spec.ts` foi escrito mas **não rodado** (mesma falta de credenciais do Caso 6).
 
 ### O problema
 
@@ -286,6 +312,17 @@ unidade → operadora; o que falta é o front bloquear o disparo até o aceite.
 
 **Onde:** `star-protecao-admin` (landing). **Rastrear em:** `star-protecao-admin/docs/funil-cotacao-publica.md`.
 
+> 🔎 **Parece já implementado** (visto de passagem em 2026-08-12, não auditado a fundo):
+> `components/landing/use-landing-analytics.ts` só chama `loadAnalytics` quando
+> `consent === "accepted"`, e o banner só aparece havendo pixel
+> (`showBanner: hasPixel && consent === null`) — que é exatamente o "sem banner, não sobe pixel".
+> Vale confirmar e **fechar o item** em vez de continuar tratando como bloqueio.
+>
+> ⚠️ **Mas o aceite de dado pessoal não é persistido.** O `acceptedTerms` é validado no passo 3 do
+> formulário e fica no cliente — `PublicQuotationRequest` não tem esse campo, então não há prova de
+> consentimento do lado do servidor. O próprio schema do front anota que ele é *juridicamente distinto*
+> do banner de cookies: um não substitui o outro. Item novo, não coberto por este plano.
+
 ### 4. Verificação de domínio na Resend por tenant
 
 O `PUT /tenants/{id}` do OWNER passou a aceitar `emailFromAddress`/`emailFromName` — antes só
@@ -304,9 +341,18 @@ separado — a mitigação é de produto (allowlist de domínios por tenant), n�
 ```
 1. Lacuna 1 (P0) ✅ ──► 2. Lacuna 2 (P1) ✅ ──► 3. star-multitenant-review ✅ aprovar
                                                     │
-                                                    └─► 5. Lacuna 3 (P1) — decisão de produto primeiro
+                                                    └─► 5. Lacuna 3 (P1) ✅ + fix do e-mail vazio
                        4. LGPD + Resend (paralelo, fora do backend, antes do go-live)
 ```
+
+Backend fechado. O que sobra do funil não é mais código deste repositório:
+
+| Pendência | Onde | Bloqueia go-live? |
+|---|---|---|
+| Alinhar `@UF` ao zod da landing | `star-protecao-admin` | não (só UX do erro) |
+| Rodar `e2e/06` e `07` (Casos 6 e 7) | aqui, faltam `E2E_OWNER_*` | não, mas confirma antes de subir |
+| LGPD / pixel | `star-protecao-admin` — **parece feito**, ver item 3 | sim |
+| Domínio na Resend | ops | sim |
 
 A Lacuna 1 veio primeiro por ser a única que degradava uma garantia de segurança já anunciada no
 código. As duas são independentes — arquivos diferentes, sem conflito — e ficaram em **um commit por

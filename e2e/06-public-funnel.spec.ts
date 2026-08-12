@@ -283,6 +283,42 @@ test.describe("Funil público — isolamento entre tenants", () => {
     }
   });
 
+  // Caso 7 ------------------------------------------------------------------------------------
+  test("formato inválido é recusado pelo servidor, não só pelo formulário", async ({ request }) => {
+    // As mesmas regras já rodavam no zod da landing — e em lugar nenhum do servidor. Quem chama a
+    // API direto não executa JavaScript, e uma placa inválida ainda ia ao lookup queimar as duas
+    // APIs pagas. Este teste chama a API SEM passar pelo formulário, que é o ponto.
+    for (const [field, value] of [
+      ["plate", "XX"], // não casa AAA0000 nem AAA0A00
+      ["customerPhone", "999998888"], // 9 dígitos: telefone inutilizável
+      ["cep", "1800000"], // 7 dígitos
+      ["state", "XX"], // 2 letras, mas não é UF nenhuma — aqui o servidor é mais estrito que a landing
+    ] as const) {
+      const res = await request.post(
+        `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`,
+        {
+          data: {
+            customerName: "E2E Formato",
+            customerEmail: `e2e.formato.${Date.now()}@test.com`,
+            customerPhone: "91999000111",
+            cep: "68501000",
+            street: "Rua E2E",
+            number: "1",
+            neighborhood: "Centro",
+            city: "Parauapebas",
+            state: "PA",
+            plate: "LOM7050",
+            usageType: "PARTICULAR",
+            [field]: value,
+          },
+        }
+      );
+
+      expect(res.status(), `campo ${field}`).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain(field);
+    }
+  });
+
   // Regressão do G2 --------------------------------------------------------------------------
   test("a rota pública antiga, sem tenant, não existe mais", async ({ request }) => {
     // `findBySlugAndActive` foi deletado do UnitRepository; a rota que o consumia tinha que sumir
