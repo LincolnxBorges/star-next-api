@@ -14,11 +14,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Freio do funil de cotação público. É o gate G3 da landing: os endpoints de
@@ -51,13 +53,27 @@ import java.time.Duration;
  * <p>Custos diferentes levam limites diferentes; teto único seria frouxo demais para o lookup ou
  * apertado demais para o page load. Os números vivem no {@code application.properties} e já estão
  * <b>divididos por 2</b> (duas máquinas, balde por instância — ver {@link InMemoryRateLimiter}).
+ *
+ * <h2>⚠️ Um freio precisa enxergar o path do mesmo jeito que o roteador</h2>
+ * O Spring MVC roteia com {@code PathPatternParser}, que casa contra o {@code valueToMatch()} de cada
+ * segmento — <b>percent-decodificado e sem matrix params</b>. Comparar {@code getRequestURI()} (a URI
+ * <em>crua</em>) contra literais abre uma fresta entre as duas visões do mesmo path:
+ * {@code vehicles/looku%70} e {@code vehicles/lookup;x=1} roteiam para o lookup e não casariam com
+ * nenhum literal — o freio simplesmente sumiria, e com ele o gate G3 inteiro. Por isso
+ * {@link #shouldNotFilter} e {@link #classify} operam sobre {@link #funnelSegments}, que decodifica
+ * <b>por segmento</b>, exatamente como o roteador.
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class PublicRateLimitFilter extends OncePerRequestFilter {
 
-    private static final String FUNNEL_PREFIX = "/api/v1/public/tenants/";
+    /**
+     * {@code /api/v1/public/tenants/} em segmentos. A aplicação não define
+     * {@code server.servlet.context-path}, então {@code getRequestURI()} já é o path da aplicação —
+     * se isso mudar um dia, o prefixo do contexto precisa ser recortado em {@link #funnelSegments}.
+     */
+    private static final List<String> FUNNEL_PREFIX_SEGMENTS = List.of("api", "v1", "public", "tenants");
 
     private final InMemoryRateLimiter rateLimiter;
     private final ObjectMapper objectMapper;
@@ -106,7 +122,7 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return !enabled || !request.getRequestURI().startsWith(FUNNEL_PREFIX);
+        return !enabled || funnelSegments(request) == null;
     }
 
     @Override
@@ -160,6 +176,38 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
+     * Os segmentos do path <b>sob</b> {@code /api/v1/public/tenants/}, decodificados segmento a
+     * segmento e sem matrix params — a mesma visão que o {@code PathPatternParser} usa para rotear.
+     *
+     * <p>A decodificação tem de ser <b>por segmento</b>. Decodificar a string inteira antes de fatiar
+     * (o que {@code UrlPathHelper.getPathWithinApplication(...)} + {@code split("/")} faria) trata um
+     * {@code %2F} no slug como separador: os índices deslizam, {@link #classify} devolve {@code null}
+     * e a fresta reabre por outro caminho.
+     *
+     * @return {@code null} quando a requisição não está sob o prefixo do funil.
+     */
+    private static List<String> funnelSegments(HttpServletRequest request) {
+        List<String> segments;
+        try {
+            segments = PathContainer.parsePath(request.getRequestURI(), PathContainer.Options.HTTP_PATH)
+                    .elements().stream()
+                    .filter(PathContainer.PathSegment.class::isInstance)
+                    .map(element -> ((PathContainer.PathSegment) element).valueToMatch())
+                    .toList();
+        } catch (IllegalArgumentException ex) {
+            // %-sequence inválida. O roteamento do Spring faz este mesmo parse e falha igual, então
+            // nenhum handler roda e não há chamada paga a proteger: deixa seguir para o tratamento
+            // padrão de erro em vez de mascarar como 429.
+            return null;
+        }
+        int prefix = FUNNEL_PREFIX_SEGMENTS.size();
+        if (segments.size() <= prefix || !segments.subList(0, prefix).equals(FUNNEL_PREFIX_SEGMENTS)) {
+            return null;
+        }
+        return segments.subList(prefix, segments.size());
+    }
+
+    /**
      * Classifica a requisição pelo par (método, forma do path). Sob {@code /api/v1/public/tenants/} os
      * segmentos são {@code {tenantId}/units/slug/{unitSlug}} ou
      * {@code {tenantId}/units/{unitId}/(vehicles/lookup|quotations)}.
@@ -167,39 +215,39 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
      * @return {@code null} quando o path não é nenhum dos três endpoints do funil.
      */
     private Target classify(HttpServletRequest request) {
-        String[] parts = request.getRequestURI().substring(FUNNEL_PREFIX.length()).split("/");
-        if (parts.length < 3) {
+        List<String> parts = funnelSegments(request);
+        if (parts == null || parts.size() < 3) {
             return null;
         }
-        String tenantId = parts[0];
+        String tenantId = parts.get(0);
         String method = request.getMethod();
 
         // {tenantId}/cep/{cep} — SEM segundo eixo, de propósito. O análogo seria um balde por tenant,
         // mas este endpoint não valida o tenantId (ele não autoriza nada aqui): bastaria variar o UUID
         // para escapar do balde. Um eixo que o atacante escolhe não é um eixo.
-        if (parts.length == 3 && "cep".equals(parts[1]) && HttpMethod.GET.matches(method)) {
+        if (parts.size() == 3 && "cep".equals(parts.get(1)) && HttpMethod.GET.matches(method)) {
             return new Target("cep", tenantId,
                     new InMemoryRateLimiter.Limit(cepPerIp, cepPerIpWindow), null);
         }
 
-        if (parts.length < 4 || !"units".equals(parts[1])) {
+        if (parts.size() < 4 || !"units".equals(parts.get(1))) {
             return null;
         }
 
-        if (parts.length == 4 && "slug".equals(parts[2]) && HttpMethod.GET.matches(method)) {
+        if (parts.size() == 4 && "slug".equals(parts.get(2)) && HttpMethod.GET.matches(method)) {
             // Chave por tenant+slug: o unitId ainda não é conhecido neste passo.
-            return new Target("unit-lookup", tenantId + "/" + parts[3],
+            return new Target("unit-lookup", tenantId + "/" + parts.get(3),
                     new InMemoryRateLimiter.Limit(unitLookupPerIp, unitLookupPerIpWindow),
                     new InMemoryRateLimiter.Limit(unitLookupPerUnit, perUnitWindow));
         }
-        String unitId = parts[2];
-        if (parts.length == 5 && "vehicles".equals(parts[3]) && "lookup".equals(parts[4])
+        String unitId = parts.get(2);
+        if (parts.size() == 5 && "vehicles".equals(parts.get(3)) && "lookup".equals(parts.get(4))
                 && HttpMethod.POST.matches(method)) {
             return new Target("vehicle-lookup", unitId,
                     new InMemoryRateLimiter.Limit(vehicleLookupPerIp, vehicleLookupPerIpWindow),
                     new InMemoryRateLimiter.Limit(vehicleLookupPerUnit, perUnitWindow));
         }
-        if (parts.length == 4 && "quotations".equals(parts[3]) && HttpMethod.POST.matches(method)) {
+        if (parts.size() == 4 && "quotations".equals(parts.get(3)) && HttpMethod.POST.matches(method)) {
             return new Target("quotation", unitId,
                     new InMemoryRateLimiter.Limit(quotationPerIp, quotationPerIpWindow),
                     new InMemoryRateLimiter.Limit(quotationPerUnit, perUnitWindow));

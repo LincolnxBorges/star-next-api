@@ -102,6 +102,75 @@ class PublicRateLimitFilterTest {
         assertThat(call("POST", otherUnitPath, "198.51.100.4").getStatus()).isEqualTo(200);
     }
 
+    // --- Path encodado: o freio tem de enxergar o path como o roteador o enxerga -------------------
+    // O Spring roteia com PathPatternParser, que casa contra o segmento DECODIFICADO e sem matrix
+    // params. Comparar a URI crua contra literais deixava as duas visões divergirem — e é na fresta
+    // que o gate G3 sumia, liberando lookup de placa anônimo e ilimitado (duas APIs pagas por chamada).
+
+    /** {@code looku%70} decodifica para {@code lookup}, roteia para o lookup — e tem de consumir o mesmo balde. */
+    @Test
+    void percentEncodedSegmentConsumesTheSameBucketAsThePlainForm() throws Exception {
+        String encoded = "/api/v1/public/tenants/" + TENANT + "/units/" + UNIT + "/vehicles/looku%70";
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(call("POST", LOOKUP_PATH, "203.0.113.80").getStatus()).isEqualTo(200);
+        }
+        for (int i = 0; i < 3; i++) {
+            assertThat(call("POST", encoded, "203.0.113.80").getStatus()).isEqualTo(200);
+        }
+
+        // 6 consumidos entre as duas formas: a sétima cai, venha na forma que vier.
+        assertThat(call("POST", encoded, "203.0.113.80").getStatus()).isEqualTo(429);
+        assertThat(call("POST", LOOKUP_PATH, "203.0.113.80").getStatus()).isEqualTo(429);
+        verify(chain, times(6)).doFilter(any(), any());
+    }
+
+    /** Matrix param é removido no roteamento; se não for removido aqui também, o balde some. */
+    @Test
+    void matrixParamDoesNotEscapeTheBrake() throws Exception {
+        String withMatrixParam = LOOKUP_PATH + ";x=1";
+
+        for (int i = 0; i < 6; i++) {
+            assertThat(call("POST", withMatrixParam, "203.0.113.81").getStatus()).isEqualTo(200);
+        }
+
+        assertThat(call("POST", LOOKUP_PATH, "203.0.113.81").getStatus()).isEqualTo(429);
+    }
+
+    /**
+     * Encoding no próprio prefixo é pior que nas rotas: escapa já no {@code shouldNotFilter} e o
+     * filtro nem chega a rodar. Aqui o balde é esgotado <b>só</b> pela forma encodada — a forma crua
+     * levar 429 é o que prova que ela entrou no filtro.
+     */
+    @Test
+    void percentEncodedPrefixDoesNotEscapeShouldNotFilter() throws Exception {
+        String encodedPrefix =
+                "/api/v1/public/tenant%73/" + TENANT + "/units/" + UNIT + "/vehicles/lookup";
+
+        for (int i = 0; i < 6; i++) {
+            assertThat(call("POST", encodedPrefix, "203.0.113.82").getStatus()).isEqualTo(200);
+        }
+
+        assertThat(call("POST", LOOKUP_PATH, "203.0.113.82").getStatus()).isEqualTo(429);
+    }
+
+    /**
+     * Eixo por unidade: a chave sai do path. Se ela sair do path <em>cru</em>, cada encoding do slug
+     * abre um balde novo e o eixo se fragmenta até virar decoração.
+     */
+    @Test
+    void encodedSlugKeysTheSamePerUnitBucket() throws Exception {
+        ReflectionTestUtils.setField(filter, "unitLookupPerUnit", 2);
+        String slugPath = "/api/v1/public/tenants/" + TENANT + "/units/slug/matriz";
+        String encodedSlugPath = "/api/v1/public/tenants/" + TENANT + "/units/slug/matri%7A";
+
+        // IPs distintos: quem tem de barrar aqui é o eixo da unidade, não o do IP.
+        assertThat(call("GET", slugPath, "198.51.100.11").getStatus()).isEqualTo(200);
+        assertThat(call("GET", slugPath, "198.51.100.12").getStatus()).isEqualTo(200);
+
+        assertThat(call("GET", encodedSlugPath, "198.51.100.13").getStatus()).isEqualTo(429);
+    }
+
     /** Page load é folgado; o lookup de placa é que sangra. Custos diferentes, limites diferentes. */
     @Test
     void unitLookupIsFarMoreGenerousThanVehicleLookup() throws Exception {
