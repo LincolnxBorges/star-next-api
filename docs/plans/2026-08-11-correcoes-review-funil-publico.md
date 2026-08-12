@@ -1,6 +1,7 @@
 # Correções do review do funil de cotação público
 
-> **Data:** 2026-08-11 · **Status:** Lacuna 1 ✅ corrigida (2026-08-11) · Lacuna 2 pendente
+> **Data:** 2026-08-11 · **Status:** Lacunas 1 e 2 ✅ corrigidas (2026-08-11) · falta o
+> `star-multitenant-review` no diff das correções e os dois pré-requisitos de lançamento
 >
 > **Origem:** auditoria `star-multitenant-review` do diff `main...HEAD` da branch
 > `feat/landing-cotacao-publica` (15 commits, ~78 arquivos, migrations V48–V52).
@@ -121,6 +122,26 @@ mão, revisado com `star-multitenant-review` no fim.
 
 ## Lacuna 2 — 🟡 P1 · DTO público limita UTM mas não os campos de texto livre
 
+> ✅ **Corrigida em 2026-08-11.** Duas divergências do que este plano previa, ambas achadas na
+> conferência que a própria seção mandava fazer:
+>
+> 1. **`complement`, `neighborhood` e `city` são `@Size(max = 100)`, não 255.** A tabela abaixo parte
+>    de `leads`, mas o mesmo payload tem duas saídas: cotável vira `customer_addresses`, onde as três
+>    colunas são `VARCHAR(100)` (V13). O teto tem de ser o **menor dos dois destinos** — usar os 255 de
+>    `leads` deixaria o 409 vivo no caminho da cotação e faria o limite efetivo depender do resultado
+>    do lookup. Os demais campos batem com a tabela (`plate` confere via `Vehicle.plate`, `length = 8`).
+> 2. **Não existe `@WebMvcTest` neste repositório** (zero ocorrências), então a suíte de web layer não
+>    foi criada no molde da `star-rest-controller`: os limites viraram casos no `RequestValidationTest`
+>    (precedente exato da casa para "409 do banco vira 400 da validação") e o corte *antes* do service
+>    virou `PublicControllerValidationTest`, com `MockMvcBuilders.standaloneSetup` +
+>    `GlobalExceptionHandler` e `verifyNoInteractions(publicQuotationService)`.
+>
+> 6 dos 7 testes novos foram rodados contra o DTO **antigo** e falharam (o 7º é a guarda de regressão
+> do teto dos UTM, que já existia e passa dos dois lados). `./gradlew build` all-green.
+>
+> ⚠️ **O caso do `e2e/06-public-funnel.spec.ts` (Caso 6) foi escrito mas NÃO foi executado** — o repo
+> não tem `node_modules` e a suíte precisa da API de pé. Rodar antes do go-live.
+
 ### O problema
 
 `PublicQuotationRequest:16–26`. Os cinco UTM têm `@Size(max = 100)` com justificativa explícita no
@@ -145,7 +166,8 @@ Espelhar no record os limites da coluna, exatamente como já foi feito nos UTM:
 
 | Campo | Limite | Coluna |
 |---|---|---|
-| `customerName`, `customerEmail`, `street`, `complement`, `neighborhood`, `city` | `@Size(max = 255)` | `VARCHAR(255)` |
+| `customerName`, `customerEmail`, `street` | `@Size(max = 255)` | `VARCHAR(255)` |
+| ~~`complement`, `neighborhood`, `city`~~ → **100** | `@Size(max = 100)` | `VARCHAR(100)` em `customer_addresses` (255 em `leads` — vale o menor) |
 | `customerPhone`, `number` | `@Size(max = 20)` | `VARCHAR(20)` |
 | `cep` | `@Size(max = 9)` | `VARCHAR(9)` |
 | `plate` | `@Size(max = 8)` | `VARCHAR(8)` |

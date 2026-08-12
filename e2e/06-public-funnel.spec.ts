@@ -241,6 +241,48 @@ test.describe("Funil público — isolamento entre tenants", () => {
     expect(Number(body.quotation.vehicle.fipeValue)).toBeGreaterThan(1);
   });
 
+  // Caso 6 ------------------------------------------------------------------------------------
+  test("campo acima do limite da coluna devolve 400 com o nome do campo, não 409", async ({
+    request,
+  }) => {
+    // SEM test.skip de APIs externas — de propósito. O endpoint é anônimo e o lookup de placa gasta
+    // duas APIs pagas por chamada; enquanto os campos de texto livre não tinham teto, um payload
+    // gigante atravessava o @Valid, QUEIMAVA as duas APIs e só então estourava 409 no insert. Este
+    // teste passar sem as APIs externas configuradas é a prova de ponta a ponta de que o corte
+    // acontece antes delas.
+    for (const [field, value] of [
+      ["customerName", "x".repeat(1000)],
+      // city sai de customer_addresses (VARCHAR(100)), não de leads (255): o teto é o menor dos dois
+      // destinos, senão o limite efetivo dependeria do resultado do lookup.
+      ["city", "x".repeat(101)],
+      // O caso benigno, que é o mais comum: UF digitada por extenso.
+      ["state", "SPO"],
+    ] as const) {
+      const res = await request.post(
+        `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`,
+        {
+          data: {
+            customerName: "E2E Limite de Campo",
+            customerEmail: `e2e.limite.${Date.now()}@test.com`,
+            customerPhone: "91999000111",
+            cep: "68501000",
+            street: "Rua E2E",
+            number: "1",
+            neighborhood: "Centro",
+            city: "Parauapebas",
+            state: "PA",
+            plate: "LOM7050",
+            usageType: "PARTICULAR",
+            [field]: value,
+          },
+        }
+      );
+
+      expect(res.status(), `campo ${field}`).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain(field);
+    }
+  });
+
   // Regressão do G2 --------------------------------------------------------------------------
   test("a rota pública antiga, sem tenant, não existe mais", async ({ request }) => {
     // `findBySlugAndActive` foi deletado do UnitRepository; a rota que o consumia tinha que sumir
