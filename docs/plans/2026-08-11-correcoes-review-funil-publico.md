@@ -1,7 +1,7 @@
 # Correções do review do funil de cotação público
 
-> **Data:** 2026-08-11 · **Status:** Lacunas 1 e 2 ✅ corrigidas (2026-08-11) · falta o
-> `star-multitenant-review` no diff das correções e os dois pré-requisitos de lançamento
+> **Data:** 2026-08-11 · **Status:** Lacunas 1 e 2 ✅ corrigidas · review do diff ✅ **aprovado**
+> (2026-08-11) · abertos: **Lacuna 3** (achado do próprio review) e os dois pré-requisitos de lançamento
 >
 > **Origem:** auditoria `star-multitenant-review` do diff `main...HEAD` da branch
 > `feat/landing-cotacao-publica` (15 commits, ~78 arquivos, migrations V48–V52).
@@ -180,6 +180,9 @@ a tabela acima parte de `leads`, e divergência entre os dois caminhos vira 409 
 É outra decisão de produto — quanto o funil rejeita na entrada versus quanto ele aceita e o vendedor
 corrige depois — e misturá-la aqui esconderia a correção de tamanho, que é mecânica.
 
+> ⚠️ O review do passo 3 mostrou que isto **não é só uma decisão de produto pendente**: as regras de
+> formato já existem no código e simplesmente não rodam neste caminho — ver a **Lacuna 3**, logo abaixo.
+
 ### Testes
 
 Estender `PublicQuotationServiceTest` / a suíte de web layer do `PublicController`: campo acima do
@@ -191,6 +194,81 @@ com `verifyNoInteractions` — é o ponto todo da correção). Acrescentar um ca
 
 `star-rest-controller` cobre o padrão de DTO `record` + `@Valid` + teste `@WebMvcTest` — usar pelo que
 ela acerta, com o desvio já documentado do controller público.
+
+---
+
+## Lacuna 3 — 🟡 P1 · As regras de formato existem, mas não rodam no funil público
+
+> **Origem:** `star-multitenant-review` do diff das correções (passo 3, 2026-08-11) — não estava na
+> auditoria original. **Status:** registrado, nada codado. **Pré-existente**: não foi introduzido pelas
+> Lacunas 1 e 2.
+
+### O problema
+
+O plano tratou "validar formato" como decisão de produto adiada. É mais que isso: **as regras já estão
+escritas e não são executadas neste caminho.**
+
+- `CreateQuotationRequest:20,21,26` — `@Email` em `customerEmail`, `@Phone` em `customerPhone`,
+  `@Placa` em `plate`.
+- `CreateCustomerAddressRequest:9,15` — `@CEP` em `cep`, `@UF` em `state` (e os `@Size` que a Lacuna 2
+  espelhou).
+
+Nenhuma dispara quando a origem é a landing. Bean Validation em parâmetro de método só roda com
+validação de método ativada, e **não existe um único `@Validated` neste projeto** (grep: zero
+ocorrências); `QuotationService.create:72` e `LeadService.capture:69` também não têm `@Valid` no
+parâmetro. Logo, essas anotações só valem onde um `@Valid` de controller as aciona — no
+`QuotationController` autenticado. O `PublicQuotationService` constrói os dois DTOs **em código**
+(`:117-139` e `:169-173`), e a validação é pulada inteira. `CaptureLeadRequest` sequer tem constraints.
+
+### Como falha na prática
+
+Duas portas de entrada para o mesmo dado, com regras diferentes:
+
+| Entrada | Placa `XX`, CEP `1`, UF `SPO` |
+|---|---|
+| `POST /tenants/{t}/units/{u}/quotations` (autenticado) | 400 — `@Placa`/`@CEP`/`@UF` reprovam |
+| `POST /public/tenants/{t}/units/{u}/quotations` (landing) | aceito e persistido |
+
+O caso que custa dinheiro é a placa: ela é malformada, mas o funil a envia mesmo assim ao
+`VehicleLookupService` — **gastando as duas APIs pagas** para receber um "não encontrado" que um regex
+teria respondido de graça. É o mesmo vetor de custo da Lacuna 2, por outra porta: lá o payload era
+grande demais, aqui é malformado.
+
+O resto vira sujeira de dados que só aparece no painel: UF inválida em `customer_addresses`, CEP que
+nunca vai casar com o autopreenchimento, e-mail que o Resend recusa no envio.
+
+### Correção
+
+Duas saídas, e a escolha é de produto — **decidir antes de codar**:
+
+1. **Espelhar as constraints no `PublicQuotationRequest`** (recomendado). Mesmo movimento da Lacuna 2:
+   as anotações vão para onde o `@Valid` do controller realmente roda. Local, sem raio de ação fora do
+   funil, e o 400 sai antes do lookup pago. Custo: a regra fica escrita em dois DTOs — mitigável
+   reusando os validadores custom que já existem (`@Placa`, `@CEP`, `@UF`, `@Phone`), não regex solto.
+2. **Ativar validação de método no service** (`@Validated` + `@Valid` no parâmetro). Corrige a classe
+   inteira de uma vez, inclusive chamadores futuros, mas o raio de ação passa do funil: toda origem que
+   chama `create`/`capture` passa a ser validada, e o projeto não usa esse mecanismo em lugar nenhum —
+   seria o primeiro. Se for por aqui, conferir antes que o e-mail-placeholder
+   (`lead+{uuid}@semcadastro.invalid`) passa no `@Email`, senão o caminho do lead quebra.
+
+A decisão de produto que precede as duas: **quais campos o funil rejeita na entrada.** Rejeitar placa
+é quase consenso (é o que gasta API paga). Rejeitar CEP/telefone é mais agressivo — some com o lead em
+vez de deixar o vendedor corrigir depois. `@NotBlank` já garante que o contato existe; formato é outro
+nível de rigor.
+
+### Testes
+
+Mesma forma da Lacuna 2, que já tem a infraestrutura pronta:
+
+- `RequestValidationTest` — campo malformado reprova por campo, para cada regra adotada.
+- `PublicControllerValidationTest` — **placa malformada devolve 400 e `verifyNoInteractions` no
+  `publicQuotationService`**: é a prova de que a API paga não foi tocada, que é o ponto econômico.
+- Caso no `e2e/06-public-funnel.spec.ts`, junto do Caso 6.
+
+### Skill aplicável
+
+`star-rest-controller` (padrão de DTO `record` + `@Valid`), com a ressalva já registrada na Lacuna 2:
+**este repositório não usa `@WebMvcTest`** — o molde real é `standaloneSetup` + `GlobalExceptionHandler`.
 
 ---
 
@@ -224,17 +302,37 @@ separado — a mitigação é de produto (allowlist de domínios por tenant), n�
 ## Ordem de execução
 
 ```
-1. Lacuna 1 (P0)  ──►  2. Lacuna 2 (P1)  ──►  3. star-multitenant-review no diff das correções
+1. Lacuna 1 (P0) ✅ ──► 2. Lacuna 2 (P1) ✅ ──► 3. star-multitenant-review ✅ aprovar
                                                     │
+                                                    └─► 5. Lacuna 3 (P1) — decisão de produto primeiro
                        4. LGPD + Resend (paralelo, fora do backend, antes do go-live)
 ```
 
-A Lacuna 1 vem primeiro por ser a única que degrada uma garantia de segurança já anunciada no código.
-As duas são independentes — arquivos diferentes, sem conflito — e cabem no mesmo commit apenas se a
-mensagem separar as duas coisas; preferível **um commit por lacuna**, no padrão da branch.
+A Lacuna 1 veio primeiro por ser a única que degradava uma garantia de segurança já anunciada no
+código. As duas são independentes — arquivos diferentes, sem conflito — e ficaram em **um commit por
+lacuna**, no padrão da branch (`1690781` e `13b9737`).
+
+A Lacuna 3 é fruto do passo 3 e **não bloqueia o merge** (é pré-existente, não regressão). Ela pede uma
+decisão de produto antes de virar código, então não entra na mesma leva.
 
 Ao fechar: rodar `./gradlew build` (Testcontainers) e `API_URL=http://localhost:8080 npx playwright
 test e2e/06-public-funnel.spec.ts e2e/07-leads.spec.ts`.
+
+### O que o passo 3 verificou (2026-08-11)
+
+**Veredito: aprovar** — nenhuma violação de isolamento, RBAC ou escopo; nenhuma migration necessária
+(o diff não toca `@Entity`/`@Column`). Confirmações que valem guardar:
+
+- Os 100 de `complement`/`neighborhood`/`city` são **corroborados de forma independente** por
+  `CreateCustomerAddressRequest:12-14`, que já usava 255/20/100/100/100 no caminho autenticado — os 255
+  de `leads` teriam divergido do irmão autenticado.
+- `funnelSegments` usa o mesmo primitivo que o `DispatcherServlet` (`RequestPath.parse` →
+  `PathContainer` + `valueToMatch()`), então as duas visões do path não podem mais divergir.
+- O `catch (IllegalArgumentException)` do filtro é defensivo e inalcançável nesta stack: verificado ao
+  vivo que `looku%ZZ` leva **400 do Tomcat**, no conector, antes da cadeia de filtros.
+- ⚠️ **Não uniformizar `TenantAwareCorsConfigurationSource:79` com o filtro.** Ele compara URI crua de
+  propósito e falha *fechado* (encoding no prefixo → `null` → nega). No freio, `null` significava
+  "deixa passar" — mesma pergunta, respostas opostas, ambas corretas.
 
 ## Reservado — achados da auditoria Fable 5
 
