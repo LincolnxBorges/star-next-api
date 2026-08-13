@@ -19,7 +19,7 @@ test.describe("Quotation Flow", () => {
   test("lookup veículo com LEVE retorna NORMAL como VehicleCategory", async ({ request }) => {
     test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
-      `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
+      `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/vehicles/lookup`,
       {
         data: { plate: "LOM7050", clientCategory: "LEVE", usageType: "PARTICULAR" },
       }
@@ -34,7 +34,7 @@ test.describe("Quotation Flow", () => {
   test("lookup veículo inexistente retorna erro amigável", async ({ request }) => {
     test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
-      `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
+      `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/vehicles/lookup`,
       {
         data: { plate: "OVC9967", clientCategory: "LEVE", usageType: "PARTICULAR" },
       }
@@ -50,7 +50,7 @@ test.describe("Quotation Flow", () => {
     // cotação, então também depende de credencial externa.
     test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
     const res = await request.post(
-      `${API_URL}/api/v1/public/units/${UNIT_ID}/quotations`,
+      `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`,
       {
         data: {
           customerName: "E2E Lead",
@@ -79,9 +79,11 @@ test.describe("Quotation Flow", () => {
     );
     expect(res.status()).toBe(201);
     const body = await res.json();
-    expect(body.status).toBe("PENDING");
-    expect(body.seller).toBeTruthy();
-    expect(body.seller.name).toBeTruthy();
+    // Duas saídas legítimas no passo 3; aqui o lookup deu certo, então é COTACAO.
+    expect(body.outcome).toBe("COTACAO");
+    expect(body.quotation.status).toBe("PENDING");
+    expect(body.quotation.seller).toBeTruthy();
+    expect(body.quotation.seller.name).toBeTruthy();
   });
 
   test("seller cria cotação e fica atribuída a ele mesmo", async ({ request }) => {

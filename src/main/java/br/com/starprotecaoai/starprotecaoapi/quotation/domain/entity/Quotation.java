@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.BaseEntity;
@@ -68,4 +69,30 @@ public class Quotation extends BaseEntity {
 
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;
+
+    /**
+     * Por onde a cotação entrou. Observabilidade do funil, não analytics — ver {@link QuotationSource}.
+     * Default {@code MANUAL} porque é o que descreve as linhas anteriores à coluna.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private QuotationSource source = QuotationSource.MANUAL;
+
+    // Parâmetros de campanha, preenchidos só quando a origem é tráfego pago. Nuláveis: a maioria das
+    // cotações não vem de anúncio, e string vazia mentiria sobre isso.
+    @Column(name = "utm_source", length = 100)
+    private String utmSource;
+
+    @Column(name = "utm_medium", length = 100)
+    private String utmMedium;
+
+    @Column(name = "utm_campaign", length = 100)
+    private String utmCampaign;
+
+    @Column(name = "utm_content", length = 100)
+    private String utmContent;
+
+    @Column(name = "utm_term", length = 100)
+    private String utmTerm;
 }

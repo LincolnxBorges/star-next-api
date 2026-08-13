@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.quotation.api;
 
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateQuotationStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
@@ -42,7 +43,10 @@ public class QuotationController {
             @Valid @RequestBody CreateQuotationRequest request) {
         tenantAccessValidator.validateUnitAccess(tenantId, unitId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(quotationService.create(tenantId, unitId, userDetails.getUserId(), request));
+                // Origem é decidida aqui, não no corpo: cotação criada por um humano no painel é MANUAL,
+        // e nenhum payload pode alegar o contrário.
+        .body(quotationService.create(tenantId, unitId, userDetails.getUserId(), request,
+                        TrafficOrigin.manual()));
     }
 
     @GetMapping

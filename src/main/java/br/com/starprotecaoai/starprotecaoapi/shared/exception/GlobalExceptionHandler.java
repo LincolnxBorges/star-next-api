@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.shared.dto.ErrorResponse;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -79,6 +81,37 @@ public class GlobalExceptionHandler {
         log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of(409, "Conflict", "Registro já existe ou restrição violada"));
+    }
+
+    /**
+     * Consulta que deveria devolver no máximo uma linha devolveu várias — é invariante de unicidade
+     * violado no banco, não erro do cliente. Sem este handler a exceção caía no catch-all e virava um
+     * 500 mudo: foi exatamente o que escondeu o bug de escopo do funil público, em que
+     * {@code findBySlugAndActive} buscava um slug único-por-tenant sem o tenant e casava duas
+     * unidades de clientes diferentes.
+     *
+     * <p>409 pelo mesmo motivo de {@link #handleConflict(DataIntegrityViolationException)}: é o par de
+     * leitura da mesma classe de problema. WARN para o sinal não sumir; mensagem genérica para não
+     * vazar qual registro duplicou.
+     */
+    @ExceptionHandler(IncorrectResultSizeDataAccessException.class)
+    public ResponseEntity<ErrorResponse> handleIncorrectResultSize(IncorrectResultSizeDataAccessException ex) {
+        log.warn("Query de resultado único retornou {} linhas (esperado {}): {}",
+                ex.getActualSize(), ex.getExpectedSize(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of(409, "Conflict", "Registro ambíguo; contate o suporte"));
+    }
+
+    /**
+     * Subclasse de {@link IncorrectResultSizeDataAccessException} com significado oposto — esperava
+     * uma linha e não veio nenhuma. É ausência, não ambiguidade: 404, alinhado a
+     * {@link #handleNotFound(EntityNotFoundException)}. Declarado à parte porque o Spring resolve pelo
+     * tipo mais específico; sem ele, um "não encontrado" sairia como 409.
+     */
+    @ExceptionHandler(EmptyResultDataAccessException.class)
+    public ResponseEntity<ErrorResponse> handleEmptyResult(EmptyResultDataAccessException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ErrorResponse.of(404, "Not Found", "Registro não encontrado"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

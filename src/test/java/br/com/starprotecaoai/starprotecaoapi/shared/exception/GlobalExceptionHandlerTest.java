@@ -61,6 +61,26 @@ class GlobalExceptionHandlerTest {
         assertThat(resp.getStatusCode().value()).isEqualTo(400);
     }
 
+    /**
+     * Gate G2 da landing pública: a ausência deste handler transformava o cruzamento de tenant do
+     * lookup por slug num 500 mudo.
+     */
+    @Test
+    void incorrectResultSize_maps_to_409_notSilent500() {
+        var resp = handler.handleIncorrectResultSize(
+                new org.springframework.dao.IncorrectResultSizeDataAccessException(1, 2));
+        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+        assertThat(resp.getBody().message()).doesNotContain("slug");
+    }
+
+    /** Subclasse com significado oposto (esperava 1, veio 0) — ausência é 404, não conflito. */
+    @Test
+    void emptyResult_maps_to_404_notConflict() {
+        var resp = handler.handleEmptyResult(
+                new org.springframework.dao.EmptyResultDataAccessException(1));
+        assertThat(resp.getStatusCode().value()).isEqualTo(404);
+    }
+
     @Test
     void frameworkWebException_preservesStatus_notDowngradedTo500() {
         var resp = handler.handleErrorResponse(new ErrorResponseException(HttpStatus.METHOD_NOT_ALLOWED));

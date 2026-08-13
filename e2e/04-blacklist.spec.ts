@@ -57,7 +57,7 @@ test.describe("Blacklist", () => {
 
     // Lookup
     const lookupRes = await request.post(
-      `${API_URL}/api/v1/public/units/${UNIT_ID}/vehicles/lookup`,
+      `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/${UNIT_ID}/vehicles/lookup`,
       { data: { plate: "QEY3A47", clientCategory: "MOTO", usageType: "PARTICULAR" } }
     );
     const body = await lookupRes.json();

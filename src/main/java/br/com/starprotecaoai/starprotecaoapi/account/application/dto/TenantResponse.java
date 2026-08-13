@@ -25,6 +25,9 @@ public record TenantResponse(
     UUID ownerId,
     boolean active,
     OffsetDateTime createdAt,
+    // Pixel de anúncio da landing (config pública por natureza — o id aparece no HTML da página)
+    String metaPixelId,
+    String gaMeasurementId,
     // WhatsApp Flows config (credentials nunca expostas — apenas flags de configuração)
     String whatsappWabaId,
     String whatsappFlowId,

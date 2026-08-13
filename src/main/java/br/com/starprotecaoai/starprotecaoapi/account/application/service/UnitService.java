@@ -7,7 +7,12 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
 import jakarta.persistence.EntityNotFoundException;
+
+import java.util.Set;
+
+import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.blankToNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +29,7 @@ public class UnitService {
 
     private final UnitRepository unitRepository;
     private final TenantRepository tenantRepository;
+    private final PricingRuleRepository pricingRuleRepository;
 
     @Transactional
     public UnitResponse create(UUID tenantId, CreateUnitRequest request) {
@@ -42,31 +48,39 @@ public class UnitService {
                 .address(request.address())
                 .city(request.city())
                 .state(request.state())
+                .phone(blankToNull(request.phone()))
+                .email(blankToNull(request.email()))
+                .metaPixelId(blankToNull(request.metaPixelId()))
+                .gaMeasurementId(blankToNull(request.gaMeasurementId()))
                 .active(true)
                 .build();
         unit = unitRepository.save(unit);
 
-        return toResponse(unit);
+        // Unidade recém-criada nunca tem regra de preço — e é justamente esse o estado em que a landing
+        // captura lead sem nunca gerar cotação. O `false` aqui não é atalho: é o fato.
+        return toResponse(unit, false);
     }
 
     @Transactional(readOnly = true)
     public UnitResponse getById(UUID tenantId, UUID unitId) {
         Unit unit = unitRepository.findByIdAndTenantId(unitId, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
-        return toResponse(unit);
+        return toResponse(unit, pricingRuleRepository.existsByUnitIdAndActiveTrue(unit.getId()));
     }
 
     @Transactional(readOnly = true)
     public UnitResponse getBySlug(UUID tenantId, String slug) {
         Unit unit = unitRepository.findBySlugAndTenantId(slug, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Unit not found"));
-        return toResponse(unit);
+        return toResponse(unit, pricingRuleRepository.existsByUnitIdAndActiveTrue(unit.getId()));
     }
 
     @Transactional(readOnly = true)
     public Page<UnitResponse> listByTenant(UUID tenantId, Pageable pageable) {
+        // Uma query para o tenant inteiro em vez de um exists por linha — isto é a tela de unidades.
+        Set<UUID> withRules = pricingRuleRepository.findUnitIdsWithActiveRules(tenantId);
         return unitRepository.findAllByTenantIdAndActive(tenantId, true, pageable)
-                .map(this::toResponse);
+                .map(unit -> toResponse(unit, withRules.contains(unit.getId())));
     }
 
     /**
@@ -78,8 +92,9 @@ public class UnitService {
         if (unitIds == null || unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
+        Set<UUID> withRules = pricingRuleRepository.findUnitIdsWithActiveRules(tenantId);
         return unitRepository.findAllByTenantIdAndActiveAndIdIn(tenantId, true, unitIds, pageable)
-                .map(this::toResponse);
+                .map(unit -> toResponse(unit, withRules.contains(unit.getId())));
     }
 
     @Transactional
@@ -91,13 +106,17 @@ public class UnitService {
         if (request.address() != null) unit.setAddress(request.address());
         if (request.city() != null) unit.setCity(request.city());
         if (request.state() != null) unit.setState(request.state());
+        if (request.phone() != null) unit.setPhone(blankToNull(request.phone()));
+        if (request.email() != null) unit.setEmail(blankToNull(request.email()));
+        if (request.metaPixelId() != null) unit.setMetaPixelId(blankToNull(request.metaPixelId()));
+        if (request.gaMeasurementId() != null) unit.setGaMeasurementId(blankToNull(request.gaMeasurementId()));
         if (request.active() != null) unit.setActive(request.active());
         if (request.whatsappPhoneNumberId() != null)
             unit.setWhatsappPhoneNumberId(request.whatsappPhoneNumberId().isBlank() ? null : request.whatsappPhoneNumberId());
         if (request.whatsappEnabled() != null) unit.setWhatsappEnabled(request.whatsappEnabled());
 
         unit = unitRepository.save(unit);
-        return toResponse(unit);
+        return toResponse(unit, pricingRuleRepository.existsByUnitIdAndActiveTrue(unit.getId()));
     }
 
     @Transactional
@@ -108,10 +127,13 @@ public class UnitService {
         unitRepository.save(unit);
     }
 
-    private UnitResponse toResponse(Unit unit) {
+    private UnitResponse toResponse(Unit unit, boolean hasPricingRules) {
         return new UnitResponse(
                 unit.getId(), unit.getSlug(), unit.getName(), unit.getAddress(),
-                unit.getCity(), unit.getState(), unit.isActive(),
+                unit.getCity(), unit.getState(),
+                unit.getPhone(), unit.getEmail(),
+                unit.getMetaPixelId(), unit.getGaMeasurementId(),
+                unit.isActive(), hasPricingRules,
                 unit.getCreatedAt(),
                 unit.getWhatsappPhoneNumberId(),
                 unit.isWhatsappEnabled()

@@ -66,9 +66,13 @@ test.describe("Auth & Security", () => {
   });
 
   test("endpoints públicos não requerem auth", async ({ request }) => {
-    const res = await request.get(`${API_URL}/api/v1/public/units/slug/matriz`);
+    // A rota é escopada por tenant desde o gate G1 da landing: o slug da unidade só é único POR
+    // TENANT, então resolvê-lo sem o tenant cruzava clientes. Ver e2e/06-public-funnel.spec.ts.
+    const res = await request.get(
+      `${API_URL}/api/v1/public/tenants/${TENANT_ID}/units/slug/matriz`
+    );
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.name).toBe("Matriz");
+    expect(body.unit.name).toBe("Matriz");
   });
 });

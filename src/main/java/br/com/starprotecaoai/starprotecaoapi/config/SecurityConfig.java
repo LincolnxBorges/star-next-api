@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.config;
 
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtAuthenticationFilter;
 import br.com.starprotecaoai.starprotecaoapi.shared.dto.ErrorResponse;
+import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.PublicRateLimitFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +27,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final PublicRateLimitFilter publicRateLimitFilter;
     private final ObjectMapper objectMapper;
 
     /**
@@ -71,6 +73,12 @@ public class SecurityConfig {
                 ).permitAll()
                 .anyRequest().authenticated()
             )
+            // O rate limit do funil público entra ANTES da autenticação: ele protege endpoints
+            // anônimos e não depende de SecurityContext. Registrar aqui (e não só deixar o Boot
+            // auto-registrar o @Component) garante que ele rode dentro desta chain, antes do handler.
+            // Ambas as registrações apontam para o mesmo bean e ele estende OncePerRequestFilter, então
+            // o balde é consumido uma vez por requisição, não duas.
+            .addFilterBefore(publicRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, authException) -> {

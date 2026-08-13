@@ -15,6 +15,7 @@ import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.Customer
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse.*;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateQuotationStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
@@ -38,6 +39,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationCreatedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 
 import java.time.OffsetDateTime;
@@ -61,8 +63,14 @@ public class QuotationService {
     private final UnitRepository unitRepository;
     private final ApplicationEventPublisher eventPublisher;
 
+    /**
+     * @param origin de onde veio a cotação. Vem do <b>ponto de entrada</b>, nunca do corpo — ver
+     *               {@link TrafficOrigin}. Sem isso, cotação da landing, do WhatsApp Flows e digitada no
+     *               painel ficam indistinguíveis, e um funil que zera passa despercebido.
+     */
     @Transactional
-    public QuotationResponse create(UUID tenantId, UUID unitId, UUID authorId, CreateQuotationRequest request) {
+    public QuotationResponse create(UUID tenantId, UUID unitId, UUID authorId,
+                                    CreateQuotationRequest request, TrafficOrigin origin) {
         Tenant tenant = findTenantOrThrow(tenantId);
         Unit unit = findUnitOrThrow(unitId, tenantId);
 
@@ -118,8 +126,34 @@ public class QuotationService {
                 .fipeValue(request.fipeValue())
                 .notes(request.notes())
                 .expiresAt(OffsetDateTime.now().plusDays(EXPIRATION_DAYS))
+                .source(origin.source())
+                .utmSource(origin.utmSource())
+                .utmMedium(origin.utmMedium())
+                .utmCampaign(origin.utmCampaign())
+                .utmContent(origin.utmContent())
+                .utmTerm(origin.utmTerm())
                 .build();
         quotation = quotationRepository.save(quotation);
+
+        // Avisa o vendedor que o round-robin acabou de escolher. Publicado DENTRO da transação e
+        // consumido em AFTER_COMMIT: cotação que der rollback não gera notificação fantasma.
+        // Os campos vão materializados porque o listener é @Async e roda fora da transação
+        // (open-in-view=false) — tocar em LAZY de lá estouraria LazyInitializationException.
+        eventPublisher.publishEvent(new QuotationCreatedEvent(
+                quotation.getId(),
+                vehicle.getPlate(),
+                customerResponse.name(),
+                customerResponse.phone(),
+                quotation.getMonthlyFee(),
+                seller.getId(),
+                seller.getUser().getFullName(),
+                seller.getUser().getEmail(),
+                seller.getUser().getPhone(),
+                seller.isNotifyEmail(),
+                seller.isNotifyWhatsapp(),
+                quotation.getSource(),
+                tenantId,
+                unitId));
 
         // Record customer interaction (skip for public/anonymous quotations)
         if (authorId != null) {
@@ -294,6 +328,10 @@ public class QuotationService {
                 new SellerSummary(
                         q.getSeller().getId(),
                         q.getSeller().getUser().getFullName()
+                ),
+                new OriginSummary(
+                        q.getSource(), q.getUtmSource(), q.getUtmMedium(),
+                        q.getUtmCampaign(), q.getUtmContent(), q.getUtmTerm()
                 ),
                 q.getNotes(),
                 q.getRejectionReason(),

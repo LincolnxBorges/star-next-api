@@ -81,6 +81,23 @@ public class Tenant extends BaseEntity {
     @Column(name = "whatsapp_app_secret", columnDefinition = "TEXT")
     private String whatsappAppSecret;
 
+    /**
+     * Pixel de anúncio da landing pública — <b>um por cliente</b>, porque cada operadora roda o próprio
+     * anúncio e precisa medir a própria conversão.
+     *
+     * <p>É <b>config, não conteúdo</b>: não contradiz o princípio de "zero campo de conteúdo" da
+     * landing, que se monta inteira a partir do cadastro existente.
+     *
+     * <p>⚠️ O que estes dois campos arrastam: pixel de terceiro grava cookie, então o
+     * <b>consentimento LGPD deixa de ser opcional</b> e vira requisito de lançamento — banner que
+     * bloqueia o disparo até o aceite. As duas coisas não se separam: sem banner, não sobe pixel.
+     */
+    @Column(name = "meta_pixel_id", length = 32)
+    private String metaPixelId;
+
+    @Column(name = "ga_measurement_id", length = 32)
+    private String gaMeasurementId;
+
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 

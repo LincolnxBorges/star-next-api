@@ -59,6 +59,34 @@ class EmailServiceTest {
         assertThat(emailService.resolveFrom(tenantId)).isEqualTo("Operadora X <contato@operadorax.com.br>");
     }
 
+    /**
+     * O remetente é montado por concatenação (`Nome &lt;endereço&gt;`), e desde que o OWNER passou a poder
+     * gravar esses dois campos eles são entrada de usuário num header de e-mail. O Bean Validation do
+     * DTO é o portão; isto é a defesa em profundidade para o valor que já está no banco — gravado antes
+     * daquela regra existir ou por um caminho que não passe por ela.
+     */
+    @Test
+    void resolveFromStripsHeaderInjectionFromTenantSender() {
+        Tenant tenant = mock(Tenant.class);
+        when(tenant.getEmailFromAddress()).thenReturn("contato@op.com.br>\r\nBcc: vitima@alvo.com");
+        when(tenant.getEmailFromName()).thenReturn("Operadora\r\nX");
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+
+        String from = emailService.resolveFrom(tenantId);
+
+        // A propriedade que importa é esta: uma linha só. Sem CR/LF não há como iniciar um header novo.
+        assertThat(from).doesNotContain("\r").doesNotContain("\n");
+        // E exatamente um par de delimitadores — o que o próprio resolveFrom escreve.
+        assertThat(from.chars().filter(c -> c == '<').count()).isEqualTo(1);
+        assertThat(from.chars().filter(c -> c == '>').count()).isEqualTo(1);
+
+        // O texto "Bcc:" SOBREVIVE, e tudo bem: sem CR/LF ele colapsa para dentro do endereço
+        // (`<contato@op.com.brBcc: vitima@alvo.com>`), virando um From malformado que o Resend recusa —
+        // lixo, não injeção. Sanear mais agressivamente mutilaria nome legítimo ("Operadora X" tem
+        // espaço), trocando uma falha inofensiva por uma que quebra cliente honesto.
+        assertThat(from).startsWith("OperadoraX <").endsWith(">");
+    }
+
     @Test
     void resolveFromFallsBackToGlobalWhenTenantHasNoConfig() {
         when(notificationConfig.getFromName()).thenReturn("Star Next");

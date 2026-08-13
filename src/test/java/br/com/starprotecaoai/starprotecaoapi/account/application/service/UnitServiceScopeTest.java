@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.account.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -10,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +27,7 @@ import static org.mockito.Mockito.*;
 class UnitServiceScopeTest {
 
     @Mock UnitRepository unitRepository;
+    @Mock PricingRuleRepository pricingRuleRepository;
 
     @InjectMocks UnitService service;
 
@@ -43,6 +46,8 @@ class UnitServiceScopeTest {
     void scopedListQueriesOnlyTheGivenUnitIds() {
         List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID());
         Pageable pageable = Pageable.unpaged();
+        // Sinal "unidade sem regra de preço": uma query por tenant, não um exists por linha.
+        when(pricingRuleRepository.findUnitIdsWithActiveRules(tenantId)).thenReturn(Set.of());
         when(unitRepository.findAllByTenantIdAndActiveAndIdIn(tenantId, true, ids, pageable))
                 .thenReturn(Page.empty());
 
