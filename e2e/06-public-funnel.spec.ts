@@ -22,6 +22,7 @@ import {
 test.describe("Funil público — isolamento entre tenants", () => {
   let adminToken: string;
   const createdTenantIds: string[] = [];
+  const createdUnits: Array<{ tenantId: string; unitId: string }> = [];
 
   async function createTenant(request: APIRequestContext, name: string): Promise<string> {
     const res = await request.post(`${API_URL}/api/v1/admin/tenants`, {
@@ -46,6 +47,7 @@ test.describe("Funil público — isolamento entre tenants", () => {
     });
     expect(res.status()).toBe(201);
     const unit = await res.json();
+    createdUnits.push({ tenantId, unitId: unit.id });
     return { id: unit.id, slug: unit.slug };
   }
 
@@ -54,6 +56,19 @@ test.describe("Funil público — isolamento entre tenants", () => {
   });
 
   test.afterAll(async ({ request }) => {
+    // Unidades ANTES dos tenants, e não só os tenants: desativar a operadora não desativa as filiais,
+    // e cada teste daqui cria mais uma "Matriz". Elas sobreviviam ativas e se acumulavam a cada
+    // rodada — inofensivo para o funil atual, que resolve pelo par (tenantId, unit) exigindo
+    // `t.active`, mas veneno para qualquer finder que olhe só o slug: nove "matriz" ativas viram
+    // IncorrectResultSizeDataAccessException, ou seja, 500 numa rota pública.
+    //
+    // A ordem importa: com o tenant já desativado, a rota da unidade deixa de resolver.
+    for (const { tenantId, unitId } of createdUnits) {
+      await request.delete(`${API_URL}/api/v1/tenants/${tenantId}/units/${unitId}`, {
+        headers: authHeaders(adminToken),
+      });
+    }
+
     // Não deixa tenant de teste ativo para trás — tenant ativo com domínio entra na allowlist de CORS.
     for (const tenantId of createdTenantIds) {
       await request.delete(`${API_URL}/api/v1/admin/tenants/${tenantId}`, {
