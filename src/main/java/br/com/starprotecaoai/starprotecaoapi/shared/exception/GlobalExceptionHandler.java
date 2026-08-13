@@ -157,24 +157,55 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Preserva o status das exceções web do Spring (base {@link ErrorResponseException}): rota
-     * inexistente (404), método não suportado (405), media type inválido (406/415), parâmetro
-     * ausente (400), etc. Sem isto, o catch-all de {@link Exception} rebaixava esses 4xx para 500.
+     * Preserva o status de {@link ErrorResponseException} — a que o <b>nosso</b> código lança.
+     *
+     * <p>⚠️ Ela <b>não</b> cobre as exceções que o próprio Spring MVC lança: ver
+     * {@link #handleGeneric}.
      */
     @ExceptionHandler(ErrorResponseException.class)
     public ResponseEntity<ErrorResponse> handleErrorResponse(ErrorResponseException ex) {
-        HttpStatusCode status = ex.getStatusCode();
-        HttpStatus resolved = HttpStatus.resolve(status.value());
-        String error = resolved != null ? resolved.getReasonPhrase() : "Error";
-        String detail = ex.getBody() != null && ex.getBody().getDetail() != null
-                ? ex.getBody().getDetail() : error;
-        return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), error, detail));
+        return fromErrorResponse(ex);
     }
 
+    /**
+     * Último recurso — e o lugar onde as exceções de MVC do Spring são resgatadas antes de virarem 500.
+     *
+     * <h2>Por que o teste aqui, e não um {@code @ExceptionHandler} próprio</h2>
+     * {@code NoResourceFoundException} (404), {@code HttpRequestMethodNotSupportedException} (405),
+     * {@code HttpMediaTypeNotSupportedException} (415) e companhia <b>implementam</b>
+     * {@code org.springframework.web.ErrorResponse} mas <b>não estendem</b>
+     * {@link ErrorResponseException}: são irmãs, não subclasses. Declarar um handler para a interface é
+     * impossível — {@code @ExceptionHandler} só aceita tipos {@code Throwable} —, então a checagem tem
+     * de acontecer na porta do catch-all.
+     *
+     * <p>Sem isso, <b>toda</b> a API devolvia 500 para rota inexistente e método não suportado, e cada
+     * 404 entrava no Sentry como erro de servidor. O status errado não ficava só no funil público: é o
+     * comportamento de qualquer endpoint.
+     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneric(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse springError) {
+            // 4xx do próprio framework não é falha do servidor: nada de log.error, senão o Sentry
+            // recebe cada 404 de scanner de porta como incidente.
+            return fromErrorResponse(springError);
+        }
         log.error("Unhandled exception", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of(500, "Internal Server Error", "An unexpected error occurred"));
+    }
+
+    /**
+     * Traduz o contrato de erro do Spring para o {@link ErrorResponse} da casa — o corpo que os
+     * clientes desta API já esperam. O parâmetro é qualificado por extenso porque a interface do Spring
+     * e o nosso DTO têm o mesmo nome simples.
+     */
+    private static ResponseEntity<ErrorResponse> fromErrorResponse(
+            org.springframework.web.ErrorResponse springError) {
+        HttpStatusCode status = springError.getStatusCode();
+        HttpStatus resolved = HttpStatus.resolve(status.value());
+        String error = resolved != null ? resolved.getReasonPhrase() : "Error";
+        String detail = springError.getBody() != null && springError.getBody().getDetail() != null
+                ? springError.getBody().getDetail() : error;
+        return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), error, detail));
     }
 }
