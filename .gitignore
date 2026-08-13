@@ -48,3 +48,5 @@ uploads/
 
 ### E2E Playwright (npm install em e2e/) ###
 node_modules/
+test-results/
+playwright-report/
