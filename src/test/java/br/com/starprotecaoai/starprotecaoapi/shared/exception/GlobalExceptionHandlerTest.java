@@ -107,14 +107,42 @@ class GlobalExceptionHandlerTest {
         assertThat(resp.getBody().error()).isEqualTo("Method Not Allowed");
     }
 
+    /**
+     * Metade do significado de um 405 está no header: sem {@code Allow}, a resposta diz que o método não
+     * serve mas não diz qual serve — e a RFC 9110 exige o header. Quem monta a lista é a própria exceção,
+     * em {@code getHeaders()}; o teste existe para garantir que ela não é descartada na tradução para o
+     * nosso {@code ErrorResponse}.
+     */
+    @Test
+    void methodNotSupported_carriesAllowHeader() {
+        var resp = handler.handleGeneric(
+                new HttpRequestMethodNotSupportedException("POST", List.of("GET", "PATCH")));
+
+        assertThat(resp.getHeaders().getAllow()).containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.PATCH);
+    }
+
     /** Rota que não existe. Antes: 500 — e cada 404 de scanner virava incidente no Sentry. */
     @Test
     void unknownRoute_maps_to_404_notTo500() {
-        var resp = handler.handleGeneric(new NoResourceFoundException(
+        var resp = handler.handleNoResourceFound(new NoResourceFoundException(
                 HttpMethod.GET, "api/v1/public/units/slug/matriz", "/api/v1/public/units/slug/matriz"));
 
         assertThat(resp.getStatusCode().value()).isEqualTo(404);
         assertThat(resp.getBody().error()).isEqualTo("Not Found");
+    }
+
+    /**
+     * O detail do Spring para rota inexistente é {@code "No static resource {path}."} — vocabulário de
+     * arquivo estático numa API JSON, e o visitante da landing pública lê essa mensagem. Trocada por uma
+     * genérica; o teste trava o vazamento do jargão e do path de volta na resposta.
+     */
+    @Test
+    void unknownRoute_doesNotLeakStaticResourceWording() {
+        var resp = handler.handleNoResourceFound(new NoResourceFoundException(
+                HttpMethod.GET, "api/v1/public/units/slug/matriz", "/api/v1/public/units/slug/matriz"));
+
+        assertThat(resp.getBody().message()).isEqualTo("Recurso não encontrado");
+        assertThat(resp.getBody().message()).doesNotContain("static resource", "api/v1");
     }
 
     /** Content-Type que o endpoint não aceita. Mesma família, mesmo caminho. */
@@ -124,6 +152,8 @@ class GlobalExceptionHandlerTest {
                 new HttpMediaTypeNotSupportedException(MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON)));
 
         assertThat(resp.getStatusCode().value()).isEqualTo(415);
+        // Mesmo raciocínio do Allow: o 415 diz o que aceita pelo header Accept.
+        assertThat(resp.getHeaders().getAccept()).containsExactly(MediaType.APPLICATION_JSON);
     }
 
     /** O catch-all continua sendo catch-all: o que não é 4xx do framework segue como 500. */
