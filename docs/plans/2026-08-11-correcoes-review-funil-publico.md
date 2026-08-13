@@ -351,7 +351,7 @@ Backend fechado. O que sobra do funil não é mais código deste repositório:
 | Pendência | Onde | Bloqueia go-live? |
 |---|---|---|
 | ~~Alinhar `@UF` ao zod da landing~~ ✅ `cb31be9` | `star-protecao-admin` | — |
-| Rodar `e2e/06` e `07` (Casos 6 e 7) | aqui, faltam `E2E_OWNER_*` | não, mas confirma antes de subir |
+| ~~Rodar `e2e/06` e `07`~~ ✅ 2026-08-12 — **11 passaram**, incluindo os Casos 6 e 7 | aqui | — |
 | LGPD / pixel | `star-protecao-admin` — **parece feito**, ver item 3 | sim |
 | Domínio na Resend | ops | sim |
 
@@ -380,6 +380,38 @@ test e2e/06-public-funnel.spec.ts e2e/07-leads.spec.ts`.
 - ⚠️ **Não uniformizar `TenantAwareCorsConfigurationSource:79` com o filtro.** Ele compara URI crua de
   propósito e falha *fechado* (encoding no prefixo → `null` → nega). No freio, `null` significava
   "deixa passar" — mesma pergunta, respostas opostas, ambas corretas.
+
+## Achado da execução do e2e — 🟡 fora do escopo do funil
+
+O e2e rodou em 2026-08-12 (`API_URL=http://localhost:8080`): **11 passaram**, 1 pulado (Caso 5, precisa
+de `E2E_EXTERNAL_APIS=1`) e **2 falharam por um bug que não é deste plano**.
+
+Os dois testes que falharam afirmam que uma rota inexistente devolve **404** (`GET
+/api/v1/public/units/slug/matriz`, regressão do G2) e que um método não suportado devolve **405**
+(`POST` de lead no painel). Os dois recebem **500**.
+
+**Causa:** `GlobalExceptionHandler:174` tem um `@ExceptionHandler(Exception.class)` que devolve 500.
+As exceções de MVC do Spring — `HttpRequestMethodNotSupportedException`, `NoResourceFoundException` —
+**implementam** a interface `ErrorResponse` mas **não estendem** `ErrorResponseException`, então o
+handler de `:164` não as pega e o catch-all as engole. Verificado com `javap`:
+`HttpRequestMethodNotSupportedException extends ServletException implements ErrorResponse` — irmão,
+não subclasse.
+
+**Não é regressão desta branch.** O catch-all veio de `c7b3c07` (reestruturação de pacotes), muito
+antes do ponto em que esta branch saiu (`028c0fd`). Reproduz fora do funil inteiro: `DELETE
+/api/v1/auth/login` → 500. Os dois testes nasceram nesta branch (`d7a14b6`, `ee71a30`) já com a
+expectativa **correta**, e nunca haviam rodado localmente por falta de credenciais — a suíte aponta
+para produção por padrão.
+
+**Impacto:** status errado para o cliente (404/405 viram 500) em **toda** a API, não só no funil, e
+todo 404 vira erro de servidor no Sentry.
+
+**Correção (não feita — raio de ação em todos os endpoints, decidir à parte):** ou declarar handlers
+para as exceções específicas do MVC, ou fazer o `GlobalExceptionHandler` estender
+`ResponseEntityExceptionHandler` — este é o caminho canônico, mas muda o corpo dessas respostas para
+`ProblemDetail` e exige manter o formato `ErrorResponse.of(...)` da casa.
+
+---
 
 ## Reservado — achados da auditoria Fable 5
 
