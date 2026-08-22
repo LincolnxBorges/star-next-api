@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,7 +30,9 @@ import static org.mockito.Mockito.*;
  * Cobre a semântica membership-scoped do UserService (P1 de account):
  * - create com e-mail de User de outro tenant: rejeita sem ecoar PII;
  * - create com membership inativa: reativa (fim do beco-sem-saída do remove);
- * - update de `active`: escopa à membership, nunca ao User global.
+ * - update de `active`: escopa à membership, nunca ao User global;
+ * - papel escopado por unidade (MANAGER/SELLER) exige vínculo com ao menos uma unidade — sem isso o
+ *   JWT nasce com unit_ids vazio e o painel não tem destino para o usuário.
  */
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -36,15 +40,19 @@ class UserServiceTest {
     @Mock UserRepository userRepository;
     @Mock TenantRepository tenantRepository;
     @Mock UserTenantRoleRepository userTenantRoleRepository;
+    @Mock UserUnitAssignmentRepository assignmentRepository;
+    @Mock UserUnitService userUnitService;
     @Mock PasswordEncoder passwordEncoder;
 
     @InjectMocks UserService service;
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
+    private final UUID unitId = UUID.randomUUID();
 
     private CreateUserRequest createRequest(String email) {
-        return new CreateUserRequest(email, "senha12345", "Fulano", "11999998888", TenantRole.SELLER);
+        return new CreateUserRequest(email, "senha12345", "Fulano", "11999998888",
+                TenantRole.SELLER, List.of(unitId));
     }
 
     @Test
@@ -106,5 +114,84 @@ class UserServiceTest {
         assertThat(membership.isActive()).isFalse();
         verify(user, never()).setActive(anyBoolean());
         assertThat(res.active()).isFalse();
+    }
+
+    @Test
+    void create_unitScopedRoleWithoutUnits_rejectsBeforeAnyWrite() {
+        var request = new CreateUserRequest("gerente@x.com", "senha12345", "Gerente", null,
+                TenantRole.MANAGER, List.of());
+
+        assertThatThrownBy(() -> service.create(tenantId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unidade");
+
+        // Recusa antes de tocar no banco: nada de usuário órfão de unidade para limpar depois.
+        verify(userRepository, never()).save(any());
+        verify(userTenantRoleRepository, never()).save(any());
+    }
+
+    @Test
+    void create_unitScopedRoleWithNullUnits_rejects() {
+        var request = new CreateUserRequest("vendedor@x.com", "senha12345", "Vendedor", null,
+                TenantRole.SELLER, null);
+
+        assertThatThrownBy(() -> service.create(tenantId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unidade");
+    }
+
+    @Test
+    void create_tenantWideRoleWithoutUnits_isAllowed() {
+        when(tenantRepository.findByIdAndActive(tenantId, true)).thenReturn(Optional.of(new Tenant()));
+        when(userRepository.findByEmail("admin@x.com")).thenReturn(Optional.empty());
+        when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // ADMIN enxerga o tenant inteiro — a lista de unidades é irrelevante para ele.
+        var res = service.create(tenantId, new CreateUserRequest("admin@x.com", "senha12345",
+                "Admin", null, TenantRole.ADMIN, null));
+
+        assertThat(res.role()).isEqualTo("ADMIN");
+        verify(userUnitService, never()).assign(any(), any(), any());
+    }
+
+    @Test
+    void create_unitScopedRole_assignsRequestedUnits() {
+        when(tenantRepository.findByIdAndActive(tenantId, true)).thenReturn(Optional.of(new Tenant()));
+        when(userRepository.findByEmail("novo@x.com")).thenReturn(Optional.empty());
+        when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(tenantId, createRequest("novo@x.com"));
+
+        verify(userUnitService).assign(eq(tenantId), any(), eq(unitId));
+    }
+
+    @Test
+    void changeRole_toUnitScopedRoleWithoutUnits_rejects() {
+        User user = User.builder().email("a@x.com").build();
+        UserTenantRole membership = UserTenantRole.builder().user(user).role(TenantRole.ADMIN).active(true).build();
+        when(userTenantRoleRepository.findByUserIdAndTenantIdAndActiveTrue(userId, tenantId))
+                .thenReturn(Optional.of(membership));
+        when(assignmentRepository.findAllByUserIdAndTenantId(userId, tenantId)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.changeRole(tenantId, userId, TenantRole.MANAGER))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unidade");
+
+        // O papel não pode ter mudado: um ADMIN rebaixado sem unidade fica sem painel.
+        assertThat(membership.getRole()).isEqualTo(TenantRole.ADMIN);
+        verify(userTenantRoleRepository, never()).save(any());
+    }
+
+    @Test
+    void changeRole_toTenantWideRoleWithoutUnits_isAllowed() {
+        User user = User.builder().email("b@x.com").build();
+        UserTenantRole membership = UserTenantRole.builder().user(user).role(TenantRole.SELLER).active(true).build();
+        when(userTenantRoleRepository.findByUserIdAndTenantIdAndActiveTrue(userId, tenantId))
+                .thenReturn(Optional.of(membership));
+
+        var res = service.changeRole(tenantId, userId, TenantRole.ADMIN);
+
+        assertThat(res.role()).isEqualTo("ADMIN");
+        verifyNoInteractions(assignmentRepository);
     }
 }
