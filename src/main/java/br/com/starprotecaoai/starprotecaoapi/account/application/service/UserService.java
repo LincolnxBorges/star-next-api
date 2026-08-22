@@ -10,6 +10,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.enums.TenantRole;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -29,11 +31,17 @@ public class UserService {
     private final UserRepository userRepository;
     private final TenantRepository tenantRepository;
     private final UserTenantRoleRepository userTenantRoleRepository;
+    private final UserUnitAssignmentRepository assignmentRepository;
+    private final UserUnitService userUnitService;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional
     public UserResponse create(UUID tenantId, CreateUserRequest request) {
         validateRoleAssignment(request.role());
+        // Antes de qualquer escrita: papel escopado por unidade sem unidade é um usuário que loga
+        // mas não tem para onde ir (JWT com unit_ids vazio → listagem de unidades vazia → painel sem
+        // destino). Recusar aqui é mais barato que criar o usuário e deixá-lo inutilizável.
+        List<UUID> unitIds = requireUnitScope(request.role(), request.unitIds());
 
         Tenant tenant = tenantRepository.findByIdAndActive(tenantId, true)
                 .orElseThrow(() -> new EntityNotFoundException("Tenant não encontrado"));
@@ -52,6 +60,9 @@ public class UserService {
                 m.setActive(true);
                 m.setRole(request.role());
                 userTenantRoleRepository.save(m);
+                // A membership volta, mas os vínculos de unidade podem ter ficado para trás — reaplica
+                // os do request para o reativado não cair no mesmo beco-sem-saída do usuário sem unidade.
+                assignUnits(tenantId, existingUser.getId(), unitIds);
                 return toResponse(existingUser, request.role().name(), true);
             }
             // User existe, mas é de OUTRO tenant: não anexar silenciosamente nem ecoar PII dele.
@@ -75,6 +86,9 @@ public class UserService {
                 .active(true)
                 .build();
         userTenantRoleRepository.save(role);
+
+        // Mesma transação da membership: ou o usuário nasce com o escopo completo, ou não nasce.
+        assignUnits(tenantId, user.getId(), unitIds);
 
         return toResponse(user, request.role().name(), true);
     }
@@ -119,6 +133,15 @@ public class UserService {
         validateRoleAssignment(newRole);
 
         UserTenantRole membership = findActiveMembershipOrThrow(userId, tenantId);
+        // Rebaixar OWNER/ADMIN (que enxergam o tenant inteiro) para um papel escopado por unidade
+        // deixaria o usuário sem nenhuma unidade — mesmo beco-sem-saída da criação. Vincule primeiro.
+        if (isUnitScoped(newRole)
+                && assignmentRepository.findAllByUserIdAndTenantId(userId, tenantId).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Vincule o usuário a pelo menos uma unidade antes de atribuir o papel de "
+                            + roleLabel(newRole));
+        }
+
         membership.setRole(newRole);
         userTenantRoleRepository.save(membership);
         return toResponse(membership.getUser(), newRole.name(), membership.isActive());
@@ -127,6 +150,43 @@ public class UserService {
     private UserTenantRole findActiveMembershipOrThrow(UUID userId, UUID tenantId) {
         return userTenantRoleRepository.findByUserIdAndTenantIdAndActiveTrue(userId, tenantId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado neste tenant"));
+    }
+
+    /**
+     * MANAGER e SELLER enxergam apenas as unidades do claim {@code unit_ids} do JWT: sem vínculo, o
+     * acesso é vazio na prática. OWNER/ADMIN enxergam o tenant inteiro e ignoram a lista.
+     */
+    private static boolean isUnitScoped(TenantRole role) {
+        return role == TenantRole.MANAGER || role == TenantRole.SELLER;
+    }
+
+    private static String roleLabel(TenantRole role) {
+        return role == TenantRole.MANAGER ? "gerente" : "vendedor";
+    }
+
+    private List<UUID> requireUnitScope(TenantRole role, List<UUID> unitIds) {
+        if (!isUnitScoped(role)) {
+            return List.of();
+        }
+        if (unitIds == null || unitIds.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Selecione ao menos uma unidade para o papel de " + roleLabel(role));
+        }
+        return unitIds.stream().distinct().toList();
+    }
+
+    /**
+     * Delega ao UserUnitService, que valida membership e pertencimento da unidade ao tenant.
+     * Idempotente: na reativação de uma membership os vínculos podem ter sobrevivido, e o assign
+     * rejeita duplicata — pular o que já existe evita derrubar a reativação inteira por isso.
+     */
+    private void assignUnits(UUID tenantId, UUID userId, List<UUID> unitIds) {
+        for (UUID unitId : unitIds) {
+            if (assignmentRepository.existsByUserIdAndUnitId(userId, unitId)) {
+                continue;
+            }
+            userUnitService.assign(tenantId, userId, unitId);
+        }
     }
 
     private void validateRoleAssignment(TenantRole targetRole) {
