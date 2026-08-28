@@ -1,8 +1,10 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.ContractMessages;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.FinancialMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.NotificationContent;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.QuotationMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.SellerMessages;
@@ -102,6 +104,32 @@ public class NotificationService {
             enqueue(tenantId, unitId, NotificationChannel.WHATSAPP, NotificationType.LEAD_STATUS_SELLER,
                     NotificationSourceType.LEAD, leadId, seller.phone(), seller.name(), content, null);
         }
+    }
+
+    /**
+     * Lembrete de mensalidade a vencer.
+     *
+     * <p>A {@code dedupeKey} é o que torna este gatilho seguro: o job relê o mesmo conjunto todo dia e
+     * as duas máquinas da Fly rodam às 04:00 juntas. Com a chave, o índice único parcial deixa passar
+     * exatamente uma linha por lançamento — e a reexecução manual do job também fica inofensiva.
+     */
+    public void notifyPaymentDueSoon(BillingNotificationTarget target) {
+        NotificationContent content = FinancialMessages.dueSoon(
+                target.customerName(), target.contractNumber(), target.amount(), target.dueDate());
+        enqueueBoth(target.tenantId(), target.unitId(), NotificationType.PAYMENT_DUE_SOON,
+                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(),
+                target.customerName(), target.customerEmail(), target.customerPhone(),
+                content, "FIN_DUE_SOON:" + target.entryId());
+    }
+
+    /** Aviso de mensalidade vencida. Mesma mecânica de idempotência do lembrete. */
+    public void notifyPaymentOverdue(BillingNotificationTarget target) {
+        NotificationContent content = FinancialMessages.overdue(
+                target.customerName(), target.contractNumber(), target.amount(), target.dueDate());
+        enqueueBoth(target.tenantId(), target.unitId(), NotificationType.PAYMENT_OVERDUE,
+                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(),
+                target.customerName(), target.customerEmail(), target.customerPhone(),
+                content, "FIN_OVERDUE:" + target.entryId());
     }
 
     /**

@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationChannel;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationContext;
@@ -75,6 +76,30 @@ class NotificationServiceTest {
         ArgumentCaptor<NotificationRequest> captor = ArgumentCaptor.forClass(NotificationRequest.class);
         verify(outbox).enqueue(captor.capture());
         assertThat(captor.getValue().channel()).isEqualTo(NotificationChannel.EMAIL);
+    }
+
+    /**
+     * A {@code dedupeKey} é o que substitui o ShedLock nos gatilhos por job: as duas máquinas da Fly
+     * rodam às 04:00, montam a mesma chave, e o índice único parcial deixa passar exatamente uma linha.
+     * Um sufixo por canal porque e-mail e WhatsApp são linhas independentes — sem ele, o WhatsApp
+     * colidiria com o e-mail e nunca seria enfileirado.
+     */
+    @Test
+    void billingNotificationsCarryAPerChannelDedupeKey() {
+        unitWithWhatsApp(true);
+        when(outbox.enqueue(any())).thenReturn(Optional.empty());
+        UUID entryId = UUID.randomUUID();
+
+        service.notifyPaymentDueSoon(new BillingNotificationTarget(entryId, tenantId, unitId,
+                "2026-0001", "Maria", "maria@example.com", "5511999998888",
+                new java.math.BigDecimal("189.90"), java.time.OffsetDateTime.now()));
+
+        ArgumentCaptor<NotificationRequest> captor = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(outbox, org.mockito.Mockito.times(2)).enqueue(captor.capture());
+
+        assertThat(captor.getAllValues()).extracting(NotificationRequest::dedupeKey)
+                .containsExactly("FIN_DUE_SOON:" + entryId + ":EMAIL",
+                        "FIN_DUE_SOON:" + entryId + ":WHATSAPP");
     }
 
     /** Enfileirou de verdade → o dispatch imediato acontece; não se espera 5 minutos pelo job. */

@@ -120,6 +120,33 @@ class EmailTemplateRenderTest {
         assertThat(html).contains("Operadora X").contains("Maria Lead").contains("NOVO").contains("EM_CONTATO");
     }
 
+    /**
+     * Um template, dois gatilhos: só a variável {@code tone} muda o fecho. É o que evita duas cópias
+     * de HTML idêntico divergindo com o tempo.
+     */
+    @Test
+    void paymentReminderChangesOnlyItsToneBetweenDueSoonAndOverdue() {
+        Map<String, Object> base = Map.of("customerName", "Maria", "contractNumber", "2026-0001",
+                "amount", "R$ 189,90", "dueDate", "01/09/2026");
+
+        String dueSoon = render("payment-reminder",
+                withTone(base, "due_soon", "Sua mensalidade vence em 01/09/2026."), context(null));
+        String overdue = render("payment-reminder",
+                withTone(base, "overdue", "Sua mensalidade venceu em 01/09/2026."), context(null));
+
+        assertThat(dueSoon).contains("2026-0001").contains("R$ 189,90")
+                .contains("Em caso de duvidas sobre o pagamento");
+        assertThat(overdue).contains("Se o pagamento ja foi feito")
+                .doesNotContain("Em caso de duvidas sobre o pagamento");
+    }
+
+    private Map<String, Object> withTone(Map<String, Object> base, String tone, String statusMessage) {
+        Map<String, Object> vars = new java.util.HashMap<>(base);
+        vars.put("tone", tone);
+        vars.put("statusMessage", statusMessage);
+        return vars;
+    }
+
     /** Logo válido substitui o nome no cabeçalho; a sanitização já garantiu que é https. */
     @Test
     void rendersTheLogoWhenTheTenantHasAValidOne() {
