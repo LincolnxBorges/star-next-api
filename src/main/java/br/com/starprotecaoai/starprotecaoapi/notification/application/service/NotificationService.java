@@ -1,101 +1,80 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.ContractMessages;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.NotificationContent;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.SellerMessages;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.SinistroMessages;
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationChannel;
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationType;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * A <b>intenção de negócio</b>: traduz um fato de domínio em uma ou duas notificações.
+ *
+ * <p>Era um god-service — redigia o texto, escolhia o canal, chamava a Resend e engolia o erro. A v2
+ * quebrou isso em quatro: a redação foi para {@code application/message/*Messages}, o estado para o
+ * {@link NotificationOutbox}, o I/O para o {@link NotificationDispatcher} e o reagendamento para o
+ * {@code NotificationRetryJob} — que esta classe sequer importa.
+ *
+ * <p>O que sobrou aqui é só isto: <b>quem</b> deve ser avisado de <b>quê</b>, e por quais canais.
+ */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class NotificationService {
 
-    private final Optional<EmailService> emailService;
-    private final WhatsAppService whatsAppService;
+    private final NotificationOutbox outbox;
+    private final NotificationDispatcher dispatcher;
+    private final NotificationContextResolver contextResolver;
 
-    @Autowired
-    public NotificationService(Optional<EmailService> emailService, WhatsAppService whatsAppService) {
-        this.emailService = emailService;
-        this.whatsAppService = whatsAppService;
+    public void notifySinistroStatusChange(UUID tenantId, UUID unitId, UUID sinistroId,
+                                           String customerName, String customerEmail, String customerPhone,
+                                           String claimNumber, SinistroStatus newStatus) {
+        NotificationContent content = SinistroMessages.statusChange(customerName, claimNumber, newStatus);
+        enqueueBoth(tenantId, unitId, NotificationType.SINISTRO_STATUS,
+                NotificationSourceType.SINISTRO, sinistroId,
+                customerName, customerEmail, customerPhone, content, null);
     }
 
-    public void notifySinistroStatusChange(UUID tenantId, String customerName, String customerEmail,
-                                            String customerPhone, String claimNumber,
-                                            SinistroStatus newStatus) {
-        String subject = sinistroEmailSubject(newStatus);
-        String statusMessage = sinistroStatusMessage(newStatus);
-
-        Map<String, Object> variables = Map.of(
-                "customerName", customerName,
-                "claimNumber", claimNumber,
-                "statusMessage", statusMessage
-        );
-        sendEmailSafe(tenantId, customerEmail, subject, "sinistro-status", variables);
-
-        String whatsAppMessage = String.format(
-                "Ola %s! %s (Sinistro %s). Star Next.",
-                customerName, statusMessage, claimNumber);
-        sendWhatsAppSafe(customerPhone, whatsAppMessage);
-    }
-
-    public void notifyContractStatusChange(UUID tenantId, String customerName, String customerEmail,
-                                            String customerPhone, String contractNumber,
-                                            ContractStatus newStatus) {
-        String subject = contractEmailSubject(newStatus);
-        String statusMessage = contractStatusMessage(newStatus);
-
-        Map<String, Object> variables = Map.of(
-                "customerName", customerName,
-                "contractNumber", contractNumber,
-                "statusMessage", statusMessage
-        );
-        sendEmailSafe(tenantId, customerEmail, subject, "contract-status", variables);
-
-        String whatsAppMessage = String.format(
-                "Ola %s! %s (Contrato %s). Star Next.",
-                customerName, statusMessage, contractNumber);
-        sendWhatsAppSafe(customerPhone, whatsAppMessage);
+    public void notifyContractStatusChange(UUID tenantId, UUID unitId, UUID contractId,
+                                           String customerName, String customerEmail, String customerPhone,
+                                           String contractNumber, ContractStatus newStatus) {
+        NotificationContent content = ContractMessages.statusChange(customerName, contractNumber, newStatus);
+        enqueueBoth(tenantId, unitId, NotificationType.CONTRACT_STATUS,
+                NotificationSourceType.CONTRACT, contractId,
+                customerName, customerEmail, customerPhone, content, null);
     }
 
     /**
      * Avisa o <b>vendedor</b> que o round-robin acabou de lhe entregar uma oportunidade.
      *
-     * <p>Diferente dos dois métodos acima, o destinatário aqui é interno, não o associado — e por isso
-     * as preferências dele mandam: {@code notifyEmail} e {@code notifyWhatsapp} existem na entidade
-     * {@code Seller} e até agora nada as consultava. Um canal desligado é decisão do vendedor, não
-     * defeito a contornar.
-     *
-     * <p>Contato faltando (vendedor sem e-mail ou sem telefone no cadastro) apenas pula aquele canal:
-     * a notificação é um empurrão, e falhar nela nunca pode derrubar a criação da cotação — que, aliás,
-     * já foi commitada quando isto roda.
-     *
-     * @param opportunity o que aconteceu, em uma linha, já pronto para leitura humana.
+     * <p>Diferente dos dois métodos acima, o destinatário aqui é interno — e por isso as preferências
+     * dele mandam: {@code notifyEmail} e {@code notifyWhatsapp} existem na entidade {@code Seller} e
+     * um canal desligado é decisão do vendedor, não defeito a contornar. Contato faltando apenas pula
+     * aquele canal.
      */
-    public void notifySellerOfNewOpportunity(UUID tenantId, SellerContact seller,
-                                             String opportunity, String customerName,
-                                             String customerPhone, String plate) {
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("sellerName", seller.name() != null ? seller.name() : "vendedor");
-        variables.put("opportunity", opportunity);
-        variables.put("customerName", customerName);
-        variables.put("customerPhone", customerPhone != null ? customerPhone : "não informado");
-        variables.put("plate", plate);
+    public void notifySellerOfNewOpportunity(UUID tenantId, UUID unitId,
+                                             NotificationSourceType sourceType, UUID sourceId,
+                                             SellerContact seller, String opportunity,
+                                             String customerName, String customerPhone, String plate) {
+        NotificationContent content = SellerMessages.newOpportunity(
+                seller.name(), opportunity, customerName, customerPhone, plate);
 
-        if (seller.notifyEmail() && seller.email() != null && !seller.email().isBlank()) {
-            sendEmailSafe(tenantId, seller.email(), "Nova oportunidade atribuída a você",
-                    "seller-opportunity", variables);
+        if (seller.notifyEmail()) {
+            enqueue(tenantId, unitId, NotificationChannel.EMAIL, NotificationType.SELLER_OPPORTUNITY,
+                    sourceType, sourceId, seller.email(), seller.name(), content, null);
         }
-
-        if (seller.notifyWhatsapp() && seller.phone() != null && !seller.phone().isBlank()) {
-            sendWhatsAppSafe(seller.phone(), String.format(
-                    "Ola %s! %s Cliente: %s (%s), placa %s. Star Next.",
-                    variables.get("sellerName"), opportunity, customerName,
-                    variables.get("customerPhone"), plate));
+        if (seller.notifyWhatsapp() && whatsAppConfigured(unitId)) {
+            enqueue(tenantId, unitId, NotificationChannel.WHATSAPP, NotificationType.SELLER_OPPORTUNITY,
+                    sourceType, sourceId, seller.phone(), seller.name(), content, null);
         }
     }
 
@@ -107,60 +86,65 @@ public class NotificationService {
     public record SellerContact(String name, String email, String phone,
                                 boolean notifyEmail, boolean notifyWhatsapp) {}
 
-    // Cada canal é isolado: a falha de um (ex.: template de e-mail quebrado) não pode suprimir o outro.
-
-    private void sendEmailSafe(UUID tenantId, String to, String subject, String template, Map<String, Object> vars) {
-        try {
-            emailService.ifPresentOrElse(
-                    service -> service.send(tenantId, to, subject, template, vars),
-                    () -> log.warn("Email not configured, skipping notification to {}", to)
-            );
-        } catch (Exception e) {
-            log.error("Falha ao enviar e-mail para {}: {}", to, e.getMessage());
+    /**
+     * Enfileira e-mail e WhatsApp para o mesmo fato.
+     *
+     * <p>Cada canal é isolado num try/catch: a falha ao <b>enfileirar</b> um (banco fora do ar no
+     * meio, payload impossível de serializar) não pode suprimir o outro. Note que falha de
+     * <b>envio</b> não passa mais por aqui — ela vira linha {@code FALHOU}, que é o ponto da v2.
+     */
+    void enqueueBoth(UUID tenantId, UUID unitId, NotificationType type,
+                     NotificationSourceType sourceType, UUID sourceId,
+                     String recipientName, String email, String phone,
+                     NotificationContent content, String dedupeKey) {
+        enqueue(tenantId, unitId, NotificationChannel.EMAIL, type, sourceType, sourceId,
+                email, recipientName, content, dedupeKey == null ? null : dedupeKey + ":EMAIL");
+        if (whatsAppConfigured(unitId)) {
+            enqueue(tenantId, unitId, NotificationChannel.WHATSAPP, type, sourceType, sourceId,
+                    phone, recipientName, content, dedupeKey == null ? null : dedupeKey + ":WHATSAPP");
         }
     }
 
-    private void sendWhatsAppSafe(String phone, String message) {
-        try {
-            whatsAppService.send(phone, message);
-        } catch (Exception e) {
-            log.error("Falha ao enviar WhatsApp para {}: {}", phone, e.getMessage());
+    /**
+     * Unidade com o canal desligado <b>não gera linha</b> de WhatsApp.
+     *
+     * <p>Canal desligado é configuração, não falha: enfileirar geraria uma linha {@code FALHOU} para
+     * <i>toda</i> mudança de status de <i>toda</i> unidade sem WhatsApp, inundando o histórico com um
+     * problema que ninguém tem. É o mesmo tratamento que {@code Seller.notifyWhatsapp = false} já
+     * recebia.
+     *
+     * <p>⚠️ Não confundir com "tenant sem template HSM aprovado": ali a linha <b>é</b> criada e falha
+     * com a mensagem explicando o erro 131047 — isso é configuração incompleta de um canal que o
+     * operador quis ligar, e ele precisa enxergar.
+     */
+    private boolean whatsAppConfigured(UUID unitId) {
+        return contextResolver.resolve(unitId)
+                .filter(context -> context.whatsappEnabled()
+                        && context.whatsappPhoneNumberId() != null && !context.whatsappPhoneNumberId().isBlank())
+                .isPresent();
+    }
+
+    private void enqueue(UUID tenantId, UUID unitId, NotificationChannel channel, NotificationType type,
+                         NotificationSourceType sourceType, UUID sourceId,
+                         String recipient, String recipientName,
+                         NotificationContent content, String dedupeKey) {
+        if (recipient == null || recipient.isBlank()) {
+            // Destinatário sem e-mail/telefone no cadastro. Não é falha: é ausência de dado, e uma
+            // linha FALHOU aqui só poluiria o histórico com algo que ninguém pode consertar reenviando.
+            log.debug("Notificação {} por {} ignorada: destinatário sem contato", type, channel);
+            return;
         }
-    }
 
-    private String sinistroEmailSubject(SinistroStatus status) {
-        return switch (status) {
-            case EM_ANALISE -> "Seu sinistro esta em analise";
-            case APROVADO -> "Seu sinistro foi aprovado";
-            case NEGADO -> "Atualizacao sobre seu sinistro";
-            case PAGO -> "Pagamento do sinistro realizado";
-            default -> "Atualizacao do sinistro";
-        };
-    }
+        try {
+            NotificationRequest request = new NotificationRequest(
+                    tenantId, unitId, channel, type, sourceType, sourceId,
+                    recipient, recipientName,
+                    channel == NotificationChannel.EMAIL ? content.subject() : null,
+                    content.body(), content.vars(), dedupeKey);
 
-    private String sinistroStatusMessage(SinistroStatus status) {
-        return switch (status) {
-            case EM_ANALISE -> "Seu sinistro foi recebido e esta em analise pela nossa equipe.";
-            case APROVADO -> "Seu sinistro foi analisado e aprovado.";
-            case NEGADO -> "Apos analise, seu sinistro nao foi aprovado. Entre em contato para mais detalhes.";
-            case PAGO -> "O pagamento referente ao seu sinistro foi realizado.";
-            default -> "O status do seu sinistro foi atualizado.";
-        };
-    }
-
-    private String contractEmailSubject(ContractStatus status) {
-        return switch (status) {
-            case ACTIVE -> "Seu contrato foi ativado";
-            case SUSPENDED -> "Seu contrato foi suspenso";
-            case CANCELLED -> "Seu contrato foi cancelado";
-        };
-    }
-
-    private String contractStatusMessage(ContractStatus status) {
-        return switch (status) {
-            case ACTIVE -> "Seu contrato foi ativado com sucesso. Voce ja esta protegido!";
-            case SUSPENDED -> "Seu contrato foi suspenso temporariamente. Entre em contato para mais informacoes.";
-            case CANCELLED -> "Seu contrato foi cancelado. Entre em contato caso tenha duvidas.";
-        };
+            outbox.enqueue(request).ifPresent(dispatcher::dispatch);
+        } catch (Exception e) {
+            log.error("Falha ao enfileirar notificação {} por {}: {}", type, channel, e.getMessage());
+        }
     }
 }

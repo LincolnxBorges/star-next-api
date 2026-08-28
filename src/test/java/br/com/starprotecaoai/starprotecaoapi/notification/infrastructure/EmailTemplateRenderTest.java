@@ -1,0 +1,113 @@
+package br.com.starprotecaoai.starprotecaoapi.notification.infrastructure;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Prova que o layout branded da v2 realmente decora os três templates.
+ *
+ * <p>Sem isto, a única forma de descobrir que o {@code th:replace} está errado seria um associado
+ * receber um e-mail vazio — o Thymeleaf falha em runtime, na thread assíncrona, longe de qualquer olho.
+ *
+ * <p>{@code TemplateEngine} standalone: não precisa de contexto Spring, só do resolver apontando para
+ * o mesmo classpath de produção.
+ */
+class EmailTemplateRenderTest {
+
+    private SpringTemplateEngine templateEngine;
+
+    @BeforeEach
+    void setUp() {
+        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        resolver.setCharacterEncoding("UTF-8");
+
+        // SpringTemplateEngine, e não o TemplateEngine puro: o dialeto padrão do Thymeleaf avalia
+        // expressões com OGNL, que não está no classpath (o Boot usa SpEL via SpringStandardDialect).
+        // Usar o mesmo motor de produção também é o que faz este teste provar algo sobre produção.
+        templateEngine = new SpringTemplateEngine();
+        templateEngine.setTemplateResolver(resolver);
+    }
+
+    private NotificationContext context(String logoUrl) {
+        return new NotificationContext(UUID.randomUUID(), "Operadora X", logoUrl, "#FF8800",
+                null, null, UUID.randomUUID(), "Unidade Centro", "(11) 3333-4444", "centro@op.com.br",
+                null, null, false);
+    }
+
+    private String render(String template, Map<String, Object> vars, NotificationContext context) {
+        Context ctx = new Context();
+        ctx.setVariables(NotificationBranding.apply(vars, context));
+        return templateEngine.process("email/" + template, ctx);
+    }
+
+    @Test
+    void sinistroStatusCarriesTheTenantBrandAndTheUnitFooter() {
+        String html = render("sinistro-status",
+                Map.of("customerName", "Maria", "claimNumber", "SIN-2026-0001",
+                        "statusMessage", "Seu sinistro foi aprovado."),
+                context(null));
+
+        assertThat(html).contains("Operadora X")          // marca do tenant, não "Star Next" fixo
+                .contains("#FF8800")                       // cor do tenant, não o azul hardcoded
+                .contains("Unidade Centro")
+                .contains("(11) 3333-4444")
+                .contains("centro@op.com.br")
+                .contains("SIN-2026-0001")
+                .contains("Seu sinistro foi aprovado.");
+    }
+
+    @Test
+    void contractStatusCarriesTheTenantBrandAndTheUnitFooter() {
+        String html = render("contract-status",
+                Map.of("customerName", "Maria", "contractNumber", "2026-0001",
+                        "statusMessage", "Seu contrato foi ativado."),
+                context(null));
+
+        assertThat(html).contains("Operadora X").contains("Unidade Centro").contains("2026-0001");
+    }
+
+    @Test
+    void sellerOpportunityCarriesTheTenantBrandAndTheUnitFooter() {
+        String html = render("seller-opportunity",
+                Map.of("sellerName", "João", "opportunity", "Nova cotação atribuída.",
+                        "customerName", "Maria", "customerPhone", "11999998888", "plate", "ABC1D23"),
+                context(null));
+
+        assertThat(html).contains("Operadora X").contains("Unidade Centro").contains("ABC1D23");
+    }
+
+    /** Logo válido substitui o nome no cabeçalho; a sanitização já garantiu que é https. */
+    @Test
+    void rendersTheLogoWhenTheTenantHasAValidOne() {
+        String html = render("sinistro-status",
+                Map.of("customerName", "Maria", "claimNumber", "SIN-2026-0001", "statusMessage", "ok"),
+                context("https://cdn.op.com.br/logo.png"));
+
+        assertThat(html).contains("https://cdn.op.com.br/logo.png");
+    }
+
+    /** Cor inválida no banco não pode vazar para dentro do atributo style do e-mail. */
+    @Test
+    void injectedCssNeverReachesTheRenderedHtml() {
+        NotificationContext malicious = new NotificationContext(UUID.randomUUID(), "Operadora X",
+                null, "red; background:url(https://evil/x)", null, null,
+                UUID.randomUUID(), "Unidade Centro", null, null, null, null, false);
+
+        String html = render("sinistro-status",
+                Map.of("customerName", "Maria", "claimNumber", "SIN-1", "statusMessage", "ok"), malicious);
+
+        assertThat(html).doesNotContain("evil").contains(NotificationBranding.DEFAULT_PRIMARY_COLOR);
+    }
+}

@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.notification.application.listener;
 
 import br.com.starprotecaoai.starprotecaoapi.notification.application.service.NotificationService;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.service.NotificationService.SellerContact;
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadCapturedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationCreatedEvent;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,9 @@ public class SellerOpportunityNotificationListener {
 
         notificationService.notifySellerOfNewOpportunity(
                 event.tenantId(),
+                event.unitId(),
+                NotificationSourceType.QUOTATION,
+                event.quotationId(),
                 new SellerContact(event.sellerName(), event.sellerEmail(), event.sellerPhone(),
                         event.sellerNotifyEmail(), event.sellerNotifyWhatsapp()),
                 "Uma nova cotação foi atribuída a você — o cliente já viu o valor.",
@@ -70,6 +74,9 @@ public class SellerOpportunityNotificationListener {
 
         notificationService.notifySellerOfNewOpportunity(
                 event.tenantId(),
+                event.unitId(),
+                NotificationSourceType.LEAD,
+                event.leadId(),
                 new SellerContact(event.sellerName(), event.sellerEmail(), event.sellerPhone(),
                         event.sellerNotifyEmail(), event.sellerNotifyWhatsapp()),
                 "Um contato da landing não pôde ser cotado (" + event.lookupError()

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!--/*
+  Layout branded compartilhado por todos os e-mails do módulo de notificação.
+
+  Inclusão NATIVA do Thymeleaf (th:fragment + th:replace), e não layout:decorate: o
+  thymeleaf-layout-dialect NÃO está no build.gradle.kts, e não vale trazer uma dependência para
+  economizar duas linhas.
+
+  Todas as variáveis de marca vêm de NotificationBranding.apply(), já sanitizadas — brandPrimaryColor
+  é hexadecimal validado e brandLogoUrl só existe se for https. O template confia nisso; não é lugar
+  de revalidar.
+*/-->
+<html th:fragment="base(content)" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+</head>
+<body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <div th:style="'background-color: ' + ${brandPrimaryColor} + '; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;'"
+         style="background-color: #1a237e; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
+        <img th:if="${brandLogoUrl}" th:src="${brandLogoUrl}" th:alt="${brandName}"
+             style="max-height: 48px; max-width: 240px;">
+        <h1 th:unless="${brandLogoUrl}" th:text="${brandName}" style="margin: 0; font-size: 24px;">Star Next</h1>
+    </div>
+
+    <div style="background-color: #f5f5f5; padding: 30px; border-radius: 0 0 8px 8px;">
+        <div th:replace="${content}"></div>
+    </div>
+
+    <div style="padding: 16px 4px; font-size: 12px; color: #888; text-align: center;">
+        <p style="margin: 0;" th:text="${unitName}">Unidade</p>
+        <p style="margin: 4px 0 0 0;" th:if="${unitPhone}">
+            Telefone: <span th:text="${unitPhone}">(00) 0000-0000</span>
+        </p>
+        <p style="margin: 4px 0 0 0;" th:if="${unitEmail}">
+            E-mail: <span th:text="${unitEmail}">contato@exemplo.com.br</span>
+        </p>
+    </div>
+</body>
+</html>

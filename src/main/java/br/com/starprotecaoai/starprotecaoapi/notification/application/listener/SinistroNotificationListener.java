@@ -22,6 +22,8 @@ public class SinistroNotificationListener {
         log.info("Sinistro {} status changed: {} -> {}", event.claimNumber(), event.oldStatus(), event.newStatus());
         notificationService.notifySinistroStatusChange(
                 event.tenantId(),
+                event.unitId(),
+                event.sinistroId(),
                 event.customerName(),
                 event.customerEmail(),
                 event.customerPhone(),

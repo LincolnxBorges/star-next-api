@@ -83,6 +83,24 @@ public class WhatsAppCloudApiClient {
 
     record TextBody(String body) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record SendTemplateMessagePayload(
+            @JsonProperty("messaging_product") String messagingProduct,
+            @JsonProperty("recipient_type") String recipientType,
+            String to,
+            String type,
+            TemplatePayload template
+    ) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record TemplatePayload(String name, TemplateLanguage language, List<TemplateComponent> components) {}
+
+    record TemplateLanguage(String code) {}
+
+    record TemplateComponent(String type, List<TemplateParameter> parameters) {}
+
+    record TemplateParameter(String type, String text) {}
+
     record CreateFlowRequest(String name, List<String> categories) {}
 
     // --- Payloads de response ---
@@ -181,6 +199,53 @@ public class WhatsAppCloudApiClient {
         } catch (Exception e) {
             log.error("Falha ao enviar mensagem de texto para {} (phoneNumberId={}): {}", toPhone, phoneNumberId, e.getMessage(), e);
         }
+    }
+
+    /**
+     * Envia um <b>template HSM</b> aprovado — o único caminho suportado pela Meta para iniciar
+     * conversa fora da janela de 24h desde a última mensagem do destinatário.
+     *
+     * <p>⚠️ Diferente de {@link #sendTextMessage} e {@link #sendFlowMessage}, este método
+     * <b>propaga</b> a exceção em vez de engolir e retornar {@code null}. É deliberado: quem chama é o
+     * {@code NotificationDispatcher}, que precisa do erro para classificar a falha entre retentável
+     * (5xx, 429, timeout) e permanente (4xx, template reprovado) e registrá-la no histórico. Os dois
+     * métodos existentes ficam como estão — têm outros consumidores contando com o comportamento atual.
+     *
+     * @param toPhone    destinatário em E.164 (ver {@code PhoneNumbers.toE164Br})
+     * @param bodyParams valores das variáveis posicionais do corpo do template, na ordem em que foram
+     *                   aprovadas na Meta ({@code {{1}}}, {@code {{2}}}, ...)
+     * @return o id da mensagem na Meta, para {@code provider_message_id}
+     */
+    public String sendTemplateMessage(String phoneNumberId, String accessToken, String toPhone,
+                                      String templateName, String languageCode, List<String> bodyParams) {
+        List<TemplateComponent> components = (bodyParams == null || bodyParams.isEmpty())
+                ? null
+                : List.of(new TemplateComponent("body",
+                        bodyParams.stream().map(p -> new TemplateParameter("text", p)).toList()));
+
+        var payload = new SendTemplateMessagePayload(
+                "whatsapp",
+                "individual",
+                toPhone,
+                "template",
+                new TemplatePayload(templateName,
+                        new TemplateLanguage(languageCode != null ? languageCode : "pt_BR"),
+                        components)
+        );
+
+        var response = restClient.post()
+                .uri("/{version}/{phoneNumberId}/messages", apiVersion, phoneNumberId)
+                .header("Authorization", "Bearer " + accessToken)
+                .body(payload)
+                .retrieve()
+                .body(SendMessageResponse.class);
+
+        String messageId = (response != null && response.messages() != null && !response.messages().isEmpty())
+                ? response.messages().getFirst().id()
+                : null;
+        log.info("Template '{}' enviado para {} via phoneNumberId={}, messageId={}",
+                templateName, toPhone, phoneNumberId, messageId);
+        return messageId;
     }
 
     /**

@@ -2,6 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.notification.application.listener;
 
 import br.com.starprotecaoai.starprotecaoapi.notification.application.service.NotificationService;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.service.NotificationService.SellerContact;
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadCapturedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationCreatedEvent;
@@ -46,7 +47,8 @@ class SellerOpportunityNotificationListenerTest {
         ArgumentCaptor<SellerContact> contact = ArgumentCaptor.forClass(SellerContact.class);
         ArgumentCaptor<String> opportunity = ArgumentCaptor.forClass(String.class);
         verify(notificationService).notifySellerOfNewOpportunity(
-                eq(tenantId), contact.capture(), opportunity.capture(),
+                eq(tenantId), eq(unitId), eq(NotificationSourceType.QUOTATION), any(),
+                contact.capture(), opportunity.capture(),
                 eq("Maria Cliente"), eq("11999998888"), eq("ABC1D23"));
 
         assertThat(contact.getValue().email()).isEqualTo("joao@op.com.br");
@@ -66,7 +68,7 @@ class SellerOpportunityNotificationListenerTest {
 
         ArgumentCaptor<SellerContact> contact = ArgumentCaptor.forClass(SellerContact.class);
         verify(notificationService).notifySellerOfNewOpportunity(
-                any(), contact.capture(), any(), any(), any(), any());
+                any(), any(), any(), any(), contact.capture(), any(), any(), any(), any());
 
         assertThat(contact.getValue().notifyEmail()).isFalse();
         assertThat(contact.getValue().notifyWhatsapp()).isTrue();
@@ -82,7 +84,8 @@ class SellerOpportunityNotificationListenerTest {
 
         ArgumentCaptor<String> opportunity = ArgumentCaptor.forClass(String.class);
         verify(notificationService).notifySellerOfNewOpportunity(
-                eq(tenantId), any(), opportunity.capture(),
+                eq(tenantId), eq(unitId), eq(NotificationSourceType.LEAD), any(),
+                any(), opportunity.capture(),
                 eq("Carlos Lead"), eq("11977776666"), eq("ZZZ9Z99"));
 
         // Não houve cotação: a landing prometeu retorno, e o vendedor precisa saber disso.
