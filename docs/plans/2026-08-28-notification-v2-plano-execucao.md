@@ -3,7 +3,10 @@
 > **Branch:** `feat/notification-modulo-v2` (criada de `main` em `312dce0`, 2026-08-28)
 > **Supera:** `docs/plans/2026-03-01-notification-module.md` e `-design.md` (históricos — descrevem
 > `JavaMailSender` e um enum `NotificationChannel` que foram deliberadamente removidos)
-> **Estado:** planejado, nada implementado. Comece pela Fase 1.
+> **Estado:** ✅ **executado** — as 10 fases estão implementadas na branch, com a suíte verde.
+> As fases 2–4 entraram num commit só (a assinatura do `EmailService` e o canal WhatsApp são um
+> movimento só: separá-las deixaria um commit intermediário quebrado ou marcando `ENVIADO` para
+> algo que nunca saiu). Falta o **teste manual** da seção "Verificação end-to-end".
 
 ---
 

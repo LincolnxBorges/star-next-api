@@ -136,8 +136,9 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   Para novo efeito colateral em mudança de status, **prefira um listener** a acoplar no service.
 - **Paginação:** `Pageable` + `@PageableDefault(sort = "createdAt", direction = DESC)`.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; **próxima após V51** — financeiro entrou em V37, IA em V46,
-  a landing de cotação pública em V48–V51). Confira sempre lendo o diretório, nunca este arquivo.
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V54** — financeiro entrou em V37, IA em V46,
+  a landing de cotação pública em V48–V51, a notificação v2 em V53–V54). Confira sempre lendo o
+  diretório, nunca este arquivo.
   `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
@@ -147,6 +148,17 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   (adesão 2%, desconto 20% — hardcoded em `PricingDefaults`, ponto de extensão por tenant).
 - **Round-robin de vendedores** (`seller/.../RoundRobinService`): atribui vendedor na criação da
   cotação (respeita `sellerId` explícito → self-assign → rodízio pelo menos-recente).
+- **Notificação persistida** (`notification/`): todo aviso é uma linha em `notifications` (V53) —
+  uma **por canal**. `NotificationService` (intenção) → `NotificationOutbox` (**único** escritor da
+  tabela; insert, backoff, transições) → `NotificationDispatcher` (resolve contexto do tenant, roteia,
+  classifica o erro) → `NotificationRetryJob` (a cada 5 min; reivindica o lote com
+  `FOR UPDATE SKIP LOCKED` + lease, porque `fly.toml` mantém 2 máquinas e não há ShedLock). Histórico
+  em `GET /tenants/{t}/units/{u}/notifications` (sem `SELLER` — a tabela tem contato de associados de
+  toda a unidade e não há `seller_id` para escopar).
+  ⚠️ **Regra dos 24h da Meta:** fora da janela de 24h desde a última mensagem do associado, a Cloud API
+  **rejeita** texto livre (erro 131047). Por isso o WhatsApp só envia **template HSM aprovado**, mapeado
+  por tenant em `tenant_whatsapp_templates` (V54) — aprovação é por WABA. Sem template, a linha vira
+  `FALHOU` com o motivo. **E-mail é o canal garantido; WhatsApp é condicionado à configuração do tenant.**
 - **WhatsApp Flows** (`whatsapp/`, feature atual): cotação self-service. Webhook público valida
   HMAC-SHA256 (appSecret do tenant), resolve Unit→Tenant por `phone_number_id`, dispara Flow.
   Exchange endpoint usa cripto RSA-OAEP + AES-GCM (`WhatsAppFlowsCryptoService`). Sessões com TTL 2h.
