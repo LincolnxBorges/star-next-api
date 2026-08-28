@@ -5,11 +5,43 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Duration;
+
 @Getter
 @Setter
 @Configuration
 @ConfigurationProperties(prefix = "app.notification")
 public class NotificationConfig {
+
     private String fromEmail;
     private String fromName;
+
+    private Retry retry = new Retry();
+    private DueReminder dueReminder = new DueReminder();
+
+    /** Política de reentrega usada pelo {@code NotificationOutbox} (backoff) e pelo job de retry (lote). */
+    @Getter
+    @Setter
+    public static class Retry {
+        /** Tentativas totais antes de desistir. Na 4ª, a notificação vira FALHOU terminal. */
+        private int maxAttempts = 4;
+        /** Base do backoff exponencial: 5min → 15min → 45min (fator 3), com jitter de ±20%. */
+        private Duration baseBackoff = Duration.ofMinutes(5);
+        /** Teto de linhas reivindicadas por ciclo — limita o estrago de um provedor fora do ar. */
+        private int batchSize = 50;
+        /**
+         * Janela em que o lote reivindicado fica invisível para a outra máquina. Se este processo
+         * morrer num deploy da Fly, a linha volta a ser elegível sozinha ao fim do lease — sem isso,
+         * um kill deixaria notificação presa em PENDENTE para sempre.
+         */
+        private Duration leaseDuration = Duration.ofMinutes(10);
+    }
+
+    /** Aviso de mensalidade a vencer (job diário). */
+    @Getter
+    @Setter
+    public static class DueReminder {
+        /** Quantos dias antes do vencimento o associado é avisado. */
+        private int daysBefore = 3;
+    }
 }
