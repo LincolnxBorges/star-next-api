@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -168,6 +169,35 @@ class NotificationOutboxTest {
         assertThat(notification.getProviderMessageId()).isEqualTo("resend-msg-123");
         assertThat(notification.getSentAt()).isNotNull();
         assertThat(notification.getNextAttemptAt()).isNull();
+    }
+
+    /** Reenvio manual: zera o contador porque o operador só clica depois de corrigir a causa. */
+    @Test
+    void requeueResetsAttemptsAndPutsTheRowBackInTheQueue() {
+        Notification notification = pendingWithAttempts(4);
+        notification.setStatus(NotificationStatus.FALHOU);
+        notification.setErrorMessage("Tenant sem template HSM aprovado");
+        notification.setNextAttemptAt(null);
+        when(notificationRepository.findById(any())).thenReturn(Optional.of(notification));
+
+        outbox.requeue(UUID.randomUUID());
+
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PENDENTE);
+        assertThat(notification.getAttempts()).isZero();
+        assertThat(notification.getNextAttemptAt()).isNotNull();
+        assertThat(notification.getErrorMessage()).isNull();
+    }
+
+    /** ENVIADO já foi aceito pelo provedor: reenviar duplicaria a mensagem para o associado. */
+    @Test
+    void requeueRefusesAnythingThatIsNotFalhou() {
+        Notification notification = pendingWithAttempts(1);
+        notification.setStatus(NotificationStatus.ENVIADO);
+        when(notificationRepository.findById(any())).thenReturn(Optional.of(notification));
+
+        assertThatThrownBy(() -> outbox.requeue(UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("FALHOU");
     }
 
     private Notification pendingWithAttempts(int attempts) {

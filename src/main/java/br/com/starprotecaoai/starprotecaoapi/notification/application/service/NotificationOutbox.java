@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.notification.domain.repository.Noti
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -89,6 +90,38 @@ public class NotificationOutbox {
                     request.type(), request.dedupeKey());
             return Optional.empty();
         }
+    }
+
+    /**
+     * Recoloca na fila uma notificação que já tinha desistido (reenvio manual pelo painel).
+     *
+     * <p>Mora aqui, e não no {@code NotificationQueryService}, porque este é o único escritor da
+     * tabela — é o que mantém o invariante de {@link NotificationStatus} verificável num lugar só.
+     *
+     * <p>Zera {@code attempts} de propósito: o operador só clica em "reenviar" depois de <b>corrigir</b>
+     * algo (aprovar o template HSM, arrumar a chave da Resend). Herdar o contador da rodada anterior
+     * faria a tentativa nova morrer no primeiro tropeço.
+     *
+     * @throws IllegalArgumentException se a notificação não está em {@code FALHOU} — {@code ENVIADO} já
+     *         foi aceito pelo provedor (reenviar duplicaria a mensagem) e {@code PENDENTE} já está na
+     *         fila. Vira 400 pelo {@code GlobalExceptionHandler}.
+     */
+    @Transactional
+    public void requeue(UUID notificationId) {
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(() -> new EntityNotFoundException("Notificação não encontrada: " + notificationId));
+
+        if (notification.getStatus() != NotificationStatus.FALHOU) {
+            throw new IllegalArgumentException(
+                    "Só é possível reenviar notificação com status FALHOU. Status atual: " + notification.getStatus());
+        }
+
+        notification.setStatus(NotificationStatus.PENDENTE);
+        notification.setAttempts(0);
+        notification.setNextAttemptAt(OffsetDateTime.now());
+        notification.setErrorMessage(null);
+        notification.setClaimToken(null);
+        notificationRepository.save(notification);
     }
 
     /** Provedor aceitou. Terminal: nada mais a reagendar. */
