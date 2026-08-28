@@ -11,7 +11,9 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateLeadStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Lead;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.LeadStatus;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.LeadRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.RoundRobinService;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
@@ -235,6 +237,53 @@ class LeadServiceTest {
         assertThat(event.tenantId()).isEqualTo(tenantId);
         assertThat(event.unitId()).isEqualTo(unitId);
         assertThat(event.vehiclePlate()).isEqualTo("ABC1D23");
+        // Lead sem vendedor na fila do round-robin: o evento carrega nulos e o listener não notifica.
+        assertThat(event.sellerId()).isNull();
+        assertThat(event.sellerUserId()).isNull();
+    }
+
+    /**
+     * O contato do vendedor é materializado <b>dentro</b> da transação. O listener de notificação é
+     * {@code @Async} e, com {@code open-in-view=false}, carregar {@code Seller} → {@code User} do
+     * outro lado estouraria com {@code LazyInitializationException}.
+     *
+     * <p>O {@code sellerUserId} viaja junto porque é ele — e não o {@code sellerId} — que se compara
+     * com o {@code actorUserId} na guarda de auto-notificação: são entidades diferentes, e confundi-las
+     * faria a guarda nunca disparar.
+     */
+    @Test
+    void publishesEventWithTheSellerContactMaterialized() {
+        UUID sellerId = UUID.randomUUID();
+        UUID sellerUserId = UUID.randomUUID();
+
+        User sellerUser = User.builder()
+                .email("joao@op.com.br").passwordHash("x").fullName("João Vendedor").phone("11988887777")
+                .build();
+        ReflectionTestUtils.setField(sellerUser, "id", sellerUserId);
+        Seller seller = Seller.builder().user(sellerUser).notifyEmail(true).notifyWhatsapp(false).build();
+        ReflectionTestUtils.setField(seller, "id", sellerId);
+
+        Lead lead = leadWith(LeadStatus.NOVO);
+        lead.setSeller(seller);
+        when(leadRepository.findOne(ArgumentMatchers.<Specification<Lead>>any())).thenReturn(Optional.of(lead));
+        lenient().when(leadRepository.save(any(Lead.class))).thenAnswer(i -> i.getArgument(0));
+
+        CustomUserDetails actor = manager();
+        service.updateStatus(unitId, leadId, new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), actor);
+
+        ArgumentCaptor<LeadStatusChangedEvent> captor =
+                ArgumentCaptor.forClass(LeadStatusChangedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        LeadStatusChangedEvent event = captor.getValue();
+
+        assertThat(event.sellerId()).isEqualTo(sellerId);
+        assertThat(event.sellerUserId()).isEqualTo(sellerUserId);
+        assertThat(event.sellerName()).isEqualTo("João Vendedor");
+        assertThat(event.sellerEmail()).isEqualTo("joao@op.com.br");
+        assertThat(event.sellerPhone()).isEqualTo("11988887777");
+        assertThat(event.sellerNotifyEmail()).isTrue();
+        assertThat(event.sellerNotifyWhatsapp()).isFalse();
+        assertThat(event.actorUserId()).isEqualTo(actor.getUserId());
     }
 
     /** Lead fora do escopo da unidade (ou de outro vendedor, para SELLER) não é carregado. */

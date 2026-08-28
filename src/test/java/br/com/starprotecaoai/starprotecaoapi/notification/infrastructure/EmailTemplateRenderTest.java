@@ -88,6 +88,38 @@ class EmailTemplateRenderTest {
         assertThat(html).contains("Operadora X").contains("Unidade Centro").contains("ABC1D23");
     }
 
+    @Test
+    void quotationDecisionCarriesTheTenantBrandAndTheUnitFooter() {
+        String html = render("quotation-decision",
+                Map.of("customerName", "Maria", "vehiclePlate", "ABC1D23",
+                        "statusMessage", "Sua cotacao foi aprovada!"),
+                context(null));
+
+        assertThat(html).contains("Operadora X").contains("Unidade Centro").contains("ABC1D23")
+                .contains("Sua cotacao foi aprovada!");
+    }
+
+    @Test
+    void contractWelcomeCarriesTheContractNumberAndTheMonthlyFee() {
+        String html = render("contract-welcome",
+                Map.of("customerName", "Maria", "contractNumber", "2026-0001", "vehiclePlate", "ABC1D23",
+                        "monthlyFee", "R$ 189,90", "statusMessage", "Seu contrato foi ativado."),
+                context(null));
+
+        assertThat(html).contains("Operadora X").contains("2026-0001").contains("R$ 189,90");
+    }
+
+    @Test
+    void leadStatusSellerShowsTheTransition() {
+        String html = render("lead-status-seller",
+                Map.of("sellerName", "João", "customerName", "Maria Lead", "plate", "ABC1D23",
+                        "oldStatus", "NOVO", "newStatus", "EM_CONTATO",
+                        "statusMessage", "O lead mudou de status."),
+                context(null));
+
+        assertThat(html).contains("Operadora X").contains("Maria Lead").contains("NOVO").contains("EM_CONTATO");
+    }
+
     /** Logo válido substitui o nome no cabeçalho; a sanitização já garantiu que é https. */
     @Test
     void rendersTheLogoWhenTheTenantHasAValidOne() {

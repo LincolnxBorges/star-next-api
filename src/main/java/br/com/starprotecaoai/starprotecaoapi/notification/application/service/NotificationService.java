@@ -4,16 +4,20 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatu
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.ContractMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.NotificationContent;
+import br.com.starprotecaoai.starprotecaoapi.notification.application.message.QuotationMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.SellerMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.SinistroMessages;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationChannel;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationType;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.LeadStatus;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -51,6 +55,53 @@ public class NotificationService {
         enqueueBoth(tenantId, unitId, NotificationType.CONTRACT_STATUS,
                 NotificationSourceType.CONTRACT, contractId,
                 customerName, customerEmail, customerPhone, content, null);
+    }
+
+    /** Cotação aprovada ou rejeitada — o momento em que o associado está esperando resposta. */
+    public void notifyQuotationDecision(UUID tenantId, UUID unitId, UUID quotationId,
+                                        String customerName, String customerEmail, String customerPhone,
+                                        String vehiclePlate, QuotationStatus newStatus) {
+        NotificationContent content = QuotationMessages.decision(customerName, vehiclePlate, newStatus);
+        enqueueBoth(tenantId, unitId, NotificationType.QUOTATION_DECISION,
+                NotificationSourceType.QUOTATION, quotationId,
+                customerName, customerEmail, customerPhone, content, null);
+    }
+
+    /**
+     * Boas-vindas na criação do contrato.
+     *
+     * <p>Não se confunde com {@link #notifyContractStatusChange}: o contrato nasce {@code ACTIVE} sem
+     * passar por {@code updateStatus}, então aquele gatilho nunca dispara na criação.
+     */
+    public void notifyContractWelcome(UUID tenantId, UUID unitId, UUID contractId,
+                                      String customerName, String customerEmail, String customerPhone,
+                                      String contractNumber, String vehiclePlate, BigDecimal monthlyFee) {
+        NotificationContent content = ContractMessages.welcome(customerName, contractNumber, vehiclePlate, monthlyFee);
+        enqueueBoth(tenantId, unitId, NotificationType.CONTRACT_WELCOME,
+                NotificationSourceType.CONTRACT, contractId,
+                customerName, customerEmail, customerPhone, content, null);
+    }
+
+    /**
+     * Mudança de status de um lead, endereçada ao vendedor dono dele.
+     *
+     * <p>Destinatário interno: as preferências {@code notifyEmail}/{@code notifyWhatsapp} do
+     * {@code Seller} mandam, como em {@link #notifySellerOfNewOpportunity}.
+     */
+    public void notifyLeadStatusChange(UUID tenantId, UUID unitId, UUID leadId, SellerContact seller,
+                                       String customerName, String plate,
+                                       LeadStatus oldStatus, LeadStatus newStatus) {
+        NotificationContent content = SellerMessages.leadStatusChange(
+                seller.name(), customerName, plate, oldStatus, newStatus);
+
+        if (seller.notifyEmail()) {
+            enqueue(tenantId, unitId, NotificationChannel.EMAIL, NotificationType.LEAD_STATUS_SELLER,
+                    NotificationSourceType.LEAD, leadId, seller.email(), seller.name(), content, null);
+        }
+        if (seller.notifyWhatsapp() && whatsAppConfigured(unitId)) {
+            enqueue(tenantId, unitId, NotificationChannel.WHATSAPP, NotificationType.LEAD_STATUS_SELLER,
+                    NotificationSourceType.LEAD, leadId, seller.phone(), seller.name(), content, null);
+        }
     }
 
     /**

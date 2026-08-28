@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.audit.application.service.AuditLogS
 import br.com.starprotecaoai.starprotecaoapi.audit.domain.enums.AuditEntityType;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.event.SellerStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
@@ -67,6 +68,31 @@ public class AuditLogListener {
                 event.tenantId(),
                 AuditEntityType.QUOTATION,
                 event.quotationId(),
+                event.vehiclePlate(),
+                "STATUS_CHANGED",
+                event.oldStatus().name(),
+                event.newStatus().name(),
+                userId,
+                userName);
+    }
+
+    /**
+     * Fecha a lacuna de rastro do lead: o {@code LeadStatusChangedEvent} era publicado e <b>ninguém o
+     * consumia</b> — nem notificação, nem auditoria. Descartar um lead é uma decisão comercial com
+     * motivo obrigatório, e até aqui não havia registro de quem a tomou.
+     *
+     * <p>Síncrono, como os outros cinco: a auditoria grava dentro da mesma transação da mudança.
+     */
+    @EventListener
+    public void onLeadStatusChanged(LeadStatusChangedEvent event) {
+        UUID userId = getCurrentUserId();
+        String userName = getCurrentUserName();
+
+        auditLogService.log(
+                event.tenantId(),
+                AuditEntityType.LEAD,
+                event.leadId(),
+                // Lead não tem número sequencial; a placa é o identificador humano, como na cotação.
                 event.vehiclePlate(),
                 "STATUS_CHANGED",
                 event.oldStatus().name(),

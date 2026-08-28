@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
+<body>
+<main>
+    <p style="font-size: 16px;">Ola, <strong th:text="${customerName}">Cliente</strong>!</p>
+    <p style="font-size: 16px;" th:text="${statusMessage}">Seu contrato foi ativado.</p>
+    <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
+        <p style="margin: 0; color: #666;">Numero do contrato:</p>
+        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${contractNumber}">2026-0001</p>
+        <p style="margin: 12px 0 0 0; color: #666;">Veiculo protegido:</p>
+        <p style="margin: 5px 0 0 0; font-size: 16px;" th:text="${vehiclePlate}">ABC1D23</p>
+        <p style="margin: 12px 0 0 0; color: #666;" th:if="${monthlyFee}">Mensalidade:</p>
+        <p style="margin: 5px 0 0 0; font-size: 16px;" th:if="${monthlyFee}" th:text="${monthlyFee}">R$ 189,90</p>
+    </div>
+    <p style="font-size: 14px; color: #888;">Guarde este numero: e por ele que a sua unidade localiza
+        o seu contrato em qualquer atendimento.</p>
+</main>
+</body>
+</html>

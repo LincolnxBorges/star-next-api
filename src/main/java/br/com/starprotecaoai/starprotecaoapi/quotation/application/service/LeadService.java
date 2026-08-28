@@ -180,6 +180,9 @@ public class LeadService {
         lead.setStatus(request.status());
         lead = leadRepository.save(lead);
 
+        // Dados do vendedor materializados AQUI, dentro da transação: o listener de notificação é
+        // @Async e, com open-in-view=false, carregar Seller -> User do outro lado estouraria.
+        Seller seller = lead.getSeller();
         eventPublisher.publishEvent(new LeadStatusChangedEvent(
                 lead.getId(),
                 lead.getPlate(),
@@ -189,7 +192,15 @@ public class LeadService {
                 oldStatus,
                 request.status(),
                 lead.getTenant().getId(),
-                lead.getUnit().getId()));
+                lead.getUnit().getId(),
+                seller != null ? seller.getId() : null,
+                seller != null ? seller.getUser().getId() : null,
+                seller != null ? seller.getUser().getFullName() : null,
+                seller != null ? seller.getUser().getEmail() : null,
+                seller != null ? seller.getUser().getPhone() : null,
+                seller != null && seller.isNotifyEmail(),
+                seller != null && seller.isNotifyWhatsapp(),
+                userDetails != null ? userDetails.getUserId() : null));
 
         return toResponse(lead);
     }

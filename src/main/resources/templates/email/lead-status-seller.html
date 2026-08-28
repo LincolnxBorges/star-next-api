@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
+<body>
+<main>
+    <p style="font-size: 16px;">Ola, <strong th:text="${sellerName}">Vendedor</strong>!</p>
+    <p style="font-size: 16px;" th:text="${statusMessage}">Um lead seu mudou de status.</p>
+    <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
+        <p style="margin: 0; color: #666;">Contato:</p>
+        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${customerName}">Nome do lead</p>
+        <p style="margin: 12px 0 0 0; color: #666;">Placa:</p>
+        <p style="margin: 5px 0 0 0; font-size: 16px;" th:text="${plate}">ABC1D23</p>
+        <p style="margin: 12px 0 0 0; color: #666;">Status:</p>
+        <p style="margin: 5px 0 0 0; font-size: 16px;">
+            <span th:text="${oldStatus}">NOVO</span> &rarr; <span th:text="${newStatus}">EM_CONTATO</span>
+        </p>
+    </div>
+    <p style="font-size: 14px; color: #888;">Acesse o painel para ver os detalhes e dar andamento.</p>
+</main>
+</body>
+</html>

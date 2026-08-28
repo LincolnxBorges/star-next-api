@@ -4,6 +4,8 @@ import br.com.starprotecaoai.starprotecaoapi.audit.application.listener.AuditLog
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.listener.ContractFinancialListener;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadStatusChangedEvent;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.event.EventListener;
@@ -39,6 +41,58 @@ class NotificationListenerWiringTest {
     @Test
     void sinistroNotification_firesAsyncAfterCommit() throws Exception {
         Method m = method(SinistroNotificationListener.class, "onStatusChanged", SinistroStatusChangedEvent.class);
+        assertThat(m.isAnnotationPresent(Async.class)).isTrue();
+        assertThat(m.isAnnotationPresent(TransactionalEventListener.class)).isTrue();
+        assertThat(m.getAnnotation(TransactionalEventListener.class).phase())
+                .isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(m.isAnnotationPresent(EventListener.class)).isFalse();
+    }
+
+    @Test
+    void quotationNotification_firesAsyncAfterCommit() throws Exception {
+        Method m = method(QuotationNotificationListener.class, "onStatusChanged",
+                QuotationStatusChangedEvent.class);
+        assertAsyncAfterCommit(m);
+    }
+
+    @Test
+    void leadStatusNotification_firesAsyncAfterCommit() throws Exception {
+        Method m = method(LeadStatusNotificationListener.class, "onStatusChanged",
+                LeadStatusChangedEvent.class);
+        assertAsyncAfterCommit(m);
+    }
+
+    /**
+     * O teste mais valioso deste arquivo: prova que <b>dois consumidores do mesmo
+     * {@code ContractCreatedEvent} rodam em fases diferentes</b>.
+     *
+     * <p>O financeiro é síncrono, dentro da transação — adesão e 1ª mensalidade são dado de domínio e
+     * têm que ser atômicos com a conversão. As boas-vindas são {@code @Async} + {@code AFTER_COMMIT} —
+     * e-mail é I/O externo, e um rollback não pode deixar para trás um "bem-vindo" de contrato que não
+     * existe. Trocar a fase de qualquer um dos dois é o erro fácil de cometer aqui.
+     */
+    @Test
+    void contractWelcome_firesAsyncAfterCommit_whileFinancialStaysSynchronous() throws Exception {
+        Method welcome = method(ContractWelcomeNotificationListener.class, "onContractCreated",
+                ContractCreatedEvent.class);
+        assertAsyncAfterCommit(welcome);
+
+        Method financial = method(ContractFinancialListener.class, "onContractCreated",
+                ContractCreatedEvent.class);
+        assertThat(financial.isAnnotationPresent(EventListener.class)).isTrue();
+        assertThat(financial.isAnnotationPresent(Async.class)).isFalse();
+    }
+
+    /** Fecha a lacuna de rastro do lead: o evento existia e nenhum listener o consumia. */
+    @Test
+    void leadStatusAudit_staysSynchronousInTransaction() throws Exception {
+        Method m = method(AuditLogListener.class, "onLeadStatusChanged", LeadStatusChangedEvent.class);
+        assertThat(m.isAnnotationPresent(EventListener.class)).isTrue();
+        assertThat(m.isAnnotationPresent(TransactionalEventListener.class)).isFalse();
+        assertThat(m.isAnnotationPresent(Async.class)).isFalse();
+    }
+
+    private void assertAsyncAfterCommit(Method m) {
         assertThat(m.isAnnotationPresent(Async.class)).isTrue();
         assertThat(m.isAnnotationPresent(TransactionalEventListener.class)).isTrue();
         assertThat(m.getAnnotation(TransactionalEventListener.class).phase())
