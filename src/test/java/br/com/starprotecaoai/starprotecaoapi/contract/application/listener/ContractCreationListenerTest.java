@@ -12,6 +12,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
@@ -31,7 +33,13 @@ class ContractCreationListenerTest {
     private QuotationStatusChangedEvent event(UUID quotationId, QuotationStatus newStatus) {
         return new QuotationStatusChangedEvent(quotationId, "ABC1D23",
                 UUID.randomUUID(), "Cliente", "c@x.com", "5511999",
-                QuotationStatus.APPROVED, newStatus, UUID.randomUUID(), UUID.randomUUID());
+                QuotationStatus.APPROVED, newStatus, UUID.randomUUID(), UUID.randomUUID(),
+                // Campos materializados que a v2 do módulo de notificação acrescentou para o e-mail
+                // ao associado. Este listener é síncrono e usa só quotationId/status — enriquecer um
+                // record é aditivo para quem já o lê.
+                "Honda Civic 2021", new BigDecimal("189.90"), new BigDecimal("612.50"),
+                new BigDecimal("490.00"), new BigDecimal("250.00"),
+                OffsetDateTime.now().plusDays(7), "João Vendedor");
     }
 
     @Test

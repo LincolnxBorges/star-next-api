@@ -57,9 +57,22 @@ public class ContractService {
         Contract saved = contractRepository.save(contract);
 
         // Nasce ACTIVE e não passa por updateStatus, então publica um evento próprio de criação.
-        // Listener síncrono (financeiro) gera adesão + 1ª mensalidade na mesma transação da conversão.
+        // DOIS consumidores, em fases diferentes: o financeiro é síncrono (adesão + 1ª mensalidade são
+        // dado de domínio e precisam ser atômicos com a conversão) e as boas-vindas ao associado são
+        // @Async AFTER_COMMIT. Por isso o evento leva os IDs *e* os dados materializados: aqui dentro
+        // da transação tudo está carregado; do outro lado, na thread assíncrona, LAZY estouraria.
         eventPublisher.publishEvent(new ContractCreatedEvent(
-                saved.getId(), saved.getTenant().getId(), saved.getUnit().getId()));
+                saved.getId(),
+                saved.getTenant().getId(),
+                saved.getUnit().getId(),
+                saved.getContractNumber(),
+                saved.getCustomer().getId(),
+                saved.getCustomer().getName(),
+                saved.getCustomer().getEmail(),
+                saved.getCustomer().getPhone(),
+                saved.getVehicle().getPlate(),
+                quotation.getMonthlyFee(),
+                saved.getStartedAt()));
 
         return saved;
     }

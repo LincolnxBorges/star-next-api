@@ -1,20 +1,13 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
-</head>
-<body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-    <div style="background-color: #1a237e; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
-        <h1 style="margin: 0; font-size: 24px;">Star Next</h1>
-    </div>
-    <div style="background-color: #f5f5f5; padding: 30px; border-radius: 0 0 8px 8px;">
-        <p style="font-size: 16px;">Ola, <strong th:text="${customerName}">Cliente</strong>!</p>
-        <p style="font-size: 16px;" th:text="${statusMessage}">Mensagem de status</p>
-        <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
-            <p style="margin: 0; color: #666;">Numero do sinistro:</p>
-            <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${claimNumber}">SIN-2026-0001</p>
-        </div>
-        <p style="font-size: 14px; color: #888;">Em caso de duvidas, entre em contato com a sua unidade.</p>
-    </div>
+<html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
+<body>
+<main>
+    <div th:if="${rows}" th:replace="~{email/layout :: rows(${rows})}"></div>
+    <div th:if="${steps}" th:replace="~{email/layout :: steps(${stepsTitle}, ${steps})}"></div>
+    <div th:if="${checklist}" th:replace="~{email/layout :: checklist(${checklistTitle}, ${checklist})}"></div>
+
+    <div th:replace="~{email/layout :: cta(${ctaLabel}, ${ctaUrl})}"></div>
+    <p th:replace="~{email/layout :: footnote(${footnote})}"></p>
+</main>
 </body>
 </html>

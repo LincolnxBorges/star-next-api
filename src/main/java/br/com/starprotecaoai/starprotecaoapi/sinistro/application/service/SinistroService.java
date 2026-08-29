@@ -7,6 +7,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.VehicleDescriptions;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.DocumentDownload;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
@@ -176,7 +177,16 @@ public class SinistroService {
                 oldStatus,
                 request.status(),
                 sinistro.getTenant().getId(),
-                sinistro.getUnit().getId()));
+                sinistro.getUnit().getId(),
+                // Materializado aqui, dentro da transação: o listener de notificação é @Async e, com
+                // open-in-view=false, tocar o vehicle do outro lado estouraria.
+                sinistro.getType(),
+                sinistro.getOccurredAt(),
+                VehicleDescriptions.describe(sinistro.getVehicle()),
+                sinistro.getVehicle() != null ? sinistro.getVehicle().getPlate() : null,
+                sinistro.getEstimatedAmount(),
+                sinistro.getApprovedAmount(),
+                sinistro.getDenialReason()));
 
         List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
         return toResponse(sinistro, docs);

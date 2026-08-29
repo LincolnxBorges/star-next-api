@@ -1,5 +1,17 @@
 # Notification Module Implementation Plan
 
+> ⚠️ **DOCUMENTO HISTÓRICO — não é o estado atual do módulo.**
+>
+> As 10 tasks deste plano foram integralmente executadas (`e496fd2` → `19349ba`), mas o código evoluiu
+> além dele: `JavaMailSender` → Resend (`89d8329`), `@EventListener` → `@TransactionalEventListener`
+> (`f0d6290`), o enum `NotificationChannel` foi removido como código morto (`1766363`) e depois
+> devolvido como coluna persistida, e o `WhatsAppClient` intermediário foi substituído pela Cloud API
+> oficial com credencial por tenant.
+>
+> **O estado atual e o desenho vigente estão em
+> [`2026-08-28-notification-v2-plano-execucao.md`](2026-08-28-notification-v2-plano-execucao.md).**
+> Este arquivo fica como registro de um desenho abandonado de propósito — não o reescreva.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Add email and WhatsApp notifications triggered by sinistro and contract status changes, using Spring Events with async listeners.

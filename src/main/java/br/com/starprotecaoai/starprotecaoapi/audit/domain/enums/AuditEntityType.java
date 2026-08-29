@@ -5,5 +5,7 @@ public enum AuditEntityType {
     CONTRACT,
     QUOTATION,
     FINANCIAL_ENTRY,
-    SELLER
+    SELLER,
+    // Sem migration: V28:4 grava entity_type como VARCHAR(50) sem CHECK constraint.
+    LEAD
 }

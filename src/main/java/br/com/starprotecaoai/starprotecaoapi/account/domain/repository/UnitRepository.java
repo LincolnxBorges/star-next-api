@@ -55,4 +55,19 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     @Query("SELECT u FROM Unit u JOIN FETCH u.tenant "
             + "WHERE u.whatsappPhoneNumberId = :phoneNumberId AND u.whatsappEnabled = true")
     Optional<Unit> findByWhatsappPhoneNumberIdWithTenant(@Param("phoneNumberId") String phoneNumberId);
+
+    /**
+     * Resolve Unit + Tenant para montar o contexto de uma notificação, no mesmo padrão de
+     * {@link #findByWhatsappPhoneNumberIdWithTenant(String)}: o dispatcher roda em thread {@code @Async}
+     * com {@code open-in-view=false} e lê nome, logo, cor e remetente do tenant — sem o {@code JOIN
+     * FETCH} isso seria {@code LazyInitializationException}.
+     *
+     * <p>⚠️ Deliberadamente <b>sem</b> filtrar {@code active}, ao contrário de
+     * {@link #findActiveByIdAndActiveTenant(UUID, UUID)}: cancelar o contrato de uma unidade
+     * desativada ainda precisa avisar o associado. O efeito colateral é que suspender um tenant
+     * inadimplente não silencia os e-mails com a marca dele — se um dia isso incomodar, o filtro entra
+     * aqui em uma linha.
+     */
+    @Query("SELECT u FROM Unit u JOIN FETCH u.tenant WHERE u.id = :unitId")
+    Optional<Unit> findByIdWithTenant(@Param("unitId") UUID unitId);
 }

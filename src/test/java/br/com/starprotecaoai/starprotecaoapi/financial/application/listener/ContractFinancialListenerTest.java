@@ -56,13 +56,25 @@ class ContractFinancialListenerTest {
                 .build();
     }
 
+    /**
+     * O evento ganhou dados materializados na v2 do módulo de notificação (contractNumber, contato do
+     * associado, placa, mensalidade) para servir ao listener assíncrono de boas-vindas. Este listener
+     * continua usando <b>só</b> contractId e unitId — adicionar componentes a um record é aditivo para
+     * quem já o lê, e é por isso que enriquecer foi preferido a criar um segundo evento.
+     */
+    private ContractCreatedEvent contractCreatedEvent() {
+        return new ContractCreatedEvent(contractId, tenantId, unitId, "2026-0001",
+                UUID.randomUUID(), "Maria Cliente", "maria@example.com", "11999998888",
+                "ABC1D23", new BigDecimal("189.90"), OffsetDateTime.now());
+    }
+
     @Test
     void generatesAdesaoAndFirstMensalidadeFromQuotationValues() {
         OffsetDateTime startedAt = OffsetDateTime.now();
         Contract contract = contractWith(new BigDecimal("189.90"), new BigDecimal("272.00"), startedAt);
         when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.of(contract));
 
-        listener.onContractCreated(new ContractCreatedEvent(contractId, tenantId, unitId));
+        listener.onContractCreated(contractCreatedEvent());
 
         ArgumentCaptor<FinancialEntry> captor = ArgumentCaptor.forClass(FinancialEntry.class);
         verify(financialEntryRepository, org.mockito.Mockito.times(2)).save(captor.capture());
@@ -89,7 +101,7 @@ class ContractFinancialListenerTest {
     void throwsWhenContractNotFound() {
         when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> listener.onContractCreated(new ContractCreatedEvent(contractId, tenantId, unitId)))
+        assertThatThrownBy(() -> listener.onContractCreated(contractCreatedEvent()))
                 .isInstanceOf(EntityNotFoundException.class);
 
         verify(financialEntryRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());

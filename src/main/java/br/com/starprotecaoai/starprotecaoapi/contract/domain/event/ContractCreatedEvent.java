@@ -1,17 +1,32 @@
 package br.com.starprotecaoai.starprotecaoapi.contract.domain.event;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * Publicado quando um contrato é criado a partir de uma cotação convertida
- * ({@code ContractService.createFromQuotation}). Diferente do {@code ContractStatusChangedEvent},
- * que só dispara em transições posteriores (ACTIVE↔SUSPENDED, →CANCELLED), este marca o nascimento
- * do contrato — gancho para efeitos de domínio na ativação (ex.: gerar adesão + 1ª mensalidade).
+ * Contrato recém-criado a partir de uma cotação convertida.
  *
- * Carrega apenas os IDs; o consumidor carrega o contrato (e sua cotação) para ler valores e associar a FK.
+ * <p>Carrega os IDs <b>para o consumidor síncrono</b> — o {@code ContractFinancialListener} gera adesão
+ * e 1ª mensalidade na mesma transação e só precisa de {@code contractId}/{@code unitId} — e os dados
+ * materializados <b>para o assíncrono</b>: o listener de boas-vindas roda em outra thread, depois do
+ * commit e fora de transação ({@code open-in-view=false}), onde tocar relação LAZY estoura.
+ *
+ * <p>Enriquecer este record em vez de criar um segundo evento é o padrão do repo
+ * ({@code QuotationCreatedEvent}, {@code LeadCapturedEvent}) e é aditivo para quem já o lê: o
+ * {@code ContractFinancialListener} não muda uma linha. Existe um único publicador
+ * ({@code ContractService.createFromQuotation}), e lá todos estes campos já estão carregados.
  */
 public record ContractCreatedEvent(
         UUID contractId,
         UUID tenantId,
-        UUID unitId
+        UUID unitId,
+        String contractNumber,
+        UUID customerId,
+        String customerName,
+        String customerEmail,
+        String customerPhone,
+        String vehiclePlate,
+        BigDecimal monthlyFee,
+        OffsetDateTime startedAt
 ) {}

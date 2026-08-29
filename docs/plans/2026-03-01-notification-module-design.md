@@ -1,5 +1,14 @@
 # Design: Notification Module
 
+> ⚠️ **DOCUMENTO HISTÓRICO — não é o desenho atual do módulo.**
+>
+> Descreve decisões que foram deliberadamente revertidas: `JavaMailSender` (hoje é Resend) e um envio
+> fire-and-forget sem persistência (hoje toda notificação é uma linha em `notifications`, com retry e
+> histórico).
+>
+> **O desenho vigente está em
+> [`2026-08-28-notification-v2-plano-execucao.md`](2026-08-28-notification-v2-plano-execucao.md).**
+
 ## Decisoes
 
 - **Canais:** Email (JavaMailSender) + WhatsApp (REST client generico)

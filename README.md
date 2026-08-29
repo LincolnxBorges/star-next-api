@@ -154,8 +154,9 @@ Definidas em `.env` (veja `.env.example`). Principais grupos:
 | **JWT** | `JWT_SECRET` (mín. 32 chars), `JWT_ACCESS_TOKEN_EXPIRATION`, `JWT_REFRESH_TOKEN_EXPIRATION` |
 | **APIs externas** | `POWERCRM_API_KEY`, `WDAPI_TOKEN` (FIPE) |
 | **Storage S3** | `AWS_S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3` |
-| **E-mail** | `SMTP_*`, `NOTIFICATION_FROM_EMAIL`, `NOTIFICATION_FROM_NAME` |
-| **WhatsApp** | `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN` |
+| **E-mail** | `RESEND_API_KEY`, `NOTIFICATION_FROM_EMAIL`, `NOTIFICATION_FROM_NAME` |
+| **Notificação** | `NOTIFICATION_RETRY_*` (reentrega), `NOTIFICATION_FINANCIAL_CRON`, `NOTIFICATION_DUE_REMINDER_DAYS_BEFORE` |
+| **WhatsApp** | `WHATSAPP_FLOWS_RSA_PRIVATE_KEY`, `WHATSAPP_FLOWS_WEBHOOK_VERIFY_TOKEN` — as credenciais de **envio** (`phoneNumberId`, `accessToken`, `appSecret`, `flowId`) são **por tenant/unit, no banco**, não em variável de ambiente |
 
 > ⚠️ **Nunca commitar segredos** nem os arquivos `.pem` (chaves RSA do WhatsApp Flows — já no `.gitignore`).
 

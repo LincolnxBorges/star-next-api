@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
+<body>
+<main>
+    <!--/* Os valores da proposta: e o que o associado quer saber. Sem eles o e-mail diria "sua
+           cotacao foi aprovada" e obrigaria uma ligacao para descobrir quanto vai pagar.
+           Ausente em REJECTED — nao ha proposta a mostrar. */-->
+    <div th:if="${rows}" th:replace="~{email/layout :: rows(${rows})}"></div>
+
+    <div th:replace="~{email/layout :: cta(${ctaLabel}, ${ctaUrl})}"></div>
+    <p th:replace="~{email/layout :: footnote(${footnote})}"></p>
+</main>
+</body>
+</html>

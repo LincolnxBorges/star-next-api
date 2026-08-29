@@ -10,6 +10,7 @@ import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEnt
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,7 +50,11 @@ class SinistroFinancialListenerTest {
     private SinistroStatusChangedEvent event(SinistroStatus newStatus) {
         return new SinistroStatusChangedEvent(SINISTRO_ID, "SIN-2026-0001", UUID.randomUUID(),
                 "Cliente", "c@x.com", "5511999", SinistroStatus.APROVADO, newStatus,
-                UUID.randomUUID(), UNIT_ID);
+                UUID.randomUUID(), UNIT_ID,
+                // Campos materializados que a v2 do módulo de notificação acrescentou para o e-mail ao
+                // associado. Este listener é síncrono e usa só sinistroId/unitId/status.
+                SinistroType.COLISAO, OffsetDateTime.now().minusDays(2), "Toyota Corolla 2020",
+                "ABC1D23", new BigDecimal("18000.00"), null, null);
     }
 
     @Test

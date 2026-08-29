@@ -1,7 +1,5 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
-import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
-import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
 import com.resend.Resend;
 import org.junit.jupiter.api.Test;
@@ -13,20 +11,17 @@ import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.IContext;
 
 import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * EmailService: (1) o envio não propaga exceções (nem de template) — para não abortar o método
- * assíncrono e suprimir os outros canais; (2) o remetente usa a config white-label do tenant (V33)
- * quando presente, com fallback para o remetente global.
+ * EmailService: (1) o envio <b>propaga</b> a exceção — quem chama é o {@code NotificationDispatcher},
+ * que precisa dela para registrar a linha {@code FALHOU}; (2) o remetente usa a config white-label do
+ * tenant (V33) quando presente, com fallback para o remetente global.
  */
 @ExtendWith(MockitoExtension.class)
 class EmailServiceTest {
@@ -34,29 +29,29 @@ class EmailServiceTest {
     @Mock Resend resend;
     @Mock TemplateEngine templateEngine;
     @Mock NotificationConfig notificationConfig;
-    @Mock TenantRepository tenantRepository;
 
     @InjectMocks EmailService emailService;
 
-    private final UUID tenantId = UUID.randomUUID();
-
+    /**
+     * Antes da v2 este método engolia tudo e logava. A justificativa ("não abortar o método assíncrono
+     * e suprimir os outros canais") desapareceu quando passou a existir uma linha no banco para
+     * registrar a falha — engolir aqui devolveria o módulo ao estado que a v2 conserta.
+     */
     @Test
-    void sendSwallowsTemplateErrors() {
+    void sendPropagatesTemplateErrors() {
         when(templateEngine.process(anyString(), any(IContext.class)))
                 .thenThrow(new RuntimeException("template quebrado"));
 
-        assertThatCode(() -> emailService.send(tenantId, "cliente@x.com", "assunto", "contract-status", Map.of()))
-                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> emailService.send("cliente@x.com", "assunto", "contract-status",
+                Map.of(), null, null))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("template quebrado");
     }
 
     @Test
     void resolveFromUsesTenantSenderWhenConfigured() {
-        Tenant tenant = mock(Tenant.class);
-        when(tenant.getEmailFromAddress()).thenReturn("contato@operadorax.com.br");
-        when(tenant.getEmailFromName()).thenReturn("Operadora X");
-        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
-
-        assertThat(emailService.resolveFrom(tenantId)).isEqualTo("Operadora X <contato@operadorax.com.br>");
+        assertThat(emailService.resolveFrom("contato@operadorax.com.br", "Operadora X"))
+                .isEqualTo("Operadora X <contato@operadorax.com.br>");
     }
 
     /**
@@ -67,12 +62,7 @@ class EmailServiceTest {
      */
     @Test
     void resolveFromStripsHeaderInjectionFromTenantSender() {
-        Tenant tenant = mock(Tenant.class);
-        when(tenant.getEmailFromAddress()).thenReturn("contato@op.com.br>\r\nBcc: vitima@alvo.com");
-        when(tenant.getEmailFromName()).thenReturn("Operadora\r\nX");
-        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
-
-        String from = emailService.resolveFrom(tenantId);
+        String from = emailService.resolveFrom("contato@op.com.br>\r\nBcc: vitima@alvo.com", "Operadora\r\nX");
 
         // A propriedade que importa é esta: uma linha só. Sem CR/LF não há como iniciar um header novo.
         assertThat(from).doesNotContain("\r").doesNotContain("\n");
@@ -92,6 +82,15 @@ class EmailServiceTest {
         when(notificationConfig.getFromName()).thenReturn("Star Next");
         when(notificationConfig.getFromEmail()).thenReturn("no-reply@starnext.com");
 
-        assertThat(emailService.resolveFrom(null)).isEqualTo("Star Next <no-reply@starnext.com>");
+        assertThat(emailService.resolveFrom(null, null)).isEqualTo("Star Next <no-reply@starnext.com>");
+    }
+
+    /** Tenant que configurou só o endereço mantém o nome global — regra da V33. */
+    @Test
+    void resolveFromKeepsGlobalNameWhenTenantOnlySetTheAddress() {
+        when(notificationConfig.getFromName()).thenReturn("Star Next");
+
+        assertThat(emailService.resolveFrom("contato@operadorax.com.br", null))
+                .isEqualTo("Star Next <contato@operadorax.com.br>");
     }
 }
