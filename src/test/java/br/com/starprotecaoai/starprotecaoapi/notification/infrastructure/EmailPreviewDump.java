@@ -17,6 +17,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -52,7 +53,11 @@ class EmailPreviewDump {
 
     private void dump(String file, NotificationType type, NotificationContent content) throws Exception {
         Context ctx = new Context();
-        ctx.setVariables(NotificationBranding.apply(content.vars(), context(), type));
+        // Token e base fictícios só para a prévia exibir o rodapé COM o link "Descadastrar" (V55) —
+        // é justamente o pedaço novo que se quer conferir a olho.
+        Map<String, Object> vars = new java.util.HashMap<>(content.vars());
+        vars.put("unsubscribeToken", "8b0f5a6c-3d4e-4f1a-9c2b-7e5d1a0f3b62");
+        ctx.setVariables(NotificationBranding.apply(vars, context(), type, "https://api.starnext.com.br"));
         ctx.setVariable("emailSubject", content.subject());
         Path out = Path.of(System.getenv("EMAIL_PREVIEW_DIR"), file + ".html");
         Files.writeString(out, engine.process("email/" + type.emailTemplate(), ctx));

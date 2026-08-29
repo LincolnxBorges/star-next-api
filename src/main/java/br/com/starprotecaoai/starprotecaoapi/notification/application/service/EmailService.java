@@ -36,13 +36,17 @@ public class EmailService {
      * <p>⚠️ Por isso, este método não deve ser chamado fora do dispatcher — sem a linha no banco, a
      * exceção volta a ser só um log.
      *
+     * @param unsubscribeUrl URL de descadastro do destinatário, ou {@code null} quando não há uma —
+     *                       destinatário interno, notificação anterior à V55, ou instância sem
+     *                       {@code public-base-url}. Ver {@link #unsubscribeHeaders(String)}.
      * @return o id da mensagem na Resend, gravado em {@code provider_message_id} para o suporte
      *         cruzar com o painel deles.
      * @throws ResendException falha reportada pelo provedor. O dispatcher a classifica entre
      *         retentável e permanente pela mensagem/causa e registra na linha da notificação.
      */
     public String send(String to, String subject, String templateName, Map<String, Object> variables,
-                       String tenantEmailFromAddress, String tenantEmailFromName) throws ResendException {
+                       String tenantEmailFromAddress, String tenantEmailFromName,
+                       String unsubscribeUrl) throws ResendException {
         Context context = new Context();
         context.setVariables(variables);
         String htmlContent = templateEngine.process("email/" + templateName, context);
@@ -52,11 +56,37 @@ public class EmailService {
                 .to(to)
                 .subject(subject)
                 .html(htmlContent)
+                .headers(unsubscribeHeaders(unsubscribeUrl))
                 .build();
 
         var response = resend.emails().send(params);
         log.info("Email sent to {} with subject: {} (id: {})", to, subject, response.getId());
         return response.getId();
+    }
+
+    /**
+     * Os headers {@code List-Unsubscribe} e {@code List-Unsubscribe-Post} (RFC 2369 / RFC 8058).
+     *
+     * <p>São o que faz Gmail e Outlook mostrarem o botão nativo de "Cancelar inscrição" no topo da
+     * mensagem. Não é enfeite: <b>é entregabilidade</b>. Gmail e Yahoo exigem descadastro em um clique
+     * de quem envia volume, e o remetente que não o oferece colhe marcação de spam no lugar — que é o
+     * sinal que de fato derruba a reputação do domínio da operadora.
+     *
+     * <p>O par com {@code One-Click} é intencional: ele diz ao cliente de e-mail para fazer um
+     * <b>POST</b>, que é exatamente o método que o endpoint usa para efetivar. O GET daquela mesma URL
+     * só mostra a página de confirmação — é o que impede um scanner corporativo, que pré-carrega todo
+     * link, de descadastrar a pessoa sozinho.
+     *
+     * @return mapa vazio quando não há URL. {@code List-Unsubscribe} apontando para lugar nenhum é
+     *         pior que a ausência do header: o cliente de e-mail mostra o botão e ele falha.
+     */
+    static Map<String, String> unsubscribeHeaders(String unsubscribeUrl) {
+        if (unsubscribeUrl == null || unsubscribeUrl.isBlank()) {
+            return Map.of();
+        }
+        return Map.of(
+                "List-Unsubscribe", "<" + unsubscribeUrl.trim() + ">",
+                "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
     }
 
     /**

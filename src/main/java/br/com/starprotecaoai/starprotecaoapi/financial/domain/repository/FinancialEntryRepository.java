@@ -92,6 +92,7 @@ public interface FinancialEntryRepository extends JpaRepository<FinancialEntry, 
     @Query("""
             select new br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget(
                 fe.id, fe.tenant.id, fe.unit.id, fe.contract.contractNumber,
+                fe.contract.customer.id,
                 fe.contract.customer.name, fe.contract.customer.email, fe.contract.customer.phone,
                 fe.amount, fe.dueDate)
             from FinancialEntry fe

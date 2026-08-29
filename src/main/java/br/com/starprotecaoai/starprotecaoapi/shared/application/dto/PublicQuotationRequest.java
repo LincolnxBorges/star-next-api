@@ -70,5 +70,22 @@ public record PublicQuotationRequest(
         @Size(max = 100) String utmMedium,
         @Size(max = 100) String utmCampaign,
         @Size(max = 100) String utmContent,
-        @Size(max = 100) String utmTerm
+        @Size(max = 100) String utmTerm,
+
+        /**
+         * Caixa "aceito receber avisos por WhatsApp" do formulário (V55). Ausente = não marcou.
+         *
+         * <p>Vem do corpo, como os UTM, porque só o cliente sabe o que a pessoa marcou — mas ao
+         * contrário deles <b>não é dado de campanha</b>: é o consentimento que a Meta exige para
+         * disparar template HSM. Por isso o campo diz apenas <i>se</i> marcou; <i>de onde</i> veio
+         * ({@code FUNIL_PUBLICO}) é o endpoint que carimba, nunca o payload.
+         *
+         * <p>Só surte efeito quando o associado é <b>criado</b> nesta requisição. Endpoint anônimo que
+         * pudesse ligar o WhatsApp de um cadastro existente seria um jeito de terceiros fazerem a
+         * operadora mandar mensagem a um associado — ver {@code CustomerService#findOrCreateByEmail}.
+         *
+         * <p>No caminho de <b>lead</b> (veículo não cotável) ele se perde, e tudo bem: lead não vira
+         * {@code Customer} e é o vendedor quem faz o primeiro contato, à mão.
+         */
+        Boolean whatsappOptIn
 ) {}

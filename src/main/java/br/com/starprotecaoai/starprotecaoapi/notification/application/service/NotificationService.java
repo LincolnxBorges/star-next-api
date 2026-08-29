@@ -2,6 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerNotificationPreferences;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.ContractMessages;
@@ -23,6 +25,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -43,6 +47,7 @@ public class NotificationService {
     private final NotificationOutbox outbox;
     private final NotificationDispatcher dispatcher;
     private final NotificationContextResolver contextResolver;
+    private final CustomerRepository customerRepository;
 
     /**
      * Recebe o <b>evento</b>, e não os campos soltos, de propósito: o e-mail de sinistro mostra
@@ -57,16 +62,16 @@ public class NotificationService {
                 event.occurredAt(), event.vehicleDescription(), event.vehiclePlate(),
                 event.estimatedAmount(), event.approvedAmount(), event.denialReason());
         enqueueBoth(event.tenantId(), event.unitId(), NotificationType.SINISTRO_STATUS,
-                NotificationSourceType.SINISTRO, event.sinistroId(),
+                NotificationSourceType.SINISTRO, event.sinistroId(), event.customerId(),
                 event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
-    public void notifyContractStatusChange(UUID tenantId, UUID unitId, UUID contractId,
+    public void notifyContractStatusChange(UUID tenantId, UUID unitId, UUID contractId, UUID customerId,
                                            String customerName, String customerEmail, String customerPhone,
                                            String contractNumber, ContractStatus newStatus) {
         NotificationContent content = ContractMessages.statusChange(customerName, contractNumber, newStatus);
         enqueueBoth(tenantId, unitId, NotificationType.CONTRACT_STATUS,
-                NotificationSourceType.CONTRACT, contractId,
+                NotificationSourceType.CONTRACT, contractId, customerId,
                 customerName, customerEmail, customerPhone, content, null);
     }
 
@@ -82,7 +87,7 @@ public class NotificationService {
                 event.monthlyFee(), event.adesao(), event.adesaoComDesconto(), event.participationQuota(),
                 event.expiresAt(), event.sellerName());
         enqueueBoth(event.tenantId(), event.unitId(), NotificationType.QUOTATION_DECISION,
-                NotificationSourceType.QUOTATION, event.quotationId(),
+                NotificationSourceType.QUOTATION, event.quotationId(), event.customerId(),
                 event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
@@ -97,7 +102,7 @@ public class NotificationService {
                 event.customerName(), event.contractNumber(), event.vehiclePlate(),
                 event.monthlyFee(), event.startedAt());
         enqueueBoth(event.tenantId(), event.unitId(), NotificationType.CONTRACT_WELCOME,
-                NotificationSourceType.CONTRACT, event.contractId(),
+                NotificationSourceType.CONTRACT, event.contractId(), event.customerId(),
                 event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
@@ -134,7 +139,7 @@ public class NotificationService {
         NotificationContent content = FinancialMessages.dueSoon(
                 target.customerName(), target.contractNumber(), target.amount(), target.dueDate());
         enqueueBoth(target.tenantId(), target.unitId(), NotificationType.PAYMENT_DUE_SOON,
-                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(),
+                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(), target.customerId(),
                 target.customerName(), target.customerEmail(), target.customerPhone(),
                 content, "FIN_DUE_SOON:" + target.entryId());
     }
@@ -144,7 +149,7 @@ public class NotificationService {
         NotificationContent content = FinancialMessages.overdue(
                 target.customerName(), target.contractNumber(), target.amount(), target.dueDate());
         enqueueBoth(target.tenantId(), target.unitId(), NotificationType.PAYMENT_OVERDUE,
-                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(),
+                NotificationSourceType.FINANCIAL_ENTRY, target.entryId(), target.customerId(),
                 target.customerName(), target.customerEmail(), target.customerPhone(),
                 content, "FIN_OVERDUE:" + target.entryId());
     }
@@ -183,22 +188,82 @@ public class NotificationService {
                                 boolean notifyEmail, boolean notifyWhatsapp) {}
 
     /**
-     * Enfileira e-mail e WhatsApp para o mesmo fato.
+     * Enfileira e-mail e WhatsApp para o mesmo fato, <b>respeitando as preferências do associado</b>.
      *
      * <p>Cada canal é isolado num try/catch: a falha ao <b>enfileirar</b> um (banco fora do ar no
      * meio, payload impossível de serializar) não pode suprimir o outro. Note que falha de
      * <b>envio</b> não passa mais por aqui — ela vira linha {@code FALHOU}, que é o ponto da v2.
+     *
+     * <h2>Canal desligado não gera linha</h2>
+     * Mesmo tratamento que a unidade sem WhatsApp já recebia, e pela mesma razão: preferência é
+     * configuração, não falha. Uma linha {@code FALHOU} por opt-out inundaria o histórico com um
+     * "problema" que o próprio associado criou de propósito e que ninguém deve consertar reenviando.
+     *
+     * <h2>O lookup mora aqui, e não no listener</h2>
+     * O método roda dentro da thread {@code @Async} do listener, sem transação. O
+     * {@code customerRepository} é um repositório Spring Data: cada método abre e fecha a própria
+     * transação e devolve uma <b>projeção</b>, não a entidade — nenhuma relação LAZY atravessa a
+     * fronteira. É o mesmo padrão do {@code NotificationDispatcher} com o {@code findById}.
      */
     void enqueueBoth(UUID tenantId, UUID unitId, NotificationType type,
-                     NotificationSourceType sourceType, UUID sourceId,
+                     NotificationSourceType sourceType, UUID sourceId, UUID customerId,
                      String recipientName, String email, String phone,
                      NotificationContent content, String dedupeKey) {
-        enqueue(tenantId, unitId, NotificationChannel.EMAIL, type, sourceType, sourceId,
-                email, recipientName, content, dedupeKey == null ? null : dedupeKey + ":EMAIL");
-        if (whatsAppConfigured(unitId)) {
+        CustomerNotificationPreferences prefs = resolvePreferences(customerId, tenantId);
+        if (prefs == null) {
+            // Associado soft-deleted entre o evento e o envio. Apagar o cadastro e continuar
+            // recebendo e-mail é exatamente o que vira reclamação na ANPD.
+            log.debug("Notificação {} ignorada: associado {} não está mais ativo", type, customerId);
+            return;
+        }
+
+        if (prefs.notifyEmail()) {
+            enqueue(tenantId, unitId, NotificationChannel.EMAIL, type, sourceType, sourceId,
+                    email, recipientName, withUnsubscribeToken(content, prefs),
+                    dedupeKey == null ? null : dedupeKey + ":EMAIL");
+        }
+        if (prefs.notifyWhatsapp() && whatsAppConfigured(unitId)) {
             enqueue(tenantId, unitId, NotificationChannel.WHATSAPP, type, sourceType, sourceId,
                     phone, recipientName, content, dedupeKey == null ? null : dedupeKey + ":WHATSAPP");
         }
+    }
+
+    /**
+     * @return as preferências, ou {@code null} quando não há associado a quem respeitar.
+     *
+     * <p>Distingue dois vazios que parecem o mesmo: {@code customerId} nulo é <b>defeito de quem
+     * chama</b> — todos os eventos de associado carregam o id — e cai num default conservador
+     * (e-mail sim, WhatsApp não, sem link de descadastro) porque engolir o aviso de um sinistro por
+     * causa de um bug nosso é pior que enviá-lo sem preferência; o {@code log.warn} é o que torna o
+     * defeito visível. Já o id que <b>não casa com nenhuma linha</b> é o associado soft-deleted, e aí
+     * não notificar é a resposta certa, não um contorno.
+     */
+    private CustomerNotificationPreferences resolvePreferences(UUID customerId, UUID tenantId) {
+        if (customerId == null) {
+            log.warn("Notificação a associado sem customerId no evento — seguindo com o default de canais");
+            return new CustomerNotificationPreferences(null, true, false, null);
+        }
+        return customerRepository.findNotificationPreferences(customerId, tenantId).orElse(null);
+    }
+
+    /**
+     * Injeta o token do link "Descadastrar" nas variáveis do template.
+     *
+     * <p>Vai no payload da notificação, e não é resolvido no dispatch, porque o rodapé precisa
+     * funcionar na <b>reentrega</b>: o retry só tem a linha do banco em mãos. O token é estável por
+     * associado — reenviar dias depois continua levando ao mesmo lugar.
+     *
+     * <p>Só no e-mail: o corpo do WhatsApp é texto curto e o descadastro de lá é a própria Meta que
+     * oferece, no botão nativo de bloquear o número.
+     */
+    private static NotificationContent withUnsubscribeToken(NotificationContent content,
+                                                            CustomerNotificationPreferences prefs) {
+        if (prefs.unsubscribeToken() == null) {
+            return content;
+        }
+        Map<String, Object> vars = new HashMap<>(content.vars() == null ? Map.of() : content.vars());
+        vars.put("unsubscribeToken", prefs.unsubscribeToken().toString());
+        return new NotificationContent(content.subject(), content.body(), vars);
     }
 
     /**

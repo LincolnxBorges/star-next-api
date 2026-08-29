@@ -136,9 +136,9 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   Para novo efeito colateral em mudança de status, **prefira um listener** a acoplar no service.
 - **Paginação:** `Pageable` + `@PageableDefault(sort = "createdAt", direction = DESC)`.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; **próxima após V54** — financeiro entrou em V37, IA em V46,
-  a landing de cotação pública em V48–V51, a notificação v2 em V53–V54). Confira sempre lendo o
-  diretório, nunca este arquivo.
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V55** — financeiro entrou em V37, IA em V46,
+  a landing de cotação pública em V48–V51, a notificação v2 em V53–V54 e o opt-out do associado em
+  V55). Confira sempre lendo o diretório, nunca este arquivo.
   `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
@@ -159,6 +159,17 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   **rejeita** texto livre (erro 131047). Por isso o WhatsApp só envia **template HSM aprovado**, mapeado
   por tenant em `tenant_whatsapp_templates` (V54) — aprovação é por WABA. Sem template, a linha vira
   `FALHOU` com o motivo. **E-mail é o canal garantido; WhatsApp é condicionado à configuração do tenant.**
+- **Preferência do associado** (V55): `Customer.notifyEmail`/`notifyWhatsapp`, consultadas pelo
+  `NotificationService` antes de enfileirar — **canal desligado não gera linha** (é configuração, não
+  falha). Os defaults são assimétricos de propósito: e-mail nasce `true` (**opt-out**), WhatsApp nasce
+  `false` (**opt-in**, exigido pela Meta para HSM; `whatsappOptInAt`/`whatsappOptInSource` são a prova).
+  O opt-in é capturado na criação do `Customer` — e **só** na criação: `findOrCreateByEmail` ignora o
+  campo para associado existente, senão o funil anônimo ligaria o WhatsApp de terceiros. O rodapé do
+  e-mail traz "Descadastrar" + header `List-Unsubscribe`, apontando para
+  `GET/POST /api/v1/public/notificacoes/descadastrar/{token}` (`@Controller`, página Thymeleaf em
+  `templates/public/` — **não existe área do associado** no front). **GET só mostra, POST efetiva**:
+  scanner de e-mail corporativo pré-carrega links e descadastraria sozinho. Requer
+  `app.notification.public-base-url` (`PUBLIC_BASE_URL`); vazio desliga o link.
 - **WhatsApp Flows** (`whatsapp/`, feature atual): cotação self-service. Webhook público valida
   HMAC-SHA256 (appSecret do tenant), resolve Unit→Tenant por `phone_number_id`, dispara Flow.
   Exchange endpoint usa cripto RSA-OAEP + AES-GCM (`WhatsAppFlowsCryptoService`). Sessões com TTL 2h.

@@ -24,6 +24,7 @@ public class ContractNotificationListener {
                 event.tenantId(),
                 event.unitId(),
                 event.contractId(),
+                event.customerId(),
                 event.customerName(),
                 event.customerEmail(),
                 event.customerPhone(),

@@ -139,7 +139,8 @@ public class PublicQuotationService {
                 vehicle.category(), request.usageType(),
                 pricing.monthlyFee(), pricing.participationQuota(),
                 pricing.adesao(), pricing.adesaoComDesconto(),
-                null, null
+                null, null,
+                request.whatsappOptIn()
         );
 
         return PublicFunnelResponse.ofQuotation(

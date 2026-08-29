@@ -62,7 +62,7 @@ class PublicQuotationServiceTest {
                 "João Lead", "joao@example.com", "11999998888",
                 "01001000", "Rua A", "100", null, "Centro", "São Paulo", "SP",
                 "ABC1D23", UsageType.PARTICULAR, null,
-                "google", "cpc", "verao-2026", null, null);
+                "google", "cpc", "verao-2026", null, null, null);
     }
 
     private void stubActiveUnit() {
@@ -152,7 +152,7 @@ class PublicQuotationServiceTest {
                 base.neighborhood(), base.city(), base.state(),
                 base.plate(), base.usageType(), base.clientCategory(),
                 base.utmSource(), base.utmMedium(), base.utmCampaign(),
-                base.utmContent(), base.utmTerm());
+                base.utmContent(), base.utmTerm(), base.whatsappOptIn());
     }
 
     /**

@@ -10,5 +10,18 @@ public record CustomerResponse(
     String phone,
     String cpf,
     CustomerAddressResponse mainAddress,
+
+    /**
+     * Preferências de notificação (V55).
+     *
+     * @param whatsappOptInAt quando o consentimento de WhatsApp foi registrado. Vai na resposta para o
+     *                        painel poder mostrar <b>desde quando</b> — é a prova que a operadora
+     *                        precisa exibir se a Meta ou a ANPD perguntarem, e um booleano sozinho não
+     *                        responde isso.
+     */
+    boolean notifyEmail,
+    boolean notifyWhatsapp,
+    OffsetDateTime whatsappOptInAt,
+
     OffsetDateTime createdAt
 ) {}

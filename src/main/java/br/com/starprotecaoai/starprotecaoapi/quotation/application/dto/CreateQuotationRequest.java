@@ -42,5 +42,15 @@ public record CreateQuotationRequest(
 
     // Optional
     UUID sellerId,
-    String notes
+    String notes,
+
+    /**
+     * Consentimento do associado para receber WhatsApp (V55), repassado ao {@code Customer} — e só
+     * quando ele é <b>criado</b> nesta cotação. Ver {@code CreateCustomerRequest#whatsappOptIn}.
+     *
+     * <p>A ORIGEM do consentimento não vem daqui, pelo mesmo motivo de {@code source} não vir: ela é
+     * derivada do {@code TrafficOrigin} montado pelo endpoint. Deixar o payload declarar "foi o
+     * associado que marcou" tornaria a prova de consentimento auto-atestada por quem quer que chame.
+     */
+    Boolean whatsappOptIn
 ) {}

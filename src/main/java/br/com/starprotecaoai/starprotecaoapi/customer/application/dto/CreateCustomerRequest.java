@@ -13,5 +13,19 @@ public record CreateCustomerRequest(
     @NotBlank @Email @Size(max = 255) String email,
     @NotBlank @Phone String phone,
     @CPF String cpf,
-    @NotNull @Valid CreateCustomerAddressRequest address
+    @NotNull @Valid CreateCustomerAddressRequest address,
+
+    /**
+     * Consentimento do associado para receber WhatsApp (V55). Nulo/ausente = não consentiu.
+     *
+     * <p>É um {@code Boolean}, e não um {@code boolean}, porque nem todo chamador tem opinião: o
+     * WhatsApp Flows e o painel constroem este DTO sem checkbox nenhum, e "não perguntei" precisa ser
+     * distinguível de "perguntei e a pessoa disse não".
+     *
+     * <p>⚠️ <b>Só vale na CRIAÇÃO.</b> O {@code findOrCreateByEmail} é não-destrutivo e ignora este
+     * campo para associado já existente — por design, não por esquecimento: o funil público é anônimo,
+     * e qualquer um que digitasse o e-mail de um associado poderia ligar o WhatsApp dele e usar a
+     * operadora para lhe mandar mensagem.
+     */
+    Boolean whatsappOptIn
 ) {}

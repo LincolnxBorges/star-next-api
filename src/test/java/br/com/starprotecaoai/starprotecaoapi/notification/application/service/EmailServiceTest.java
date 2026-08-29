@@ -43,7 +43,7 @@ class EmailServiceTest {
                 .thenThrow(new RuntimeException("template quebrado"));
 
         assertThatThrownBy(() -> emailService.send("cliente@x.com", "assunto", "contract-status",
-                Map.of(), null, null))
+                Map.of(), null, null, null))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("template quebrado");
     }
@@ -92,5 +92,28 @@ class EmailServiceTest {
 
         assertThat(emailService.resolveFrom("contato@operadorax.com.br", null))
                 .isEqualTo("Star Next <contato@operadorax.com.br>");
+    }
+
+    /**
+     * {@code List-Unsubscribe} + {@code List-Unsubscribe-Post} (RFC 2369 / RFC 8058) são o que fazem
+     * Gmail e Outlook mostrarem o botão nativo de "cancelar inscrição". Não é enfeite: é
+     * entregabilidade — o remetente que não o oferece colhe marcação de spam no lugar, e é ela que
+     * derruba a reputação do domínio da operadora.
+     */
+    @Test
+    void unsubscribeHeadersAskForTheOneClickPost() {
+        assertThat(EmailService.unsubscribeHeaders("https://api.starnext.com.br/u/abc"))
+                .containsEntry("List-Unsubscribe", "<https://api.starnext.com.br/u/abc>")
+                .containsEntry("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+    }
+
+    /**
+     * Sem URL, sem header. Um {@code List-Unsubscribe} apontando para lugar nenhum é pior que a
+     * ausência dele: o cliente de e-mail mostra o botão e ele falha na cara do destinatário.
+     */
+    @Test
+    void noUnsubscribeUrlMeansNoHeaderAtAll() {
+        assertThat(EmailService.unsubscribeHeaders(null)).isEmpty();
+        assertThat(EmailService.unsubscribeHeaders("   ")).isEmpty();
     }
 }

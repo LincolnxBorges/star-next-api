@@ -6,6 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.Notificat
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationType;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.repository.NotificationRepository;
+import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationContext;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.PermanentSendException;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.TenantWhatsAppSender;
@@ -49,6 +50,7 @@ class NotificationDispatcherTest {
     @Mock private TenantWhatsAppSender whatsAppSender;
 
     private NotificationDispatcher dispatcher;
+    private final NotificationConfig notificationConfig = new NotificationConfig();
 
     private final UUID notificationId = UUID.randomUUID();
     private final UUID unitId = UUID.randomUUID();
@@ -56,7 +58,7 @@ class NotificationDispatcherTest {
     @BeforeEach
     void setUp() {
         dispatcher = new NotificationDispatcher(notificationRepository, contextResolver, outbox,
-                Optional.of(emailService), whatsAppSender, new ObjectMapper());
+                Optional.of(emailService), whatsAppSender, new ObjectMapper(), notificationConfig);
 
         Unit unit = new Unit();
         ReflectionTestUtils.setField(unit, "id", unitId);
@@ -83,7 +85,7 @@ class NotificationDispatcherTest {
 
     @Test
     void successMarksSentWithTheProviderMessageId() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
                 .thenReturn("resend-msg-123");
 
         dispatcher.dispatch(notificationId);
@@ -99,7 +101,8 @@ class NotificationDispatcherTest {
         @SuppressWarnings("unchecked")
         var captor = org.mockito.ArgumentCaptor.forClass(Map.class);
         verify(emailService).send(eq("associado@example.com"), eq("Seu sinistro foi aprovado"),
-                eq("sinistro-status"), captor.capture(), eq("contato@op.com.br"), eq("Operadora X"));
+                eq("sinistro-status"), captor.capture(), eq("contato@op.com.br"), eq("Operadora X"),
+                any());
 
         assertThat(captor.getValue())
                 .containsEntry("claimNumber", "SIN-2026-0001")
@@ -109,7 +112,7 @@ class NotificationDispatcherTest {
 
     @Test
     void serverErrorIsRetried() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
                 .thenThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE,
                         "Service Unavailable", null, null, null));
 
@@ -120,7 +123,7 @@ class NotificationDispatcherTest {
 
     @Test
     void clientErrorIsPermanent() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
                 .thenThrow(HttpClientErrorException.create(HttpStatus.BAD_REQUEST,
                         "Bad Request", null, null, null));
 
@@ -152,7 +155,7 @@ class NotificationDispatcherTest {
      */
     @Test
     void resendClientErrorIsPermanent() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
                 .thenThrow(new ResendException("Failed to send email: 403 {\"statusCode\":403,"
                         + "\"message\":\"The starprotecao.com.br domain is not verified.\","
                         + "\"name\":\"validation_error\"}"));

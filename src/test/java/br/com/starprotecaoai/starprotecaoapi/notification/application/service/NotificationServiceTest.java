@@ -1,10 +1,13 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerNotificationPreferences;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationChannel;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationContext;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -28,12 +31,25 @@ class NotificationServiceTest {
     @Mock private NotificationOutbox outbox;
     @Mock private NotificationDispatcher dispatcher;
     @Mock private NotificationContextResolver contextResolver;
+    @Mock private CustomerRepository customerRepository;
 
     @InjectMocks private NotificationService service;
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID unitId = UUID.randomUUID();
     private final UUID contractId = UUID.randomUUID();
+    private final UUID customerId = UUID.randomUUID();
+
+    /**
+     * Associado com os dois canais ligados — o cenário em que estes testes falam de outra coisa.
+     * O opt-out em si tem testes próprios em {@link NotificationServiceOptOutTest}.
+     */
+    @BeforeEach
+    void customerAllowsBothChannels() {
+        when(customerRepository.findNotificationPreferences(customerId, tenantId))
+                .thenReturn(Optional.of(new CustomerNotificationPreferences(
+                        customerId, true, true, UUID.randomUUID())));
+    }
 
     private void unitWithWhatsApp(boolean enabled) {
         when(contextResolver.resolve(unitId)).thenReturn(Optional.of(new NotificationContext(
@@ -50,7 +66,7 @@ class NotificationServiceTest {
         when(outbox.enqueue(any())).thenThrow(new RuntimeException("boom no e-mail"))
                 .thenReturn(Optional.empty());
 
-        service.notifyContractStatusChange(tenantId, unitId, contractId, "Cliente",
+        service.notifyContractStatusChange(tenantId, unitId, contractId, customerId, "Cliente",
                 "c@x.com", "5511999998888", "2026-0001", ContractStatus.ACTIVE);
 
         ArgumentCaptor<NotificationRequest> captor = ArgumentCaptor.forClass(NotificationRequest.class);
@@ -71,7 +87,7 @@ class NotificationServiceTest {
         unitWithWhatsApp(false);
         when(outbox.enqueue(any())).thenReturn(Optional.empty());
 
-        service.notifyContractStatusChange(tenantId, unitId, contractId, "Cliente",
+        service.notifyContractStatusChange(tenantId, unitId, contractId, customerId, "Cliente",
                 "c@x.com", "5511999998888", "2026-0001", ContractStatus.ACTIVE);
 
         ArgumentCaptor<NotificationRequest> captor = ArgumentCaptor.forClass(NotificationRequest.class);
@@ -92,7 +108,7 @@ class NotificationServiceTest {
         UUID entryId = UUID.randomUUID();
 
         service.notifyPaymentDueSoon(new BillingNotificationTarget(entryId, tenantId, unitId,
-                "2026-0001", "Maria", "maria@example.com", "5511999998888",
+                "2026-0001", customerId, "Maria", "maria@example.com", "5511999998888",
                 new java.math.BigDecimal("189.90"), java.time.OffsetDateTime.now()));
 
         ArgumentCaptor<NotificationRequest> captor = ArgumentCaptor.forClass(NotificationRequest.class);
@@ -110,7 +126,7 @@ class NotificationServiceTest {
         UUID notificationId = UUID.randomUUID();
         when(outbox.enqueue(any())).thenReturn(Optional.of(notificationId));
 
-        service.notifyContractStatusChange(tenantId, unitId, contractId, "Cliente",
+        service.notifyContractStatusChange(tenantId, unitId, contractId, customerId, "Cliente",
                 "c@x.com", "5511999998888", "2026-0001", ContractStatus.ACTIVE);
 
         verify(dispatcher).dispatch(notificationId);
