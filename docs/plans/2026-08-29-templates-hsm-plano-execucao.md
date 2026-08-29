@@ -91,9 +91,10 @@ que mais precisa de teste tabelado.
 | 2 | `19839b3` | `WhatsAppTemplateCompatibility` (classe pura) + 33 testes tabelados |
 | 3 | `100140d` | Finders no repositório, 3 DTOs, `TenantWhatsAppTemplateService` + 17 testes Mockito |
 | 4 | `033ac83` | `TenantWhatsAppTemplateController` (4 endpoints) + 11 testes |
-| 5 | — | Documentação: PARTE 2B do manual, SOP de onboarding, `CLAUDE.md`, este doc |
+| 5 | `259d2f5` | Documentação: PARTE 2B do manual, SOP de onboarding, `CLAUDE.md`, este doc |
+| 6 | `feb8bd2` | Achado da revisão do próprio diff: `@Transactional` envolvia a chamada à Meta em `listAvailable`/`upsert`, prendendo conexão do pool durante I/O externo. Removida; a linha existente passa a chegar destacada ao `save`, e o merge é provado por 4 testes de integração contra o Postgres |
 
-Suíte: **576 testes** (eram 506). `ddl-auto=validate` continua passando — nenhuma mudança de schema.
+Suíte: **580 testes** (eram 506). `ddl-auto=validate` continua passando — nenhuma mudança de schema.
 
 ## Armadilhas encontradas (não redescobrir)
 

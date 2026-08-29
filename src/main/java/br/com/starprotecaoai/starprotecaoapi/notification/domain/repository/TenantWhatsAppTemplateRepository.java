@@ -31,6 +31,4 @@ public interface TenantWhatsAppTemplateRepository extends JpaRepository<TenantWh
      */
     Optional<TenantWhatsAppTemplate> findByTenantIdAndNotificationType(
             UUID tenantId, NotificationType notificationType);
-
-    void deleteByTenantIdAndNotificationType(UUID tenantId, NotificationType notificationType);
 }
