@@ -10,6 +10,7 @@ import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.Notific
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.PermanentSendException;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.TenantWhatsAppSender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.resend.core.exception.ResendException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -139,6 +140,49 @@ class NotificationDispatcherTest {
         // Causa aninhada: o que importa é a natureza do erro, não a camada que o embrulhou.
         assertThat(NotificationDispatcher.isRetryable(
                 new RuntimeException("wrapper", new PermanentSendException("sem template")))).isFalse();
+    }
+
+    /**
+     * O caso que apareceu no primeiro envio real: 403 de domínio não verificado na Resend.
+     *
+     * <p>Sem entender o status embutido na mensagem da {@code ResendException}, isto caía no default
+     * "desconhecido é transitório" e queimava as 4 tentativas ao longo de uma hora — com o log
+     * dizendo "falha transitória" o tempo todo — para chegar exatamente ao mesmo lugar.
+     */
+    @Test
+    void resendClientErrorIsPermanent() throws Exception {
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any()))
+                .thenThrow(new ResendException("Failed to send email: 403 {\"statusCode\":403,"
+                        + "\"message\":\"The starprotecao.com.br domain is not verified.\","
+                        + "\"name\":\"validation_error\"}"));
+
+        dispatcher.dispatch(notificationId);
+
+        verify(outbox).markPermanentFailure(eq(notificationId), contains("not verified"));
+        verify(outbox, org.mockito.Mockito.never()).markRetry(any(), any());
+    }
+
+    @Test
+    void resendServerErrorAndRateLimitAreRetried() {
+        assertThat(NotificationDispatcher.isRetryable(
+                new ResendException("Failed to send email: 503 {}"))).isTrue();
+        assertThat(NotificationDispatcher.isRetryable(
+                new ResendException("Failed to send email: 429 {}"))).isTrue();
+        assertThat(NotificationDispatcher.isRetryable(
+                new ResendException("Failed to send email: 422 {}"))).isFalse();
+        assertThat(NotificationDispatcher.isRetryable(
+                new ResendException("Failed to send email: 401 {}"))).isFalse();
+    }
+
+    /**
+     * Se o SDK mudar o formato da mensagem, o parsing devolve vazio e o comportamento volta ao default
+     * transitório — degradar para o anterior é melhor que classificar errado com confiança.
+     */
+    @Test
+    void resendErrorWithoutAParseableStatusFallsBackToRetryable() {
+        assertThat(NotificationDispatcher.resendStatus("mensagem sem status")).isEmpty();
+        assertThat(NotificationDispatcher.isRetryable(
+                new ResendException("connection reset"))).isTrue();
     }
 
     /** Unidade apagada entre o enqueue e o envio: retentar não a traz de volta. */

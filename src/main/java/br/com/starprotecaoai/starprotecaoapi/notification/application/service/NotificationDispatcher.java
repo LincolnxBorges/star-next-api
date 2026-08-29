@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.UUID;
 
 /**
@@ -44,6 +46,9 @@ public class NotificationDispatcher {
     private final Optional<EmailService> emailService;
     private final TenantWhatsAppSender whatsAppSender;
     private final ObjectMapper objectMapper;
+
+    /** {@code "Failed to send email: 403 {...}"} — ver {@link #resendStatus(String)}. */
+    private static final Pattern RESEND_STATUS = Pattern.compile(":\\s*(\\d{3})\\b");
 
     /** Entrada do job de retry: o lote já foi reivindicado, cada linha vai para o pool assíncrono. */
     @Async("notificationExecutor")
@@ -138,6 +143,12 @@ public class NotificationDispatcher {
             if (current instanceof PermanentSendException) {
                 return false;
             }
+            if (current instanceof ResendException) {
+                return resendStatus(current.getMessage())
+                        .map(NotificationDispatcher::isRetryableStatus)
+                        // Sem status na mensagem (falha de rede antes da resposta): trata como transitório.
+                        .orElse(true);
+            }
             if (current instanceof HttpClientErrorException.TooManyRequests) {
                 return true;
             }
@@ -155,6 +166,38 @@ public class NotificationDispatcher {
         // maxAttempts tentativas), enquanto desistir de um erro que era transitório perde a
         // notificação de vez.
         return true;
+    }
+
+    /**
+     * Extrai o status HTTP de uma {@link ResendException}.
+     *
+     * <p>⚠️ Por parsing da mensagem, e não por um getter, porque <b>o SDK não expõe um</b>:
+     * {@code ResendException} só tem os construtores de {@code Exception}, e o status vive dentro do
+     * texto no formato {@code "Failed to send email: 403 {...}"}. Sem isto, toda falha da Resend cai no
+     * default "desconhecido é transitório" — e um 403 de domínio não verificado queimaria as 4
+     * tentativas ao longo de uma hora, com o log dizendo "falha transitória" o tempo todo, para chegar
+     * ao mesmo lugar.
+     *
+     * <p>Tolerante de propósito: se o formato da mensagem mudar numa atualização do SDK, o
+     * {@link Optional#empty()} devolve o comportamento anterior em vez de classificar errado.
+     */
+    static Optional<Integer> resendStatus(String message) {
+        if (message == null) {
+            return Optional.empty();
+        }
+        Matcher matcher = RESEND_STATUS.matcher(message);
+        return matcher.find() ? Optional.of(Integer.parseInt(matcher.group(1))) : Optional.empty();
+    }
+
+    /**
+     * 429 e 5xx voltam sozinhos; os demais 4xx não.
+     *
+     * <p>Domínio não verificado, chave inválida, destinatário recusado — repetir dá o mesmo resultado.
+     * O caminho para esses é corrigir a causa e usar {@code POST /notifications/{id}/retry}, que zera
+     * as tentativas justamente para isso.
+     */
+    private static boolean isRetryableStatus(int status) {
+        return status == 429 || status >= 500;
     }
 
     private static String describe(Throwable e) {
