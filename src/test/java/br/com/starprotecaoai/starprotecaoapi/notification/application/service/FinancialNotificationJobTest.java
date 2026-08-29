@@ -36,7 +36,7 @@ class FinancialNotificationJobTest {
 
     private BillingNotificationTarget target() {
         return new BillingNotificationTarget(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                "2026-0001", "Maria Cliente", "maria@example.com", "11999998888",
+                "2026-0001", UUID.randomUUID(), "Maria Cliente", "maria@example.com", "11999998888",
                 new BigDecimal("189.90"), OffsetDateTime.now());
     }
 
