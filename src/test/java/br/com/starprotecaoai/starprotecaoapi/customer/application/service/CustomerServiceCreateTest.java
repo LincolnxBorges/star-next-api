@@ -49,7 +49,8 @@ class CustomerServiceCreateTest {
     private CreateCustomerRequest request(String email, String cpf) {
         return new CreateCustomerRequest(
                 "João Associado", email, "(11) 98888-7777", cpf,
-                new CreateCustomerAddressRequest("01234-567", "Rua A", "10", null, "Centro", "São Paulo", "SP"));
+                new CreateCustomerAddressRequest("01234-567", "Rua A", "10", null, "Centro", "São Paulo", "SP"),
+                null);
     }
 
     private void stubTenantAndUnit() {

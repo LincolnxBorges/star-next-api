@@ -8,6 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCust
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerRequest;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerResponse;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.enums.ConsentSource;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerAddressRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,10 @@ class CustomerServiceFindOrCreateTest {
     private CreateCustomerRequest attackerRequest(String email) {
         return new CreateCustomerRequest(
                 "Hacked", email, "00000000000", "99999999999",
-                new CreateCustomerAddressRequest("00000000", "Rua Falsa", "0", null, "Bairro", "Cidade", "SP"));
+                new CreateCustomerAddressRequest("00000000", "Rua Falsa", "0", null, "Bairro", "Cidade", "SP"),
+                // O atacante também marca o opt-in de WhatsApp: ligar o canal de um associado existente
+                // faria a operadora mandar mensagem ao telefone DELE a pedido de um estranho.
+                true);
     }
 
     @Test
@@ -64,7 +68,7 @@ class CustomerServiceFindOrCreateTest {
                 .thenReturn(Optional.of(existing));
 
         CustomerResponse response = service.findOrCreateByEmail(
-                tenantId, unitId, attackerRequest("associado@real.com"));
+                tenantId, unitId, attackerRequest("associado@real.com"), ConsentSource.FUNIL_PUBLICO);
 
         // PII preservada — nada do request do atacante vazou para o Customer
         assertThat(response.name()).isEqualTo("Maria Associada");
@@ -72,6 +76,9 @@ class CustomerServiceFindOrCreateTest {
         assertThat(response.cpf()).isEqualTo("12345678900");
         assertThat(existing.getName()).isEqualTo("Maria Associada");
         assertThat(existing.getPhone()).isEqualTo("11988887777");
+        // ...e o opt-in de WhatsApp do payload anônimo NÃO ligou o canal de quem já existia.
+        assertThat(existing.isNotifyWhatsapp()).isFalse();
+        assertThat(existing.getWhatsappOptInAt()).isNull();
 
         // Nunca persiste alteração do customer existente nem do seu endereço
         verify(customerRepository, never()).save(any());
@@ -87,7 +94,7 @@ class CustomerServiceFindOrCreateTest {
         when(customerRepository.save(any(Customer.class))).thenAnswer(i -> i.getArgument(0));
 
         CustomerResponse response = service.findOrCreateByEmail(
-                tenantId, unitId, attackerRequest("novo-lead@example.com"));
+                tenantId, unitId, attackerRequest("novo-lead@example.com"), ConsentSource.FUNIL_PUBLICO);
 
         assertThat(response.name()).isEqualTo("Hacked"); // é um lead novo, então usa os dados do request
         verify(customerRepository).save(any(Customer.class));

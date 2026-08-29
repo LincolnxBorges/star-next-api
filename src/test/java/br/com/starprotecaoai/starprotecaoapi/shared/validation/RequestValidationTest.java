@@ -251,6 +251,6 @@ class RequestValidationTest {
                 f.customerName, f.customerEmail, f.customerPhone,
                 f.cep, f.street, f.number, f.complement, f.neighborhood, f.city, f.state,
                 f.plate, UsageType.PARTICULAR, null,
-                null, null, f.utmCampaign, null, null);
+                null, null, f.utmCampaign, null, null, null);
     }
 }

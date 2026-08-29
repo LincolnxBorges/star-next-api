@@ -6,6 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRep
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerInteractionRequest;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CreateCustomerRequest;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.enums.ConsentSource;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.CustomerResponse;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerInteractionService;
 import br.com.starprotecaoai.starprotecaoapi.customer.application.service.CustomerService;
@@ -16,6 +17,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuo
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse.*;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSource;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateQuotationStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
@@ -81,9 +83,11 @@ public class QuotationService {
                 request.customerEmail(),
                 request.customerPhone(),
                 request.customerCpf(),
-                request.customerAddress()
+                request.customerAddress(),
+                request.whatsappOptIn()
         );
-        CustomerResponse customerResponse = customerService.findOrCreateByEmail(tenantId, unitId, customerRequest);
+        CustomerResponse customerResponse = customerService.findOrCreateByEmail(
+                tenantId, unitId, customerRequest, consentSourceOf(origin));
 
         // Create vehicle
         Vehicle vehicle = vehicleService.create(tenantId, unitId, new CreateVehicleData(
@@ -348,5 +352,19 @@ public class QuotationService {
                 q.getExpiresAt(),
                 q.getCreatedAt()
         );
+    }
+
+    /**
+     * De onde veio o consentimento de WhatsApp, derivado do <b>ponto de entrada</b> da cotação.
+     *
+     * <p>Mesma lógica do {@code source}: quem sabe a origem é o endpoint que atendeu, não o payload.
+     * Landing e WhatsApp Flows são o próprio associado marcando a caixa ({@code FUNIL_PUBLICO});
+     * cotação digitada no painel é a operadora declarando um consentimento colhido fora do sistema
+     * ({@code ADMIN}) — e a distinção importa porque é ela que a Meta e a ANPD perguntam.
+     */
+    private static ConsentSource consentSourceOf(TrafficOrigin origin) {
+        return origin != null && origin.source() == QuotationSource.MANUAL
+                ? ConsentSource.ADMIN
+                : ConsentSource.FUNIL_PUBLICO;
     }
 }

@@ -138,7 +138,13 @@ public class WhatsAppFlowCompletionService {
                 pricing.monthlyFee(), pricing.participationQuota(),
                 pricing.adesao(), pricing.adesaoComDesconto(),
                 null,   // sellerId — round-robin
-                "Lead captado via WhatsApp Flow"
+                "Lead captado via WhatsApp Flow",
+                // Sem opt-in de WhatsApp (V55), apesar de a cotação ter sido preenchida DENTRO do
+                // WhatsApp. A conversa iniciada pelo associado abre a janela de 24h, mas a Meta pede
+                // consentimento explícito para os templates que este módulo dispara depois — e a caixa
+                // de aceite teria de existir no Flow, que é definido no Business Manager do tenant,
+                // fora deste repositório. Inferir o "sim" aqui seria fabricar a prova de consentimento.
+                null
         );
     }
 

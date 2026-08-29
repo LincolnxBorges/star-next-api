@@ -7,6 +7,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepos
 import br.com.starprotecaoai.starprotecaoapi.customer.application.dto.*;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.CustomerAddress;
+import br.com.starprotecaoai.starprotecaoapi.customer.domain.enums.ConsentSource;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerAddressRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -54,12 +55,15 @@ public class CustomerService {
                     "Já existe um associado com este e-mail ou CPF nesta operadora");
         }
 
-        return insertNewCustomer(tenant, unit, email, cpf, request);
+        // Cadastro criado pelo painel: se veio marcado, o consentimento foi colhido pela operadora
+        // fora do sistema, e é ela quem declara isso.
+        return insertNewCustomer(tenant, unit, email, cpf, request, ConsentSource.ADMIN);
     }
 
     /** Cria um novo Customer com endereço principal. Compartilhado por {@link #create} e {@link #findOrCreateByEmail}. */
     private CustomerResponse insertNewCustomer(Tenant tenant, Unit unit, String email, String cpf,
-                                               CreateCustomerRequest request) {
+                                               CreateCustomerRequest request,
+                                               ConsentSource whatsappConsentSource) {
         Customer customer = Customer.builder()
                 .tenant(tenant)
                 .unit(unit)
@@ -68,6 +72,11 @@ public class CustomerService {
                 .phone(digitsOnly(request.phone()))
                 .cpf(cpf)
                 .build();
+        // Boolean.TRUE.equals: o campo é nulável de propósito — WhatsApp Flows e painel montam este
+        // DTO sem checkbox nenhum, e "não perguntei" não pode virar consentimento.
+        if (Boolean.TRUE.equals(request.whatsappOptIn())) {
+            customer.grantWhatsappConsent(whatsappConsentSource);
+        }
         customer = customerRepository.save(customer);
 
         CustomerAddress address = buildAddress(customer, request.address(), true);
@@ -83,7 +92,8 @@ public class CustomerService {
      * novo Customer quando nenhum é encontrado. Difere de {@link #create}, que faz upsert (uso administrativo).
      */
     @Transactional
-    public CustomerResponse findOrCreateByEmail(UUID tenantId, UUID unitId, CreateCustomerRequest request) {
+    public CustomerResponse findOrCreateByEmail(UUID tenantId, UUID unitId, CreateCustomerRequest request,
+                                                ConsentSource whatsappConsentSource) {
         Tenant tenant = findTenantOrThrow(tenantId);
         Unit unit = findUnitOrThrow(unitId, tenantId);
 
@@ -97,11 +107,17 @@ public class CustomerService {
             existing = customerRepository.findByCpfAndTenantId(cpf, tenantId);
         }
         if (existing.isPresent()) {
+            // ⚠️ O opt-in de WhatsApp do payload é IGNORADO aqui, e é a extensão natural da regra
+            // não-destrutiva acima. Este caminho atende o funil ANÔNIMO: quem digitasse o e-mail de um
+            // associado existente ligaria o WhatsApp dele — e as mensagens iriam para o telefone que já
+            // estava no cadastro, não para o do visitante. Seria dar a um estranho o poder de fazer a
+            // operadora mandar WhatsApp para um associado. Ligar o canal de quem já existe é operação
+            // do painel (PUT /customers/{id}), com usuário autenticado assumindo a declaração.
             Customer customer = existing.get();
             return toResponse(customer, findMainAddress(customer.getId()));
         }
 
-        return insertNewCustomer(tenant, unit, email, cpf, request);
+        return insertNewCustomer(tenant, unit, email, cpf, request, whatsappConsentSource);
     }
 
     @Transactional(readOnly = true)
@@ -138,9 +154,35 @@ public class CustomerService {
         if (request.email() != null) customer.setEmail(normalizeEmail(request.email()));
         if (request.phone() != null) customer.setPhone(digitsOnly(request.phone()));
         if (request.cpf() != null) customer.setCpf(digitsOnly(blankToNull(request.cpf())));
+        applyNotificationPreferences(customer, request);
 
         customer = customerRepository.save(customer);
         return toResponse(customer, findMainAddress(customer.getId()));
+    }
+
+    /**
+     * Preferências de notificação vindas do painel (V55).
+     *
+     * <p>O e-mail é um setter simples — é opt-out, e desligar não exige prova. O WhatsApp passa pelos
+     * métodos de consentimento da entidade porque lá os três campos (flag, data e origem) mudam
+     * juntos: ligar sem carimbar a origem produziria exatamente o "sim" que a operadora não consegue
+     * demonstrar de onde veio.
+     *
+     * <p>Religar já ligado <b>renova a data</b> — é o comportamento certo: quem reafirma o
+     * consentimento hoje consentiu hoje, e é essa data que a Meta pergunta.
+     */
+    private static void applyNotificationPreferences(Customer customer, UpdateCustomerRequest request) {
+        if (request.notifyEmail() != null) {
+            customer.setNotifyEmail(request.notifyEmail());
+            customer.setEmailOptOutAt(request.notifyEmail() ? null : OffsetDateTime.now());
+        }
+        if (request.notifyWhatsapp() != null) {
+            if (request.notifyWhatsapp()) {
+                customer.grantWhatsappConsent(ConsentSource.ADMIN);
+            } else {
+                customer.revokeWhatsappConsent();
+            }
+        }
     }
 
     @Transactional
@@ -237,6 +279,9 @@ public class CustomerService {
                 customer.getPhone(),
                 customer.getCpf(),
                 mainAddress != null ? toAddressResponse(mainAddress) : null,
+                customer.isNotifyEmail(),
+                customer.isNotifyWhatsapp(),
+                customer.getWhatsappOptInAt(),
                 customer.getCreatedAt()
         );
     }
