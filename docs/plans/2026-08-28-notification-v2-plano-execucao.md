@@ -779,9 +779,14 @@ o estrago por ciclo.
    — feature própria, do tamanho desta.
 4. **Enriquecer `FinancialEntryStatusChangedEvent`** — faria sentido para "pagamento confirmado"
    (`PAGO`), fora dos 4 gatilhos pedidos.
-5. **Preferências/opt-out do associado** — `Customer` não tem `notifyEmail`/`notifyWhatsapp` (só
-   `Seller` tem). Tem implicação de LGPD e precisa de tela. ⚠️ A Meta **exige** opt-in para HSM:
-   isso vira bloqueador do WhatsApp para associado e deve ser a **próxima feature**.
+5. ~~**Preferências/opt-out do associado**~~ — ✅ **FEITO (V55, 2026-08-29)**, na branch
+   `feat/notification-optout-associado`. Era o bloqueador do WhatsApp para associado, como previsto
+   aqui. O que entrou: `Customer.notifyEmail` (default `true`, opt-out) e `notifyWhatsapp` (default
+   `false`, opt-in, com `whatsappOptInAt`/`whatsappOptInSource` como prova exigida pela Meta e pela
+   LGPD); `NotificationService.enqueueBoth` consulta as preferências antes de enfileirar e **canal
+   desligado não gera linha**; link "Descadastrar" no rodapé + header `List-Unsubscribe`, servido por
+   `GET/POST /api/v1/public/notificacoes/descadastrar/{token}` em dois passos; opt-in capturado no
+   funil público e editável pelo painel. **A tela** continua fora — é o repositório do front.
 6. **`SELLER` no endpoint de histórico** — ver Fase 5.
 7. **Retenção/expurgo** — R3.
 8. **Cache do `NotificationContext`** — o saldo já é neutro: a Fase 2 remove o
