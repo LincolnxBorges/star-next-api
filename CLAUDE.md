@@ -162,7 +162,14 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   ⚠️ **Regra dos 24h da Meta:** fora da janela de 24h desde a última mensagem do associado, a Cloud API
   **rejeita** texto livre (erro 131047). Por isso o WhatsApp só envia **template HSM aprovado**, mapeado
   por tenant em `tenant_whatsapp_templates` (V54) — aprovação é por WABA. Sem template, a linha vira
-  `FALHOU` com o motivo. **E-mail é o canal garantido; WhatsApp é condicionado à configuração do tenant.**
+  `FALHOU` com o motivo. O mapeamento é cadastrado em
+  `GET|PUT|DELETE /tenants/{t}/whatsapp/templates[/{NotificationType}]` (OWNER/ADMIN, tenant-wide):
+  `PUT` é **upsert** porque a UNIQUE `(tenant_id, notification_type)` faz do tipo a chave natural e
+  não filtra por `active` — com `POST`, trocar um template reprovado daria 409 para sempre. Quando o
+  resultado é uma linha ativa, o nome é validado **na WABA** antes de gravar (existe no idioma, está
+  `APPROVED`, corpo com exatamente `{{1}}` = nome e `{{2}}` = mensagem — a convenção do
+  `TenantWhatsAppSender`); desativar não consulta a Meta. Guia: PARTE 2B do
+  `docs/manual_configuracao_whatsapp.md`. **E-mail é o canal garantido; WhatsApp é condicionado à configuração do tenant.**
 - **Preferência do associado** (V55): `Customer.notifyEmail`/`notifyWhatsapp`, consultadas pelo
   `NotificationService` antes de enfileirar — **canal desligado não gera linha** (é configuração, não
   falha). Os defaults são assimétricos de propósito: e-mail nasce `true` (**opt-out**), WhatsApp nasce

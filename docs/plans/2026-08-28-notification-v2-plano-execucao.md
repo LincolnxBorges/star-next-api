@@ -772,8 +772,16 @@ o estrago por ciclo.
 1. **Rastrear a janela de 24h do WhatsApp** (persistir `last_inbound_at` por telefone). Exige
    interceptar todo webhook inbound + tabela nova; o lugar natural é o módulo `whatsapp`, ao lado de
    `WhatsAppFlowSession`. Ganho marginal enquanto quase nenhum associado inicia conversa.
-2. **UI/CRUD dos templates HSM por tenant.** A V54 cria a tabela; o cadastro pode ser SQL no
-   onboarding. Endpoint só faz sentido depois do primeiro tenant com templates aprovados.
+2. ~~**UI/CRUD dos templates HSM por tenant.**~~ ✅ **A API foi FEITA (2026-08-29)**, na branch
+   `feat/cadastro-templates-hsm`; plano e registro em `2026-08-29-templates-hsm-plano-execucao.md`.
+   A condição escrita aqui ("endpoint só faz sentido depois do primeiro tenant com templates
+   aprovados") se cumpriu com o deploy da v2 entrando na fila. O que mudou em relação ao previsto:
+   não é um CRUD por `id`, é um **upsert por `NotificationType`** — a UNIQUE `(tenant_id,
+   notification_type)` não filtra por `active`, então desativar não libera o slot e um `POST` daria
+   409 permanente a quem trocasse um template reprovado. E o cadastro **valida o nome na WABA antes
+   de gravar** (existe no idioma, está `APPROVED`, corpo com exatamente `{{1}}` e `{{2}}`): sem isso,
+   nome errado só apareceria no primeiro envio real. **A tela** continua fora — é o repositório do
+   front.
 3. **Webhooks de status de entrega** (Resend `email.delivered/bounced`, Meta `statuses`). `ENVIADO`
    significa "provedor aceitou", não "chegou". Exige endpoints públicos com validação de assinatura
    — feature própria, do tamanho desta.
