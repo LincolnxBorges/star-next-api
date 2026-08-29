@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.whatsapp.infrastructure;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.exception.ExternalApiException;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -9,9 +10,11 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -48,6 +51,25 @@ public class WhatsAppCloudApiClient {
                 ? config.getGraphApiVersion()
                 : "v20.0";
     }
+
+    /**
+     * Campos pedidos à Meta na listagem de templates.
+     *
+     * <p>Note o que <b>não</b> está aqui: {@code parameter_format}. É campo recente, e pedir campo
+     * inexistente na versão pinada faz a Graph responder erro 100 e <b>reprovar a chamada inteira</b> —
+     * não é degradação, é falha. Parâmetro nomeado é detectado pelo próprio token ({@code {{nome}}} em
+     * vez de {@code {{1}}}), que é version-proof.
+     */
+    private static final String CAMPOS_TEMPLATE = "name,language,status,category,components";
+
+    private static final int TAMANHO_PAGINA_TEMPLATES = 100;
+
+    /**
+     * Teto de páginas. Um {@code after} que se repetisse deixaria o laço girando <b>na thread do
+     * Tomcat</b> — este endpoint roda no request do painel, não no scheduler — gastando o orçamento de
+     * {@code spring.http.clients.*} a cada volta. 20 × 100 cobre qualquer WABA real com folga.
+     */
+    private static final int MAX_PAGINAS_TEMPLATES = 20;
 
     // --- Payloads de request ---
 
@@ -122,6 +144,63 @@ public class WhatsAppCloudApiClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record CreateFlowResponse(String id) {}
+
+    /**
+     * Um template de mensagem como a Meta o devolve em {@code GET /{waba-id}/message_templates}.
+     *
+     * <p>Público de propósito: é o contrato que o cadastro de templates HSM valida antes de gravar o
+     * mapeamento — nome errado descoberto aqui é um 400 na hora, e não um {@code WHATSAPP/FALHOU}
+     * dias depois, num envio real que ninguém está olhando.
+     *
+     * <p>{@code status} é enum de string da Meta: {@code APPROVED}, {@code PENDING}, {@code REJECTED},
+     * {@code PAUSED}, {@code DISABLED}, {@code IN_APPEAL}, {@code PENDING_DELETION},
+     * {@code LIMIT_EXCEEDED}. Compare sempre contra {@code APPROVED}, nunca contra "≠ REJECTED".
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record MessageTemplate(
+            String id,
+            String name,
+            String language,
+            String status,
+            String category,
+            List<TemplateComponentDefinition> components
+    ) {}
+
+    /**
+     * Um componente na <b>definição</b> do template (HEADER/BODY/FOOTER/BUTTONS).
+     *
+     * <p>⚠️ Aqui o {@code type} vem <b>MAIÚSCULO</b> ({@code "BODY"}), ao contrário do envio, que usa
+     * minúsculo ({@code "body"}, como em {@link TemplateComponent}). Comparar com
+     * {@code equals("body")} faria todo template parecer "sem corpo".
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TemplateComponentDefinition(
+            String type,
+            String format,
+            String text,
+            List<TemplateButtonDefinition> buttons,
+            TemplateExample example
+    ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TemplateButtonDefinition(String type, String text, String url) {}
+
+    /**
+     * Exemplos que a Meta guarda junto da definição. {@code body_text} é <b>lista de listas</b>
+     * (uma lista de valores por variação); {@code header_text} é lista simples. Só o corpo interessa
+     * aqui, e como conferência — a fonte da contagem é o texto.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TemplateExample(@JsonProperty("body_text") List<List<String>> bodyText) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record MessageTemplatesResponse(List<MessageTemplate> data, Paging paging) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Paging(Cursors cursors) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Cursors(String before, String after) {}
 
     // --- Métodos públicos ---
 
@@ -316,6 +395,75 @@ public class WhatsAppCloudApiClient {
         } catch (Exception e) {
             log.error("Falha ao fazer upload do Flow JSON para flowId={}: {}", flowId, e.getMessage(), e);
             throw new WhatsAppCloudApiException("Falha ao fazer upload do Flow JSON: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Lista os templates de mensagem da WABA do tenant — <b>todos</b>, não só os aprovados: quem
+     * cadastra precisa saber <b>por que</b> um nome não serve ({@code PENDING} é esperar,
+     * {@code REJECTED} é refazer), e devolver só os aprovados daria a mesma resposta ("não achei")
+     * para os dois casos.
+     *
+     * <p>Pagina pelo cursor {@code paging.cursors.after}, remontando a própria URI, e <b>não</b> pela
+     * URL absoluta de {@code paging.next}: URL absoluta ignora o {@code baseUrl} deste cliente, o que
+     * furaria o override {@code app.whatsapp.flows.graph-api-base-url} (usado para apontar para stub) e
+     * nos faria requisitar um endereço que veio no corpo da resposta de um terceiro.
+     *
+     * <p>Lança {@link ExternalApiException} (→ 502), e não a {@link WhatsAppCloudApiException} interna:
+     * esta última não está mapeada no {@code GlobalExceptionHandler} e viraria 500 — dizendo ao
+     * operador que o erro é nosso quando é da Meta.
+     *
+     * @param wabaId      {@code Tenant.whatsappWabaId}
+     * @param accessToken {@code Tenant.whatsappAccessToken}
+     */
+    public List<MessageTemplate> listMessageTemplates(String wabaId, String accessToken) {
+        List<MessageTemplate> todos = new ArrayList<>();
+        String cursor = null;
+
+        for (int pagina = 0; pagina < MAX_PAGINAS_TEMPLATES; pagina++) {
+            MessageTemplatesResponse resposta = buscarPagina(wabaId, accessToken, cursor);
+            if (resposta == null || resposta.data() == null || resposta.data().isEmpty()) {
+                break;
+            }
+            todos.addAll(resposta.data());
+
+            cursor = resposta.paging() != null && resposta.paging().cursors() != null
+                    ? resposta.paging().cursors().after()
+                    : null;
+            if (cursor == null || cursor.isBlank()) {
+                break;
+            }
+        }
+
+        log.info("WABA {}: {} templates de mensagem lidos da Meta", wabaId, todos.size());
+        return todos;
+    }
+
+    private MessageTemplatesResponse buscarPagina(String wabaId, String accessToken, String cursor) {
+        try {
+            return restClient.get()
+                    .uri(uriBuilder -> {
+                        uriBuilder.path("/{version}/{wabaId}/message_templates")
+                                .queryParam("fields", CAMPOS_TEMPLATE)
+                                .queryParam("limit", TAMANHO_PAGINA_TEMPLATES);
+                        if (cursor != null) {
+                            uriBuilder.queryParam("after", cursor);
+                        }
+                        return uriBuilder.build(apiVersion, wabaId);
+                    })
+                    // Token no header, nunca na query string: query string vai para log de acesso.
+                    .header("Authorization", "Bearer " + accessToken)
+                    .retrieve()
+                    .body(MessageTemplatesResponse.class);
+        } catch (HttpClientErrorException e) {
+            // 401/403 é credencial do tenant, não indisponibilidade da Meta — quem chama traduz isso
+            // em "arrume a configuração" (400), e mandar 502 apontaria o operador para o lugar errado.
+            log.warn("Meta recusou a listagem de templates da WABA {}: {}", wabaId, e.getStatusCode());
+            throw e;
+        } catch (Exception e) {
+            log.error("Falha ao listar templates da WABA {}: {}", wabaId, e.getMessage(), e);
+            throw new ExternalApiException(
+                    "Falha ao consultar os templates da WABA na Meta: " + e.getMessage(), e);
         }
     }
 
