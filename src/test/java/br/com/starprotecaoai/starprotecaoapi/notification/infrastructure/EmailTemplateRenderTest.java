@@ -70,7 +70,7 @@ class EmailTemplateRenderTest {
 
     private String render(NotificationType type, NotificationContent content, NotificationContext context) {
         Context ctx = new Context();
-        ctx.setVariables(NotificationBranding.apply(content.vars(), context, type));
+        ctx.setVariables(NotificationBranding.apply(content.vars(), context, type, null));
         return templateEngine.process("email/" + type.emailTemplate(), ctx);
     }
 
@@ -88,7 +88,7 @@ class EmailTemplateRenderTest {
         Map<String, Object> restored = objectMapper.readValue(payload, new TypeReference<>() {});
 
         Context ctx = new Context();
-        ctx.setVariables(NotificationBranding.apply(restored, context, type));
+        ctx.setVariables(NotificationBranding.apply(restored, context, type, null));
         return templateEngine.process("email/" + type.emailTemplate(), ctx);
     }
 

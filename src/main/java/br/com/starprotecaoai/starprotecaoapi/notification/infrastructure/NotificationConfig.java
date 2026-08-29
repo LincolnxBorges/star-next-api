@@ -16,6 +16,18 @@ public class NotificationConfig {
     private String fromEmail;
     private String fromName;
 
+    /**
+     * URL pública <b>desta API</b>, usada para montar o link "Descadastrar" do rodapé do e-mail.
+     *
+     * <p>Aponta para a API, e não para o painel, porque <b>não existe área do associado</b>: o painel
+     * é da operadora e o funil público é anônimo. Quem serve a página de descadastro é este backend.
+     *
+     * <p>Vazio desliga o link — e é o default de propósito. Uma instância sem esta variável
+     * configurada renderizaria "Descadastrar" apontando para {@code http://localhost:8080}, que é
+     * pior do que não oferecer o link: a promessa de controle existe, mas não funciona.
+     */
+    private String publicBaseUrl = "";
+
     private Retry retry = new Retry();
     private DueReminder dueReminder = new DueReminder();
 

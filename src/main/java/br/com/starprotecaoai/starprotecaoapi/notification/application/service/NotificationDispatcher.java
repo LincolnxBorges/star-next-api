@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.entity.Notification;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.repository.NotificationRepository;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationBranding;
+import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationContext;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.PermanentSendException;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.TenantWhatsAppSender;
@@ -46,6 +47,7 @@ public class NotificationDispatcher {
     private final Optional<EmailService> emailService;
     private final TenantWhatsAppSender whatsAppSender;
     private final ObjectMapper objectMapper;
+    private final NotificationConfig notificationConfig;
 
     /** {@code "Failed to send email: 403 {...}"} — ver {@link #resendStatus(String)}. */
     private static final Pattern RESEND_STATUS = Pattern.compile(":\\s*(\\d{3})\\b");
@@ -107,7 +109,8 @@ public class NotificationDispatcher {
         // O branding é aplicado AGORA, não no enqueue: um retry depois de o tenant corrigir a cor ou o
         // logo já sai com a configuração nova. É por isso que a coluna guarda as variáveis, não o HTML.
         Map<String, Object> vars = NotificationBranding.apply(
-                deserializeVars(notification.getPayload()), context, notification.getType());
+                deserializeVars(notification.getPayload()), context, notification.getType(),
+                notificationConfig.getPublicBaseUrl());
         // O <title> do HTML: alguns clientes o usam como texto de pré-visualização.
         vars.put("emailSubject", notification.getSubject());
 
@@ -117,7 +120,11 @@ public class NotificationDispatcher {
                 notification.getType().emailTemplate(),
                 vars,
                 context.emailFromAddress(),
-                context.emailFromName());
+                context.emailFromName(),
+                // A mesma URL que o rodapé mostra vai também no header List-Unsubscribe. O branding já
+                // a montou (e já decidiu se ela existe); reaproveitar o valor é o que garante que o
+                // botão nativo do cliente de e-mail e o link do rodapé nunca divirjam.
+                (String) vars.get("unsubscribeUrl"));
     }
 
     private Map<String, Object> deserializeVars(String payload) {

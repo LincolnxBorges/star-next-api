@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.Notificat
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -39,7 +40,7 @@ public final class NotificationBranding {
      * desserializado, e mutar o que veio do chamador é o tipo de surpresa que ninguém procura.
      */
     public static Map<String, Object> apply(Map<String, Object> vars, NotificationContext context,
-                                            NotificationType type) {
+                                            NotificationType type, String publicBaseUrl) {
         Map<String, Object> enriched = new HashMap<>(vars == null ? Map.of() : vars);
         enriched.put("brandName", context.tenantName());
         enriched.put("brandPrimaryColor", safePrimaryColor(context.primaryColor()));
@@ -51,6 +52,7 @@ public final class NotificationBranding {
         enriched.put("footerAddressLine", joinDot(context.postalAddress(), cnpjLine(context.tenantCnpj())));
         enriched.put("footerContactLine", joinDot(context.unitEmail(), context.unitPhone()));
         enriched.put("legalNote", legalNote(context, type));
+        enriched.put("unsubscribeUrl", unsubscribeUrl(publicBaseUrl, asString(enriched.get("unsubscribeToken")), type));
 
         // A cor da faixa de status vem das classes *Messages (nossas constantes), não do banco — mas
         // passa pelo mesmo validador do brandPrimaryColor porque termina no mesmo lugar: dentro de um
@@ -77,12 +79,6 @@ public final class NotificationBranding {
 
     /**
      * A nota de rodapé que explica <b>por que</b> a pessoa recebeu o e-mail.
-     *
-     * <p>⚠️ Não há link de descadastro, e é intencional: {@code Customer} não tem
-     * {@code notifyEmail}/{@code notifyWhatsapp} (só {@code Seller} tem), então não existe opt-out para
-     * honrar. Renderizar "Descadastrar" apontando para lugar nenhum seria pior que a ausência — uma
-     * promessa de controle que o sistema não cumpre, exatamente o que a LGPD cobra. A nota entra quando
-     * o opt-out do associado existir, que é a próxima feature do módulo.
      */
     private static String legalNote(NotificationContext context, NotificationType type) {
         if (type == null || type.audience() == NotificationType.Audience.SELLER) {
@@ -91,6 +87,45 @@ public final class NotificationBranding {
         }
         return "Você recebeu este e-mail porque possui um cadastro ativo com a "
                 + context.tenantName() + ".";
+    }
+
+    /**
+     * O link "Descadastrar" do rodapé (V55).
+     *
+     * <p>Aponta para esta API, e não para o painel, pela mesma razão de {@link #whatsAppUrl}: <b>não
+     * existe área do associado</b>. A página de confirmação é servida pelo próprio backend.
+     *
+     * <p>Devolve {@code null} — e o template não renderiza link nenhum — em três casos, todos
+     * deliberados:
+     * <ul>
+     *   <li><b>destinatário interno</b> ({@code SELLER}): vendedor desliga canal no cadastro dele, não
+     *       por link anônimo em e-mail, e um "Descadastrar" ali seria um jeito de terceiros silenciarem
+     *       as notificações de trabalho de outra pessoa;</li>
+     *   <li><b>sem token</b>: notificação enfileirada antes da V55, reentregue depois dela;</li>
+     *   <li><b>sem {@code publicBaseUrl} configurado</b>: melhor não oferecer o controle do que
+     *       oferecer um que erra o alvo — ver {@code NotificationConfig#publicBaseUrl}.</li>
+     * </ul>
+     */
+    static String unsubscribeUrl(String publicBaseUrl, String token, NotificationType type) {
+        if (type == null || type.audience() == NotificationType.Audience.SELLER) {
+            return null;
+        }
+        if (publicBaseUrl == null || publicBaseUrl.isBlank() || token == null || token.isBlank()) {
+            return null;
+        }
+        // O token vem do banco como UUID, mas chega aqui como String depois da ida e volta ao JSON do
+        // payload. Reparsear é o que garante que só um UUID entre na URL: é a mesma postura allow-list
+        // do resto desta classe — o valor termina dentro de um href num HTML enviado a terceiros.
+        try {
+            UUID.fromString(token.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        String base = publicBaseUrl.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return base + "/api/v1/public/notificacoes/descadastrar/" + token.trim();
     }
 
     private static String cnpjLine(String cnpj) {
@@ -122,7 +157,7 @@ public final class NotificationBranding {
     }
 
     /** Só hexadecimal de 6 dígitos. Qualquer outra coisa é tratada como não configurada. */
-    static String safePrimaryColor(String raw) {
+    public static String safePrimaryColor(String raw) {
         if (raw == null || !HEX_COLOR.matcher(raw.trim()).matches()) {
             return DEFAULT_PRIMARY_COLOR;
         }
@@ -135,7 +170,7 @@ public final class NotificationBranding {
      *
      * @return a URL, ou {@code null} para o template renderizar o nome do tenant em texto.
      */
-    static String safeLogoUrl(String raw) {
+    public static String safeLogoUrl(String raw) {
         if (raw == null) {
             return null;
         }
