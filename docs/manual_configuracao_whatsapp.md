@@ -272,6 +272,136 @@ Content-Type: application/json
 
 ---
 
+## PARTE 2B — Templates HSM para as notificações de status
+
+> Esta parte é **independente do Flow**. O Flow é o associado iniciando uma cotação; os templates HSM
+> são a plataforma avisando o associado (sinistro aprovado, contrato ativado, mensalidade a vencer).
+> Uma operadora pode ter o Flow no ar e as notificações mudas, e vice-versa.
+
+### Por que templates existem
+
+Fora da janela de 24h desde a última mensagem do associado, a Cloud API **rejeita** texto livre — erro
+`131047`. Não é entrega silenciosa: é recusa. O único caminho suportado para iniciar conversa é um
+**template HSM previamente aprovado**, e a aprovação é **por WABA**, ou seja, por operadora.
+
+Sem template mapeado, o aviso por WhatsApp aparece no histórico como `WHATSAPP/FALHOU` com o motivo.
+**E-mail é o canal garantido; WhatsApp é condicionado a esta configuração.**
+
+### Passo 12: Criar o template no Meta Business Manager
+
+Em **WhatsApp Manager → Modelos de mensagem → Criar modelo**:
+
+- **Categoria:** `UTILITY` (utilidade). Os oito avisos da plataforma são transacionais. `MARKETING`
+  funciona, mas sofre limite de mensagens por usuário e pode ser descartado — a API avisa se você
+  mapear um.
+- **Idioma:** `Português (BR)` → o código é `pt_BR`.
+- **Nome:** só `[a-z0-9_]`, ex. `aviso_sinistro`.
+
+**O corpo precisa ter exatamente duas variáveis, nesta ordem:**
+
+| Variável | O que a plataforma envia |
+|----------|--------------------------|
+| `{{1}}`  | Nome do destinatário (associado ou vendedor) |
+| `{{2}}`  | A mensagem do aviso, já pronta |
+
+Exemplo de corpo aprovável:
+
+```
+Olá {{1}}, {{2}}
+
+Esta é uma mensagem automática da sua operadora.
+```
+
+⚠️ **O que a plataforma NÃO envia** — e por isso recusa no cadastro:
+- cabeçalho de mídia (imagem, vídeo, documento) ou cabeçalho de texto **com variável**;
+- botões que exigem parâmetro: `COPY_CODE`, `FLOW`, `MPM`, `CATALOG`, ou botão de URL com `{{1}}`
+  no sufixo;
+- templates de categoria `AUTHENTICATION` (exigem botão de código).
+
+Botão de resposta rápida, botão de telefone e botão de URL fixa **são aceitos** — a plataforma
+simplesmente não os preenche. Rodapé também é aceito.
+
+A aprovação da Meta leva de minutos a alguns dias. Repita para cada aviso que a operadora quiser
+enviar por WhatsApp (não precisa ser um template por aviso: o mesmo nome pode ser mapeado em vários
+tipos, já que o texto específico vai em `{{2}}`).
+
+### Passo 13: Conferir o que a WABA já tem
+
+```http
+GET /api/v1/tenants/{tenantId}/whatsapp/templates/disponiveis
+Authorization: Bearer {jwt_do_owner_ou_admin}
+```
+
+Devolve os templates da WABA **em qualquer status**, já com o veredito da plataforma:
+
+```json
+[
+  { "name": "aviso_sinistro", "language": "pt_BR", "status": "APPROVED", "category": "UTILITY",
+    "parametrosDoCorpo": 2, "compativel": true, "motivo": null, "aviso": null },
+  { "name": "promo_setembro", "language": "pt_BR", "status": "APPROVED", "category": "MARKETING",
+    "parametrosDoCorpo": 1, "compativel": false,
+    "motivo": "O corpo precisa usar exatamente {{1}} e {{2}} (encontrado: {{1}}).", "aviso": null }
+]
+```
+
+Vem tudo, e não só o aprovado, de propósito: `PENDING` é esperar a Meta, `REJECTED` é refazer o
+template e incompatível é ajustar as variáveis — três problemas com três soluções diferentes que
+uma lista filtrada esconderia atrás de um "não está aqui".
+
+### Passo 14: Mapear cada aviso ao seu template
+
+```http
+PUT /api/v1/tenants/{tenantId}/whatsapp/templates/SINISTRO_STATUS
+Authorization: Bearer {jwt_do_owner_ou_admin}
+Content-Type: application/json
+
+{
+  "templateName": "aviso_sinistro",
+  "languageCode": "pt_BR",
+  "active": true
+}
+```
+
+Os oito tipos aceitos no path:
+
+| Tipo | Quando dispara | Quem recebe |
+|------|----------------|-------------|
+| `SINISTRO_STATUS` | Mudança de status do sinistro | Associado |
+| `CONTRACT_STATUS` | Contrato suspenso/reativado/cancelado | Associado |
+| `CONTRACT_WELCOME` | Contrato ativado | Associado |
+| `QUOTATION_DECISION` | Cotação aprovada/rejeitada | Associado |
+| `PAYMENT_DUE_SOON` | Mensalidade a vencer | Associado |
+| `PAYMENT_OVERDUE` | Mensalidade vencida | Associado |
+| `SELLER_OPPORTUNITY` | Nova cotação atribuída | Vendedor |
+| `LEAD_STATUS_SELLER` | Mudança de status do lead | Vendedor |
+
+**O que o cadastro valida antes de gravar** (só quando o resultado é um mapeamento ativo): o template
+existe na WABA **no idioma informado**, está `APPROVED`, e cabe no formato de envio. Erros comuns:
+
+| Resposta | O que aconteceu |
+|----------|-----------------|
+| `400 Configure whatsappWabaId antes de cadastrar templates` | Faltou a PARTE 2 |
+| `400 Nenhum template chamado 'x' na WABA deste tenant` | Nome errado — confira no Business Manager |
+| `400 O template 'x' existe na WABA, mas não no idioma pt_BR (disponível em: en_US)` | Aprovado em outro idioma |
+| `400 Template está com status PENDING na Meta` | Ainda em análise |
+| `400 O corpo precisa usar exatamente {{1}} e {{2}}` | Número de variáveis diferente de 2 |
+| `400 A Meta recusou a credencial deste tenant (401)` | Token expirado ou sem `whatsapp_business_management` |
+| `502` | A Meta está fora ou limitando; tente de novo em alguns minutos |
+
+**Desativar sem apagar** — use quando a Meta reprovar um template que estava no ar:
+
+```http
+PUT /api/v1/tenants/{tenantId}/whatsapp/templates/SINISTRO_STATUS
+{ "templateName": "aviso_sinistro", "active": false }
+```
+
+Desativar **não** consulta a Meta (é justamente o que se faz quando ela reprovou); reativar consulta
+de novo. `DELETE` no mesmo caminho apaga o mapeamento.
+
+`GET /api/v1/tenants/{tenantId}/whatsapp/templates` lista o que está mapeado.
+
+---
+
 ## PARTE 3 — Verificação e Teste
 
 ---
@@ -297,6 +427,13 @@ Content-Type: application/json
 **Unidade:**
 - [ ] `whatsappPhoneNumberId` configurado
 - [ ] `whatsappEnabled: true`
+
+**Notificações por WhatsApp (PARTE 2B):**
+- [ ] Template aprovado na WABA, categoria `UTILITY`, corpo com `{{1}}` e `{{2}}`
+- [ ] `GET .../whatsapp/templates/disponiveis` mostra `"compativel": true`
+- [ ] Cada aviso desejado mapeado via `PUT .../whatsapp/templates/{tipo}`
+- [ ] Um disparo real (ex. mudança de status de sinistro) aparece como `WHATSAPP/ENVIADO`
+      em `GET /api/v1/tenants/{t}/units/{u}/notifications`
 
 ---
 
