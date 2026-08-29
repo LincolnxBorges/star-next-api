@@ -61,8 +61,15 @@ public class TenantWhatsAppTemplateService {
                 .toList();
     }
 
-    /** Os templates que existem na WABA do tenant, cada um com o veredito de compatibilidade. */
-    @Transactional(readOnly = true)
+    /**
+     * Os templates que existem na WABA do tenant, cada um com o veredito de compatibilidade.
+     *
+     * <p><b>Sem {@code @Transactional} de propósito:</b> o método faz uma leitura curta e depois uma
+     * chamada HTTP à Meta que pode levar até o teto de {@code spring.http.clients.read-timeout} por
+     * página. Envolver tudo numa transação prenderia uma conexão do pool durante esse I/O externo —
+     * a mesma classe de problema que o follow-up dos timeouts tratou. Não há atomicidade a proteger
+     * aqui: é um SELECT e uma chamada de rede.
+     */
     public List<ApprovedWhatsAppTemplateResponse> listAvailable(UUID tenantId) {
         return templatesDaWaba(carregarTenant(tenantId)).stream()
                 .map(TenantWhatsAppTemplateService::descrever)
@@ -75,7 +82,6 @@ public class TenantWhatsAppTemplateService {
      * chave vem do path. Com {@code POST}, trocar o nome de um template reprovado devolveria 409 e
      * prenderia quem já tinha o substituto aprovado na mão.
      */
-    @Transactional
     public TenantWhatsAppTemplateResponse upsert(UUID tenantId, NotificationType notificationType,
                                                  TenantWhatsAppTemplateRequest request) {
         Tenant tenant = carregarTenant(tenantId);
