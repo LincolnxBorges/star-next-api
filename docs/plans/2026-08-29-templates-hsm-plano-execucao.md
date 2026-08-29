@@ -120,8 +120,12 @@ Suíte: **580 testes** (eram 506). `ddl-auto=validate` continua passando — nen
 ## Fora de escopo, e por quê
 
 1. **Tela no `star-protecao-admin`** — decisão do usuário; segue o padrão dos follow-ups 1 e 2.
-   ⚠️ Pré-requisito conhecido: o front hoje omite os campos de WhatsApp de `TenantResponse`/
-   `UnitResponse` (registrado como P0 no review do front), o que bloqueia qualquer tela de WhatsApp.
+   Spec para o front escrita em `star-protecao-admin/docs/plans/2026-08-29-notificacoes-v2-spec-backend.md`,
+   cobrindo as quatro entregas (v2, opt-out, timeouts, templates).
+   ✅ **Sem bloqueio.** Um review antigo do front listava como P0 que `TenantResponse`/`UnitResponse`
+   omitiam os campos de WhatsApp — **está desatualizado**: os dois responses os expõem
+   (`whatsappWabaId`, `whatsappFlowId`, `whatsapp*Configured`, `whatsappPhoneNumberId`,
+   `whatsappEnabled`) e o `types.ts` do front já os declara. O que falta lá é só a tela.
 2. **Criar/submeter o template pela API** (`POST /{waba-id}/message_templates`). Aprovação leva de
    horas a dias e envolve categoria, idioma e texto — é feature própria, não um cadastro.
 3. **Auditoria do cadastro.** Trocar o mapeamento muda o comportamento de envio do tenant inteiro e
