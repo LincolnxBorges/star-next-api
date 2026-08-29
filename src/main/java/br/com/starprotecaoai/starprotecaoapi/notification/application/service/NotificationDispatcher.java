@@ -9,7 +9,6 @@ import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.Permane
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.TenantWhatsAppSender;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.resend.core.exception.ResendException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -22,8 +21,6 @@ import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.UUID;
 
 /**
@@ -48,9 +45,6 @@ public class NotificationDispatcher {
     private final TenantWhatsAppSender whatsAppSender;
     private final ObjectMapper objectMapper;
     private final NotificationConfig notificationConfig;
-
-    /** {@code "Failed to send email: 403 {...}"} — ver {@link #resendStatus(String)}. */
-    private static final Pattern RESEND_STATUS = Pattern.compile(":\\s*(\\d{3})\\b");
 
     /** Entrada do job de retry: o lote já foi reivindicado, cada linha vai para o pool assíncrono. */
     @Async("notificationExecutor")
@@ -102,7 +96,7 @@ public class NotificationDispatcher {
         }
     }
 
-    private String sendEmail(Notification notification, NotificationContext context) throws ResendException {
+    private String sendEmail(Notification notification, NotificationContext context) {
         EmailService service = emailService.orElseThrow(() -> new PermanentSendException(
                 "Envio de e-mail não configurado nesta instância (app.resend.api-key ausente)."));
 
@@ -124,7 +118,11 @@ public class NotificationDispatcher {
                 // A mesma URL que o rodapé mostra vai também no header List-Unsubscribe. O branding já
                 // a montou (e já decidiu se ela existe); reaproveitar o valor é o que garante que o
                 // botão nativo do cliente de e-mail e o link do rodapé nunca divirjam.
-                (String) vars.get("unsubscribeUrl"));
+                (String) vars.get("unsubscribeUrl"),
+                // Chave de idempotência = id da LINHA, não da tentativa: é o que faz a reentrega de
+                // um envio que expirou por timeout (mas que a Resend tinha processado) não virar um
+                // segundo e-mail para o associado.
+                notification.getId().toString());
     }
 
     private Map<String, Object> deserializeVars(String payload) {
@@ -147,17 +145,18 @@ public class NotificationDispatcher {
      * <p>Retentável: rede (timeout, {@code IOException}), 5xx e 429. São estados do <b>provedor</b>, e
      * o provedor volta. Permanente: 4xx (menos 429), destinatário inválido, tenant sem template HSM.
      * São estados da <b>requisição</b>, e repeti-la só gasta tentativa e reputação do remetente.
+     *
+     * <p>Os dois canais chegam aqui pelo mesmo tipo de exceção desde que o e-mail saiu do SDK da
+     * Resend (ver {@code ResendEmailClient}): antes havia um ramo à parte que extraía o status de
+     * dentro do <b>texto</b> da {@code ResendException} por regex, porque o SDK não o expunha. Com
+     * {@code RestClient} nos dois lados, o status é o do protocolo — e o timeout que os clientes
+     * ganharam chega como {@code ResourceAccessException} sobre {@code SocketTimeoutException},
+     * portanto <b>retentável</b>: uma chamada que estourou o teto vira backoff, não falha terminal.
      */
     static boolean isRetryable(Throwable e) {
         for (Throwable current = e; current != null; current = current.getCause()) {
             if (current instanceof PermanentSendException) {
                 return false;
-            }
-            if (current instanceof ResendException) {
-                return resendStatus(current.getMessage())
-                        .map(NotificationDispatcher::isRetryableStatus)
-                        // Sem status na mensagem (falha de rede antes da resposta): trata como transitório.
-                        .orElse(true);
             }
             if (current instanceof HttpClientErrorException.TooManyRequests) {
                 return true;
@@ -176,38 +175,6 @@ public class NotificationDispatcher {
         // maxAttempts tentativas), enquanto desistir de um erro que era transitório perde a
         // notificação de vez.
         return true;
-    }
-
-    /**
-     * Extrai o status HTTP de uma {@link ResendException}.
-     *
-     * <p>⚠️ Por parsing da mensagem, e não por um getter, porque <b>o SDK não expõe um</b>:
-     * {@code ResendException} só tem os construtores de {@code Exception}, e o status vive dentro do
-     * texto no formato {@code "Failed to send email: 403 {...}"}. Sem isto, toda falha da Resend cai no
-     * default "desconhecido é transitório" — e um 403 de domínio não verificado queimaria as 4
-     * tentativas ao longo de uma hora, com o log dizendo "falha transitória" o tempo todo, para chegar
-     * ao mesmo lugar.
-     *
-     * <p>Tolerante de propósito: se o formato da mensagem mudar numa atualização do SDK, o
-     * {@link Optional#empty()} devolve o comportamento anterior em vez de classificar errado.
-     */
-    static Optional<Integer> resendStatus(String message) {
-        if (message == null) {
-            return Optional.empty();
-        }
-        Matcher matcher = RESEND_STATUS.matcher(message);
-        return matcher.find() ? Optional.of(Integer.parseInt(matcher.group(1))) : Optional.empty();
-    }
-
-    /**
-     * 429 e 5xx voltam sozinhos; os demais 4xx não.
-     *
-     * <p>Domínio não verificado, chave inválida, destinatário recusado — repetir dá o mesmo resultado.
-     * O caminho para esses é corrigir a causa e usar {@code POST /notifications/{id}/retry}, que zera
-     * as tentativas justamente para isso.
-     */
-    private static boolean isRetryableStatus(int status) {
-        return status == 429 || status >= 500;
     }
 
     private static String describe(Throwable e) {

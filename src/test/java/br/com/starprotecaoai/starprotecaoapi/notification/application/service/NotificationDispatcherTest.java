@@ -11,7 +11,6 @@ import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.Notific
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.PermanentSendException;
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.TenantWhatsAppSender;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.resend.core.exception.ResendException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,17 +18,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -85,7 +88,7 @@ class NotificationDispatcherTest {
 
     @Test
     void successMarksSentWithTheProviderMessageId() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any(), any()))
                 .thenReturn("resend-msg-123");
 
         dispatcher.dispatch(notificationId);
@@ -102,7 +105,7 @@ class NotificationDispatcherTest {
         var captor = org.mockito.ArgumentCaptor.forClass(Map.class);
         verify(emailService).send(eq("associado@example.com"), eq("Seu sinistro foi aprovado"),
                 eq("sinistro-status"), captor.capture(), eq("contato@op.com.br"), eq("Operadora X"),
-                any());
+                any(), eq(notificationId.toString()));
 
         assertThat(captor.getValue())
                 .containsEntry("claimNumber", "SIN-2026-0001")
@@ -110,9 +113,24 @@ class NotificationDispatcherTest {
                 .containsEntry("unitPhone", "1133334444");
     }
 
+    /**
+     * A chave de idempotência é o id da <b>linha</b>, e é isso que a torna útil: as até 4 tentativas
+     * compartilham o mesmo valor, então uma reentrega de um envio que a Resend já havia processado
+     * (timeout depois de ela receber a requisição) não vira um segundo e-mail para o associado. Se
+     * alguém trocar por um valor por tentativa — um UUID novo, um timestamp — a proteção some sem
+     * quebrar nada visível, e o duplicado só aparece semanas depois, em produção.
+     */
+    @Test
+    void idempotencyKeyIsTheNotificationIdSoRetriesDoNotDuplicate() throws Exception {
+        dispatcher.dispatch(notificationId);
+
+        verify(emailService).send(anyString(), anyString(), anyString(), any(), any(), any(), any(),
+                eq(notificationId.toString()));
+    }
+
     @Test
     void serverErrorIsRetried() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any(), any()))
                 .thenThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE,
                         "Service Unavailable", null, null, null));
 
@@ -123,7 +141,7 @@ class NotificationDispatcherTest {
 
     @Test
     void clientErrorIsPermanent() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any(), any()))
                 .thenThrow(HttpClientErrorException.create(HttpStatus.BAD_REQUEST,
                         "Bad Request", null, null, null));
 
@@ -149,16 +167,28 @@ class NotificationDispatcherTest {
     /**
      * O caso que apareceu no primeiro envio real: 403 de domínio não verificado na Resend.
      *
-     * <p>Sem entender o status embutido na mensagem da {@code ResendException}, isto caía no default
+     * <p>Ele é a razão de a classificação existir: sem distinguir o 403, isto caía no default
      * "desconhecido é transitório" e queimava as 4 tentativas ao longo de uma hora — com o log
      * dizendo "falha transitória" o tempo todo — para chegar exatamente ao mesmo lugar.
+     *
+     * <p>O teste também trava o que o histórico mostra: <b>o corpo da resposta da Resend precisa
+     * sobreviver até o {@code failure_reason}</b>. Quando o e-mail saiu do SDK, o risco era o motivo
+     * virar um "403 Forbidden" seco, e quem abrisse o painel não teria como saber que faltava
+     * verificar o domínio.
      */
     @Test
     void resendClientErrorIsPermanent() throws Exception {
-        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any()))
-                .thenThrow(new ResendException("Failed to send email: 403 {\"statusCode\":403,"
-                        + "\"message\":\"The starprotecao.com.br domain is not verified.\","
-                        + "\"name\":\"validation_error\"}"));
+        // A mensagem vem no formato que o DefaultResponseErrorHandler monta de verdade — status,
+        // reason e o corpo entre aspas. É o `create` COM mensagem: o overload sem ela produz um
+        // "403 Forbidden" seco, e o teste passaria a afirmar menos do que produção entrega.
+        // Que o corpo realmente chega até aqui é o que o ResendEmailClientTest prova, indo pelo
+        // error handler real.
+        String body = "{\"statusCode\":403,\"message\":\"The starprotecao.com.br domain is not "
+                + "verified.\",\"name\":\"validation_error\"}";
+        when(emailService.send(anyString(), anyString(), anyString(), any(), any(), any(), any(), any()))
+                .thenThrow(HttpClientErrorException.create(
+                        "403 Forbidden: \"" + body + "\"",
+                        HttpStatus.FORBIDDEN, "Forbidden", HttpHeaders.EMPTY, body.getBytes(UTF_8), UTF_8));
 
         dispatcher.dispatch(notificationId);
 
@@ -166,27 +196,41 @@ class NotificationDispatcherTest {
         verify(outbox, org.mockito.Mockito.never()).markRetry(any(), any());
     }
 
+    /**
+     * Os mesmos status de antes, agora vindos do protocolo em vez de um regex sobre o texto da
+     * exceção do SDK. 429 e 5xx voltam sozinhos; os demais 4xx não.
+     */
     @Test
     void resendServerErrorAndRateLimitAreRetried() {
-        assertThat(NotificationDispatcher.isRetryable(
-                new ResendException("Failed to send email: 503 {}"))).isTrue();
-        assertThat(NotificationDispatcher.isRetryable(
-                new ResendException("Failed to send email: 429 {}"))).isTrue();
-        assertThat(NotificationDispatcher.isRetryable(
-                new ResendException("Failed to send email: 422 {}"))).isFalse();
-        assertThat(NotificationDispatcher.isRetryable(
-                new ResendException("Failed to send email: 401 {}"))).isFalse();
+        assertThat(NotificationDispatcher.isRetryable(status(HttpStatus.SERVICE_UNAVAILABLE))).isTrue();
+        assertThat(NotificationDispatcher.isRetryable(status(HttpStatus.TOO_MANY_REQUESTS))).isTrue();
+        assertThat(NotificationDispatcher.isRetryable(status(HttpStatus.UNPROCESSABLE_ENTITY))).isFalse();
+        assertThat(NotificationDispatcher.isRetryable(status(HttpStatus.UNAUTHORIZED))).isFalse();
     }
 
     /**
-     * Se o SDK mudar o formato da mensagem, o parsing devolve vazio e o comportamento volta ao default
-     * transitório — degradar para o anterior é melhor que classificar errado com confiança.
+     * O teto de tempo que os clientes HTTP ganharam precisa chegar aqui como <b>transitório</b>.
+     * Classificá-lo como permanente seria pior que não ter timeout: um provedor lento por dez segundos
+     * queimaria a notificação de vez, em vez de reagendá-la.
      */
     @Test
-    void resendErrorWithoutAParseableStatusFallsBackToRetryable() {
-        assertThat(NotificationDispatcher.resendStatus("mensagem sem status")).isEmpty();
+    void readTimeoutIsRetryable() {
         assertThat(NotificationDispatcher.isRetryable(
-                new ResendException("connection reset"))).isTrue();
+                new ResourceAccessException("I/O error", new SocketTimeoutException("Read timed out"))))
+                .isTrue();
+    }
+
+    /**
+     * ⚠️ {@code HttpClientErrorException.create} devolve um {@code HttpClientErrorException} mesmo
+     * para um status 5xx — ele não olha a faixa. Construir o 503 por ali faria o teste afirmar que
+     * um erro de servidor é permanente, que é o oposto da regra. A escolha do tipo é por faixa.
+     */
+    private static RestClientResponseException status(HttpStatus status) {
+        return status.is5xxServerError()
+                ? HttpServerErrorException.create(status, status.getReasonPhrase(),
+                        HttpHeaders.EMPTY, new byte[0], UTF_8)
+                : HttpClientErrorException.create(status, status.getReasonPhrase(),
+                        HttpHeaders.EMPTY, new byte[0], UTF_8);
     }
 
     /** Unidade apagada entre o enqueue e o envio: retentar não a traz de volta. */
