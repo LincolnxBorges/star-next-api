@@ -15,10 +15,16 @@ public class WdApiFipeClient {
     private final RestClient restClient;
     private final String token;
 
+    /**
+     * @param restClientBuilder o <b>bean</b> auto-configurado, nunca {@code RestClient.builder()} —
+     *                          ver o construtor do {@code PowerCrmClient}. Este é o segundo salto do
+     *                          mesmo lookup de placa, na mesma thread de request do funil público.
+     */
     public WdApiFipeClient(
+            RestClient.Builder restClientBuilder,
             @Value("${app.wdapi.base-url:https://wdapi2.com.br}") String baseUrl,
             @Value("${app.wdapi.token:}") String token) {
-        this.restClient = RestClient.builder()
+        this.restClient = restClientBuilder
                 .baseUrl(baseUrl)
                 .build();
         this.token = token;
