@@ -39,8 +39,28 @@ public class NotificationConfig {
         private int maxAttempts = 4;
         /** Base do backoff exponencial: 5min → 15min → 45min (fator 3), com jitter de ±20%. */
         private Duration baseBackoff = Duration.ofMinutes(5);
-        /** Teto de linhas reivindicadas por ciclo — limita o estrago de um provedor fora do ar. */
-        private int batchSize = 50;
+        /**
+         * Teto de linhas reivindicadas por ciclo — limita o estrago de um provedor fora do ar.
+         *
+         * <p><b>50 → 25 quando os clientes HTTP ganharam timeout.</b> O job despacha o lote em série,
+         * na thread do scheduler; enquanto não havia teto por chamada, o lote também não tinha pior
+         * caso — o que escondia o problema. Com {@code spring.http.clients.*} em 5s + 10s:
+         *
+         * <pre>
+         *   50 × 15s = 750s  &gt;  600s de lease   ← lease expira com o job ainda trabalhando
+         *   25 × 15s = 375s  &lt;  600s de lease   ← 62% de ocupação, com folga
+         * </pre>
+         *
+         * <p>O caso ruim não é lentidão: é a <b>outra máquina</b> (o {@code fly.toml} mantém 2)
+         * reivindicando as mesmas linhas assim que o lease vence e <b>enviando a notificação de
+         * novo</b> — enquanto a primeira ainda as processa. O {@code NotificationRetryBudgetTest}
+         * trava essa conta; ele quebra de propósito se alguém subir este número ou o read timeout sem
+         * refazê-la.
+         *
+         * <p>Descartado: manter 50 e dobrar o lease. Custa mais no caso que importa — se a máquina
+         * morre no meio do lote, as linhas ficam invisíveis pelo dobro do tempo.
+         */
+        private int batchSize = 25;
         /**
          * Janela em que o lote reivindicado fica invisível para a outra máquina. Se este processo
          * morrer num deploy da Fly, a linha volta a ser elegível sozinha ao fim do lease — sem isso,
