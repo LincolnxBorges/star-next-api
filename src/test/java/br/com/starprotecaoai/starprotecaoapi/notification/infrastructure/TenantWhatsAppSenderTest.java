@@ -37,7 +37,7 @@ class TenantWhatsAppSenderTest {
 
     private NotificationContext context(String phoneNumberId, String accessToken) {
         return new NotificationContext(tenantId, "Operadora X", null, null, null, null,
-                UUID.randomUUID(), "Matriz", null, null, phoneNumberId, accessToken, true);
+                UUID.randomUUID(), "Matriz", null, null, null, null, phoneNumberId, accessToken, true);
     }
 
     private Notification notification(String recipient) {

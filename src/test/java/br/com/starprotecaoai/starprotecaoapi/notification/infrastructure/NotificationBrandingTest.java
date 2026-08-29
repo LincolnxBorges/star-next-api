@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.infrastructure;
 
+import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationType;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -16,12 +17,12 @@ class NotificationBrandingTest {
     private NotificationContext contextWith(String primaryColor, String logoUrl) {
         return new NotificationContext(UUID.randomUUID(), "Operadora X", logoUrl, primaryColor,
                 null, null, UUID.randomUUID(), "Matriz", "1133334444", "contato@op.com.br",
-                null, null, false);
+                "Av. Central, 100 · Campinas/SP", "34.812.907/0001-55", null, null, false);
     }
 
     @Test
     void acceptsAWellFormedHexColor() {
-        Map<String, Object> vars = NotificationBranding.apply(Map.of(), contextWith("#FF8800", null));
+        Map<String, Object> vars = NotificationBranding.apply(Map.of(), contextWith("#FF8800", null), NotificationType.SINISTRO_STATUS);
         assertThat(vars).containsEntry("brandPrimaryColor", "#FF8800");
     }
 
@@ -48,7 +49,7 @@ class NotificationBrandingTest {
     /** Logo descartado degrada para o nome em texto — o e-mail sai, só sem imagem. */
     @Test
     void discardedLogoLeavesTheNameToRender() {
-        Map<String, Object> vars = NotificationBranding.apply(Map.of(), contextWith(null, "javascript:alert(1)"));
+        Map<String, Object> vars = NotificationBranding.apply(Map.of(), contextWith(null, "javascript:alert(1)"), NotificationType.SINISTRO_STATUS);
 
         assertThat(vars.get("brandLogoUrl")).isNull();
         assertThat(vars).containsEntry("brandName", "Operadora X");
@@ -57,7 +58,7 @@ class NotificationBrandingTest {
     @Test
     void carriesUnitContactToTheFooterWithoutMutatingTheCallersMap() {
         Map<String, Object> original = Map.of("customerName", "Maria");
-        Map<String, Object> vars = NotificationBranding.apply(original, contextWith("#1a237e", null));
+        Map<String, Object> vars = NotificationBranding.apply(original, contextWith("#1a237e", null), NotificationType.SINISTRO_STATUS);
 
         assertThat(vars).containsEntry("customerName", "Maria")
                 .containsEntry("unitName", "Matriz")

@@ -1,39 +1,176 @@
 <!DOCTYPE html>
 <!--/*
-  Layout branded compartilhado por todos os e-mails do módulo de notificação.
+  Layout branded compartilhado por todos os e-mails do modulo de notificacao.
 
-  Inclusão NATIVA do Thymeleaf (th:fragment + th:replace), e não layout:decorate: o
-  thymeleaf-layout-dialect NÃO está no build.gradle.kts, e não vale trazer uma dependência para
+  Inclusao NATIVA do Thymeleaf (th:fragment + th:replace), e nao layout:decorate: o
+  thymeleaf-layout-dialect NAO esta no build.gradle.kts, e nao vale trazer uma dependencia para
   economizar duas linhas.
 
-  Todas as variáveis de marca vêm de NotificationBranding.apply(), já sanitizadas — brandPrimaryColor
-  é hexadecimal validado e brandLogoUrl só existe se for https. O template confia nisso; não é lugar
-  de revalidar.
+  TABELAS, e nao divs com flex/grid: o Outlook renderiza com o motor do Word e ignora boa parte do
+  CSS moderno. Estilo inline pelo mesmo motivo — <style> no <head> e removido por varios clientes
+  (Gmail web em modo recorte, apps nativos).
+
+  Todas as variaveis de marca vem de NotificationBranding.apply(), ja sanitizadas: brandPrimaryColor
+  e statusAccent sao hexadecimais validados e brandLogoUrl so existe se for https. O template confia
+  nisso; nao e lugar de revalidar.
+
+  As linhas (rows), passos (steps) e checklists chegam como List<Map>, NAO como records: o payload da
+  notificacao e serializado em JSON e desserializado no retry, quando um record voltaria como
+  LinkedHashMap. Map dos dois lados faz a primeira tentativa e a reentrega renderizarem igual.
 */-->
 <html th:fragment="base(content)" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${emailSubject}">Notificacao</title>
 </head>
-<body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-    <div th:style="'background-color: ' + ${brandPrimaryColor} + '; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;'"
-         style="background-color: #1a237e; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
-        <img th:if="${brandLogoUrl}" th:src="${brandLogoUrl}" th:alt="${brandName}"
-             style="max-height: 48px; max-width: 240px;">
-        <h1 th:unless="${brandLogoUrl}" th:text="${brandName}" style="margin: 0; font-size: 24px;">Star Next</h1>
-    </div>
+<body style="margin:0; padding:0; background-color:#f4f5f7; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif; -webkit-font-smoothing:antialiased;">
 
-    <div style="background-color: #f5f5f5; padding: 30px; border-radius: 0 0 8px 8px;">
-        <div th:replace="${content}"></div>
-    </div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="background-color:#f4f5f7; padding:24px 12px;">
+<tr><td align="center">
 
-    <div style="padding: 16px 4px; font-size: 12px; color: #888; text-align: center;">
-        <p style="margin: 0;" th:text="${unitName}">Unidade</p>
-        <p style="margin: 4px 0 0 0;" th:if="${unitPhone}">
-            Telefone: <span th:text="${unitPhone}">(00) 0000-0000</span>
-        </p>
-        <p style="margin: 4px 0 0 0;" th:if="${unitEmail}">
-            E-mail: <span th:text="${unitEmail}">contato@exemplo.com.br</span>
-        </p>
-    </div>
+    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"
+           style="width:100%; max-width:600px; background-color:#ffffff; border-radius:12px; overflow:hidden;">
+
+        <!--/* ---------- Cabecalho: marca do tenant + unidade que envia ---------- */-->
+        <tr>
+            <td th:style="'background-color:' + ${brandPrimaryColor} + '; padding:22px 28px;'"
+                style="background-color:#1a237e; padding:22px 28px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                        <td align="left" style="vertical-align:middle;">
+                            <img th:if="${brandLogoUrl}" th:src="${brandLogoUrl}" th:alt="${brandName}"
+                                 style="max-height:34px; max-width:210px; display:block; border:0;">
+                            <span th:unless="${brandLogoUrl}" th:text="${brandName}"
+                                  style="color:#ffffff; font-size:21px; font-weight:700; letter-spacing:-0.2px;">Operadora</span>
+                        </td>
+                        <td align="right" style="vertical-align:middle;">
+                            <span th:if="${unitName}" th:text="${unitName}"
+                                  style="color:#ffffff; opacity:0.85; font-size:14px;">Unidade</span>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+
+        <!--/* ---------- Faixa de status: cor SEMANTICA, nao a da marca ----------
+              Verde/azul/vermelho dizem o que aconteceu; a cor do tenant identifica quem enviou.
+              Se a faixa herdasse a marca, uma negativa chegaria na mesma cor de uma aprovacao. */-->
+        <tr th:if="${statusLabel}">
+            <td th:style="'background-color:' + ${statusTint} + '; padding:13px 28px; border-bottom:1px solid ' + ${statusTint} + ';'"
+                style="background-color:#f0fdf4; padding:13px 28px;">
+                <span th:style="'color:' + ${statusAccent} + ';'"
+                      style="color:#15803d; font-size:13px; font-weight:700; letter-spacing:0.6px;">
+                    <span th:text="${statusIcon} + ' ' + ${statusLabel}">STATUS</span>
+                </span>
+                <span th:if="${protocolLabel}" style="color:#9ca3af; font-size:13px;"> &nbsp;·&nbsp; </span>
+                <span th:if="${protocolLabel}" th:text="${protocolLabel}"
+                      th:style="'color:' + ${statusAccent} + ';'"
+                      style="color:#15803d; font-size:13px; font-weight:600;">Protocolo</span>
+            </td>
+        </tr>
+
+        <!--/* ---------- Miolo especifico de cada gatilho ---------- */-->
+        <tr>
+            <td style="padding:32px 28px 8px 28px;">
+                <h1 th:if="${headline}" th:text="${headline}"
+                    style="margin:0 0 14px 0; font-size:25px; line-height:1.25; font-weight:700; color:#111827;">Titulo</h1>
+                <p th:if="${intro}" th:utext="${intro}"
+                   style="margin:0; font-size:16px; line-height:1.6; color:#374151;">Introducao</p>
+
+                <div th:replace="${content}"></div>
+            </td>
+        </tr>
+
+        <!--/* ---------- Rodape ---------- */-->
+        <tr>
+            <td style="padding:8px 28px 28px 28px;">
+                <div style="border-top:1px solid #e5e7eb; padding-top:20px;">
+                    <p style="margin:0 0 6px 0; font-size:14px; font-weight:700; color:#111827;"
+                       th:text="${brandName}">Operadora</p>
+                    <p th:if="${footerAddressLine}" th:text="${footerAddressLine}"
+                       style="margin:0 0 4px 0; font-size:13px; line-height:1.6; color:#6b7280;">Endereco</p>
+                    <p th:if="${footerContactLine}" th:text="${footerContactLine}"
+                       style="margin:0; font-size:13px; line-height:1.6; color:#6b7280;">Contato</p>
+
+                    <p th:if="${legalNote}" th:text="${legalNote}"
+                       style="margin:16px 0 0 0; font-size:12px; line-height:1.6; color:#9ca3af;">Aviso</p>
+                    <p style="margin:8px 0 0 0; font-size:12px; color:#c4c8ce;">Enviado via plataforma Star Next</p>
+                </div>
+            </td>
+        </tr>
+    </table>
+
+</td></tr>
+</table>
 </body>
 </html>
+
+<!--/* ====================== FRAGMENTOS REUTILIZAVEIS ====================== */-->
+
+<!--/* Tabela de dados: rotulo a esquerda, valor a direita. A ultima linha pode vir destacada
+       (highlight=true) para o valor que importa — "para comecar hoje", "valor aprovado". */-->
+<table th:fragment="rows(rows)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="margin:26px 0 4px 0;" xmlns:th="http://www.thymeleaf.org">
+    <tr th:each="row, it : ${rows}">
+        <td th:style="'padding:14px 12px; font-size:15px; color:#4b5563;'
+                      + (${row.highlight} ? ' background-color:#f9fafb; font-weight:700; color:#111827; border-radius:6px 0 0 6px;' : '')
+                      + (${it.index} > 0 and !${row.highlight} ? ' border-top:1px solid #eceef1;' : '')"
+            style="padding:14px 12px; font-size:15px; color:#4b5563;">
+            <span th:text="${row.label}">Rotulo</span>
+        </td>
+        <td align="right"
+            th:style="'padding:14px 12px; font-size:16px; font-weight:700; color:#111827; text-align:right;'
+                      + (${row.highlight} ? ' background-color:#f9fafb; border-radius:0 6px 6px 0;' : '')
+                      + (${it.index} > 0 and !${row.highlight} ? ' border-top:1px solid #eceef1;' : '')">
+            <span th:text="${row.value}">Valor</span><span th:if="${row.suffix}" th:text="${row.suffix}"
+                  style="font-weight:400; color:#9ca3af;">/mes</span>
+        </td>
+    </tr>
+</table>
+
+<!--/* Passos numerados: "o que acontece agora". Reduz a ligacao para o call center — o associado
+       sabe o que esperar e quando. */-->
+<div th:fragment="steps(title, steps)" style="margin:30px 0 0 0;" xmlns:th="http://www.thymeleaf.org">
+    <p th:if="${title}" th:text="${title}"
+       style="margin:0 0 16px 0; font-size:17px; font-weight:700; color:#111827;">O que acontece agora</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr th:each="step, it : ${steps}">
+            <td width="34" style="vertical-align:top; padding:0 12px 16px 0;">
+                <div th:text="${it.index} + 1"
+                     style="width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%;
+                            background-color:#eef2ff; color:#3730a3; font-size:13px; font-weight:700;">1</div>
+            </td>
+            <td style="vertical-align:top; padding:0 0 16px 0; font-size:15px; line-height:1.6; color:#4b5563;">
+                <strong th:text="${step.title}" style="color:#111827;">Passo</strong>
+                <span th:text="' ' + ${step.text}">descricao</span>
+            </td>
+        </tr>
+    </table>
+</div>
+
+<!--/* Caixa de checklist (documentos a separar, por exemplo). */-->
+<div th:fragment="checklist(title, items)"
+     style="margin:24px 0 0 0; border:1px solid #e5e7eb; border-radius:8px; padding:18px 20px; background-color:#fbfcfd;"
+     xmlns:th="http://www.thymeleaf.org">
+    <p th:if="${title}" th:text="${title}"
+       style="margin:0 0 12px 0; font-size:15px; font-weight:700; color:#111827;">Documentos</p>
+    <p th:each="item : ${items}" th:text="'✓  ' + ${item}"
+       style="margin:0 0 8px 0; font-size:14px; line-height:1.6; color:#4b5563;">item</p>
+</div>
+
+<!--/* Botao de acao. So renderiza se houver URL: botao que nao leva a lugar nenhum e pior que
+       nenhum botao — o associado clica, nada acontece, e a proxima mensagem perde credibilidade. */-->
+<div th:fragment="cta(label, url)" th:if="${url}" style="margin:32px 0 0 0; text-align:center;"
+     xmlns:th="http://www.thymeleaf.org">
+    <a th:href="${url}" th:text="${label}"
+       th:style="'background-color:' + ${statusAccent} + ';'"
+       style="display:inline-block; padding:15px 40px; border-radius:8px; background-color:#15803d;
+              color:#ffffff; font-size:16px; font-weight:700; text-decoration:none;">Acao</a>
+</div>
+
+<!--/* Linha fina abaixo do botao: validade, consultor, ressalva. */-->
+<p th:fragment="footnote(text)" th:if="${text}" th:text="${text}"
+   style="margin:18px 0 0 0; font-size:13px; line-height:1.6; color:#9ca3af; text-align:center;"
+   xmlns:th="http://www.thymeleaf.org">nota</p>

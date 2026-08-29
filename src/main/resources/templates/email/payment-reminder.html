@@ -1,28 +1,16 @@
 <!DOCTYPE html>
 <!--/*
-  Um template para os dois gatilhos de cobranca (PAYMENT_DUE_SOON e PAYMENT_OVERDUE): o layout e
-  identico e so o tom muda, via a variavel `tone`. Sao dois NotificationType porque o filtro do
-  historico precisa distingui-los; um template so porque duplicar HTML e como ele diverge.
+  Um template para os dois gatilhos de cobranca (PAYMENT_DUE_SOON e PAYMENT_OVERDUE): a estrutura e
+  identica e o que muda — cor da faixa, titulo, ressalva — chega pronto nas variaveis. Sao dois
+  NotificationType porque o filtro do historico precisa distingui-los; um template so porque duplicar
+  HTML e como ele diverge.
 */-->
 <html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
 <body>
 <main>
-    <p style="font-size: 16px;">Ola, <strong th:text="${customerName}">Cliente</strong>!</p>
-    <p style="font-size: 16px;" th:text="${statusMessage}">Mensagem de cobranca</p>
-    <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
-        <p style="margin: 0; color: #666;">Contrato:</p>
-        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${contractNumber}">2026-0001</p>
-        <p style="margin: 12px 0 0 0; color: #666;">Valor:</p>
-        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${amount}">R$ 189,90</p>
-        <p style="margin: 12px 0 0 0; color: #666;">Vencimento:</p>
-        <p style="margin: 5px 0 0 0; font-size: 16px;" th:text="${dueDate}">01/09/2026</p>
-    </div>
-    <p style="font-size: 14px; color: #888;" th:if="${tone == 'overdue'}">
-        Se o pagamento ja foi feito, desconsidere este aviso e fale com a sua unidade para atualizarmos o registro.
-    </p>
-    <p style="font-size: 14px; color: #888;" th:unless="${tone == 'overdue'}">
-        Em caso de duvidas sobre o pagamento, entre em contato com a sua unidade.
-    </p>
+    <div th:if="${rows}" th:replace="~{email/layout :: rows(${rows})}"></div>
+    <div th:replace="~{email/layout :: cta(${ctaLabel}, ${ctaUrl})}"></div>
+    <p th:replace="~{email/layout :: footnote(${footnote})}"></p>
 </main>
 </body>
 </html>

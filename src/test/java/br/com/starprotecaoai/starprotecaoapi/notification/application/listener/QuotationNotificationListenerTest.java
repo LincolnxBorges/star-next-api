@@ -9,9 +9,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -32,25 +33,32 @@ class QuotationNotificationListenerTest {
     private QuotationStatusChangedEvent event(QuotationStatus newStatus) {
         return new QuotationStatusChangedEvent(quotationId, "ABC1D23", UUID.randomUUID(),
                 "Maria Cliente", "maria@example.com", "11999998888",
-                QuotationStatus.PENDING, newStatus, tenantId, unitId);
+                QuotationStatus.PENDING, newStatus, tenantId, unitId,
+                "Honda Civic EXL 2021", new BigDecimal("189.90"), new BigDecimal("612.50"),
+                new BigDecimal("490.00"), new BigDecimal("250.00"),
+                OffsetDateTime.now().plusDays(7), "Camila Andrade");
     }
 
+    /**
+     * O listener repassa o <b>evento</b>. O service recebe o record inteiro porque o e-mail mostra a
+     * proposta completa — a assinatura equivalente teria dez parâmetros posicionais.
+     */
     @Test
     void notifiesTheCustomerWhenTheQuotationIsApproved() {
-        listener.onStatusChanged(event(QuotationStatus.APPROVED));
+        QuotationStatusChangedEvent event = event(QuotationStatus.APPROVED);
 
-        verify(notificationService).notifyQuotationDecision(eq(tenantId), eq(unitId), eq(quotationId),
-                eq("Maria Cliente"), eq("maria@example.com"), eq("11999998888"),
-                eq("ABC1D23"), eq(QuotationStatus.APPROVED));
+        listener.onStatusChanged(event);
+
+        verify(notificationService).notifyQuotationDecision(event);
     }
 
     @Test
     void notifiesTheCustomerWhenTheQuotationIsRejected() {
-        listener.onStatusChanged(event(QuotationStatus.REJECTED));
+        QuotationStatusChangedEvent event = event(QuotationStatus.REJECTED);
 
-        verify(notificationService).notifyQuotationDecision(eq(tenantId), eq(unitId), eq(quotationId),
-                eq("Maria Cliente"), eq("maria@example.com"), eq("11999998888"),
-                eq("ABC1D23"), eq(QuotationStatus.REJECTED));
+        listener.onStatusChanged(event);
+
+        verify(notificationService).notifyQuotationDecision(event);
     }
 
     /**

@@ -40,14 +40,6 @@ public class QuotationNotificationListener {
         log.info("Cotação {} ({}) mudou para {}: avisando o associado",
                 event.quotationId(), event.vehiclePlate(), event.newStatus());
 
-        notificationService.notifyQuotationDecision(
-                event.tenantId(),
-                event.unitId(),
-                event.quotationId(),
-                event.customerName(),
-                event.customerEmail(),
-                event.customerPhone(),
-                event.vehiclePlate(),
-                event.newStatus());
+        notificationService.notifyQuotationDecision(event);
     }
 }

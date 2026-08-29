@@ -52,6 +52,8 @@ public class NotificationContextResolver {
                 // dizer para onde o associado liga, e unidade sem telefone cadastrado é comum.
                 firstNonBlank(unit.getPhone(), tenant.getPhone()),
                 firstNonBlank(unit.getEmail(), tenant.getEmail()),
+                postalAddress(unit, tenant),
+                tenant.getCnpj(),
                 unit.getWhatsappPhoneNumberId(),
                 tenant.getWhatsappAccessToken(),
                 unit.isWhatsappEnabled());
@@ -59,5 +61,44 @@ public class NotificationContextResolver {
 
     private static String firstNonBlank(String preferred, String fallback) {
         return (preferred != null && !preferred.isBlank()) ? preferred : fallback;
+    }
+
+    /**
+     * Endereço do rodapé: {@code "Av. Francisco Glicério, 1200 · Campinas/SP"}.
+     *
+     * <p>Prefere o da unidade — o associado recebe o e-mail da filial com que ele fala. Só cai no
+     * endereço do tenant quando a unidade não tem logradouro cadastrado, e monta apenas com as partes
+     * presentes: endereço incompleto vira uma linha mais curta, nunca {@code "null/null"} no rodapé de
+     * um e-mail com a marca do cliente.
+     */
+    private static String postalAddress(Unit unit, Tenant tenant) {
+        if (unit.getAddress() != null && !unit.getAddress().isBlank()) {
+            return join(unit.getAddress(), cityState(unit.getCity(), unit.getState()));
+        }
+        String tenantStreet = join(tenant.getAddressStreet(), tenant.getAddressNumber(), ", ");
+        return join(tenantStreet, cityState(tenant.getAddressCity(), tenant.getAddressState()));
+    }
+
+    private static String cityState(String city, String state) {
+        if (city == null || city.isBlank()) {
+            return null;
+        }
+        return (state == null || state.isBlank()) ? city.trim() : city.trim() + "/" + state.trim();
+    }
+
+    private static String join(String left, String right) {
+        return join(left, right, " · ");
+    }
+
+    private static String join(String left, String right, String separator) {
+        boolean hasLeft = left != null && !left.isBlank();
+        boolean hasRight = right != null && !right.isBlank();
+        if (hasLeft && hasRight) {
+            return left.trim() + separator + right.trim();
+        }
+        if (hasLeft) {
+            return left.trim();
+        }
+        return hasRight ? right.trim() : null;
     }
 }

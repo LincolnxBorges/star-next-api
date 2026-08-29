@@ -2,13 +2,12 @@
 <html th:replace="~{email/layout :: base(~{::main})}" xmlns:th="http://www.thymeleaf.org">
 <body>
 <main>
-    <p style="font-size: 16px;">Ola, <strong th:text="${customerName}">Cliente</strong>!</p>
-    <p style="font-size: 16px;" th:text="${statusMessage}">Mensagem de status</p>
-    <div style="background-color: white; padding: 15px; border-radius: 4px; margin: 20px 0;">
-        <p style="margin: 0; color: #666;">Numero do sinistro:</p>
-        <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;" th:text="${claimNumber}">SIN-2026-0001</p>
-    </div>
-    <p style="font-size: 14px; color: #888;">Em caso de duvidas, entre em contato com a sua unidade.</p>
+    <div th:if="${rows}" th:replace="~{email/layout :: rows(${rows})}"></div>
+    <div th:if="${steps}" th:replace="~{email/layout :: steps(${stepsTitle}, ${steps})}"></div>
+    <div th:if="${checklist}" th:replace="~{email/layout :: checklist(${checklistTitle}, ${checklist})}"></div>
+
+    <div th:replace="~{email/layout :: cta(${ctaLabel}, ${ctaUrl})}"></div>
+    <p th:replace="~{email/layout :: footnote(${footnote})}"></p>
 </main>
 </body>
 </html>

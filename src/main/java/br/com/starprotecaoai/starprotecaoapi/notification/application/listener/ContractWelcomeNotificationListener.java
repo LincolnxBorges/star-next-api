@@ -35,15 +35,6 @@ public class ContractWelcomeNotificationListener {
     public void onContractCreated(ContractCreatedEvent event) {
         log.info("Contrato {} criado: enviando boas-vindas ao associado", event.contractNumber());
 
-        notificationService.notifyContractWelcome(
-                event.tenantId(),
-                event.unitId(),
-                event.contractId(),
-                event.customerName(),
-                event.customerEmail(),
-                event.customerPhone(),
-                event.contractNumber(),
-                event.vehiclePlate(),
-                event.monthlyFee());
+        notificationService.notifyContractWelcome(event);
     }
 }

@@ -10,6 +10,10 @@ import java.util.UUID;
  * {@code NotificationContextResolver} abre uma transação curta, lê tudo e devolve este record; daqui
  * para a frente ninguém mais toca em entidade JPA.
  *
+ * @param postalAddress       endereço já formatado para o rodapé — da unidade quando ela tem um,
+ *                            senão o do tenant. O associado recebe o e-mail da <b>filial</b> com que
+ *                            ele fala, não da matriz.
+ * @param tenantCnpj          só o tenant tem CNPJ; a unidade é filial operacional, não pessoa jurídica.
  * @param whatsappAccessToken credencial do tenant na Cloud API. Fica em memória só durante o dispatch
  *                            e nunca é logada nem persistida na notificação.
  */
@@ -24,6 +28,8 @@ public record NotificationContext(
         String unitName,
         String unitPhone,
         String unitEmail,
+        String postalAddress,
+        String tenantCnpj,
         String whatsappPhoneNumberId,
         String whatsappAccessToken,
         boolean whatsappEnabled

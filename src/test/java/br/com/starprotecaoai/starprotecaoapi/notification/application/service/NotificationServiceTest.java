@@ -39,6 +39,7 @@ class NotificationServiceTest {
         when(contextResolver.resolve(unitId)).thenReturn(Optional.of(new NotificationContext(
                 tenantId, "Operadora X", null, null, null, null,
                 unitId, "Matriz", "1133334444", "contato@op.com.br",
+                "Av. Central, 100 · Campinas/SP", "34.812.907/0001-55",
                 enabled ? "phone-number-id" : null, "token", enabled)));
     }
 

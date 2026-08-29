@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreatedEvent;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.BillingNotificationTarget;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.dto.NotificationRequest;
 import br.com.starprotecaoai.starprotecaoapi.notification.application.message.ContractMessages;
@@ -13,8 +14,10 @@ import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.Notificat
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationSourceType;
 import br.com.starprotecaoai.starprotecaoapi.notification.domain.enums.NotificationType;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.LeadStatus;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
+import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.event.SinistroStatusChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -41,13 +44,21 @@ public class NotificationService {
     private final NotificationDispatcher dispatcher;
     private final NotificationContextResolver contextResolver;
 
-    public void notifySinistroStatusChange(UUID tenantId, UUID unitId, UUID sinistroId,
-                                           String customerName, String customerEmail, String customerPhone,
-                                           String claimNumber, SinistroStatus newStatus) {
-        NotificationContent content = SinistroMessages.statusChange(customerName, claimNumber, newStatus);
-        enqueueBoth(tenantId, unitId, NotificationType.SINISTRO_STATUS,
-                NotificationSourceType.SINISTRO, sinistroId,
-                customerName, customerEmail, customerPhone, content, null);
+    /**
+     * Recebe o <b>evento</b>, e não os campos soltos, de propósito: o e-mail de sinistro mostra
+     * protocolo, tipo, data, veículo e valores, e a assinatura equivalente teria quinze parâmetros
+     * posicionais — trocar dois {@code String} por engano mandaria o dado errado ao associado, em
+     * silêncio e sem erro de compilação. O acoplamento ao record do domínio já existe: os listeners
+     * deste módulo importam esses eventos.
+     */
+    public void notifySinistroStatusChange(SinistroStatusChangedEvent event) {
+        NotificationContent content = SinistroMessages.statusChange(
+                event.customerName(), event.claimNumber(), event.newStatus(), event.type(),
+                event.occurredAt(), event.vehicleDescription(), event.vehiclePlate(),
+                event.estimatedAmount(), event.approvedAmount(), event.denialReason());
+        enqueueBoth(event.tenantId(), event.unitId(), NotificationType.SINISTRO_STATUS,
+                NotificationSourceType.SINISTRO, event.sinistroId(),
+                event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
     public void notifyContractStatusChange(UUID tenantId, UUID unitId, UUID contractId,
@@ -59,14 +70,20 @@ public class NotificationService {
                 customerName, customerEmail, customerPhone, content, null);
     }
 
-    /** Cotação aprovada ou rejeitada — o momento em que o associado está esperando resposta. */
-    public void notifyQuotationDecision(UUID tenantId, UUID unitId, UUID quotationId,
-                                        String customerName, String customerEmail, String customerPhone,
-                                        String vehiclePlate, QuotationStatus newStatus) {
-        NotificationContent content = QuotationMessages.decision(customerName, vehiclePlate, newStatus);
-        enqueueBoth(tenantId, unitId, NotificationType.QUOTATION_DECISION,
-                NotificationSourceType.QUOTATION, quotationId,
-                customerName, customerEmail, customerPhone, content, null);
+    /**
+     * Cotação aprovada ou rejeitada — o momento em que o associado está esperando resposta.
+     *
+     * <p>Recebe o evento pelo mesmo motivo de {@link #notifySinistroStatusChange}: o e-mail mostra a
+     * proposta inteira (adesão, mensalidade, participação de quota, validade e consultor).
+     */
+    public void notifyQuotationDecision(QuotationStatusChangedEvent event) {
+        NotificationContent content = QuotationMessages.decision(
+                event.customerName(), event.vehiclePlate(), event.vehicleDescription(), event.newStatus(),
+                event.monthlyFee(), event.adesao(), event.adesaoComDesconto(), event.participationQuota(),
+                event.expiresAt(), event.sellerName());
+        enqueueBoth(event.tenantId(), event.unitId(), NotificationType.QUOTATION_DECISION,
+                NotificationSourceType.QUOTATION, event.quotationId(),
+                event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
     /**
@@ -75,13 +92,13 @@ public class NotificationService {
      * <p>Não se confunde com {@link #notifyContractStatusChange}: o contrato nasce {@code ACTIVE} sem
      * passar por {@code updateStatus}, então aquele gatilho nunca dispara na criação.
      */
-    public void notifyContractWelcome(UUID tenantId, UUID unitId, UUID contractId,
-                                      String customerName, String customerEmail, String customerPhone,
-                                      String contractNumber, String vehiclePlate, BigDecimal monthlyFee) {
-        NotificationContent content = ContractMessages.welcome(customerName, contractNumber, vehiclePlate, monthlyFee);
-        enqueueBoth(tenantId, unitId, NotificationType.CONTRACT_WELCOME,
-                NotificationSourceType.CONTRACT, contractId,
-                customerName, customerEmail, customerPhone, content, null);
+    public void notifyContractWelcome(ContractCreatedEvent event) {
+        NotificationContent content = ContractMessages.welcome(
+                event.customerName(), event.contractNumber(), event.vehiclePlate(),
+                event.monthlyFee(), event.startedAt());
+        enqueueBoth(event.tenantId(), event.unitId(), NotificationType.CONTRACT_WELCOME,
+                NotificationSourceType.CONTRACT, event.contractId(),
+                event.customerName(), event.customerEmail(), event.customerPhone(), content, null);
     }
 
     /**

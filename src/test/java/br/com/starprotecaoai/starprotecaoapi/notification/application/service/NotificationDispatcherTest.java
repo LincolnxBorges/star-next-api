@@ -77,7 +77,8 @@ class NotificationDispatcherTest {
         when(notificationRepository.findById(notificationId)).thenReturn(Optional.of(notification));
         when(contextResolver.resolve(unitId)).thenReturn(Optional.of(new NotificationContext(
                 UUID.randomUUID(), "Operadora X", null, "#1a237e", "contato@op.com.br", "Operadora X",
-                unitId, "Matriz", "1133334444", "contato@op.com.br", null, null, false)));
+                unitId, "Matriz", "1133334444", "contato@op.com.br",
+                "Av. Central, 100 · Campinas/SP", "34.812.907/0001-55", null, null, false)));
     }
 
     @Test

@@ -106,7 +106,10 @@ public class NotificationDispatcher {
 
         // O branding é aplicado AGORA, não no enqueue: um retry depois de o tenant corrigir a cor ou o
         // logo já sai com a configuração nova. É por isso que a coluna guarda as variáveis, não o HTML.
-        Map<String, Object> vars = NotificationBranding.apply(deserializeVars(notification.getPayload()), context);
+        Map<String, Object> vars = NotificationBranding.apply(
+                deserializeVars(notification.getPayload()), context, notification.getType());
+        // O <title> do HTML: alguns clientes o usam como texto de pré-visualização.
+        vars.put("emailSubject", notification.getSubject());
 
         return service.send(
                 notification.getRecipient(),

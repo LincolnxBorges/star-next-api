@@ -27,6 +27,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
+import br.com.starprotecaoai.starprotecaoapi.shared.util.VehicleDescriptions;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.CreateVehicleData;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.entity.Vehicle;
@@ -229,7 +230,16 @@ public class QuotationService {
                 oldStatus,
                 request.status(),
                 quotation.getTenant().getId(),
-                quotation.getUnit().getId()));
+                quotation.getUnit().getId(),
+                // Materializado aqui, dentro da transação: o listener de notificação é @Async e, com
+                // open-in-view=false, tocar vehicle/seller do outro lado estouraria.
+                VehicleDescriptions.describe(quotation.getVehicle()),
+                quotation.getMonthlyFee(),
+                quotation.getAdesao(),
+                quotation.getAdesaoComDesconto(),
+                quotation.getParticipationQuota(),
+                quotation.getExpiresAt(),
+                quotation.getSeller() != null ? quotation.getSeller().getUser().getFullName() : null));
 
         return toResponse(quotation);
     }
