@@ -1,11 +1,8 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
-import com.resend.Resend;
-import com.resend.core.exception.ResendException;
-import com.resend.services.emails.model.CreateEmailOptions;
+import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.ResendEmailClient;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
@@ -13,13 +10,12 @@ import org.thymeleaf.context.Context;
 
 import java.util.Map;
 
-@Slf4j
 @Service
 @ConditionalOnExpression("!'${app.resend.api-key:}'.isBlank()")
 @RequiredArgsConstructor
 public class EmailService {
 
-    private final Resend resend;
+    private final ResendEmailClient resendEmailClient;
     private final TemplateEngine templateEngine;
     private final NotificationConfig notificationConfig;
 
@@ -39,29 +35,29 @@ public class EmailService {
      * @param unsubscribeUrl URL de descadastro do destinatário, ou {@code null} quando não há uma —
      *                       destinatário interno, notificação anterior à V55, ou instância sem
      *                       {@code public-base-url}. Ver {@link #unsubscribeHeaders(String)}.
+     * @param idempotencyKey o id da notificação, repassado à Resend para que a reentrega de uma linha
+     *                       que já havia sido entregue (timeout depois do envio) não vire um segundo
+     *                       e-mail. Ver {@link ResendEmailClient#send}.
      * @return o id da mensagem na Resend, gravado em {@code provider_message_id} para o suporte
      *         cruzar com o painel deles.
-     * @throws ResendException falha reportada pelo provedor. O dispatcher a classifica entre
-     *         retentável e permanente pela mensagem/causa e registra na linha da notificação.
+     * @throws org.springframework.web.client.RestClientException falha reportada pelo provedor
+     *         (4xx/5xx) ou de rede. O dispatcher a classifica entre retentável e permanente pelo
+     *         status HTTP e registra na linha da notificação.
      */
     public String send(String to, String subject, String templateName, Map<String, Object> variables,
                        String tenantEmailFromAddress, String tenantEmailFromName,
-                       String unsubscribeUrl) throws ResendException {
+                       String unsubscribeUrl, String idempotencyKey) {
         Context context = new Context();
         context.setVariables(variables);
         String htmlContent = templateEngine.process("email/" + templateName, context);
 
-        CreateEmailOptions params = CreateEmailOptions.builder()
-                .from(resolveFrom(tenantEmailFromAddress, tenantEmailFromName))
-                .to(to)
-                .subject(subject)
-                .html(htmlContent)
-                .headers(unsubscribeHeaders(unsubscribeUrl))
-                .build();
-
-        var response = resend.emails().send(params);
-        log.info("Email sent to {} with subject: {} (id: {})", to, subject, response.getId());
-        return response.getId();
+        return resendEmailClient.send(
+                resolveFrom(tenantEmailFromAddress, tenantEmailFromName),
+                to,
+                subject,
+                htmlContent,
+                unsubscribeHeaders(unsubscribeUrl),
+                idempotencyKey);
     }
 
     /**

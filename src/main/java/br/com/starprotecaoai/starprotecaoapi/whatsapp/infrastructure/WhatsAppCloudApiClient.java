@@ -29,8 +29,17 @@ public class WhatsAppCloudApiClient {
     private final RestClient restClient;
     private final String apiVersion;
 
-    public WhatsAppCloudApiClient(WhatsAppFlowsConfig config) {
-        this.restClient = RestClient.builder()
+    /**
+     * @param restClientBuilder o <b>bean</b> auto-configurado, nunca {@code RestClient.builder()}.
+     *                          É o que traz os timeouts de {@code spring.http.clients.*}: o método
+     *                          estático monta a própria fábrica e ignora aquelas propriedades, e a
+     *                          fábrica default espera a resposta da Meta <b>para sempre</b>. Este
+     *                          cliente é chamado de dentro do {@code NotificationRetryJob}, na thread
+     *                          do scheduler — uma chamada pendurada aqui prendia a thread e o lote
+     *                          inteiro junto. O bean é prototype-scoped: mutá-lo é seguro.
+     */
+    public WhatsAppCloudApiClient(WhatsAppFlowsConfig config, RestClient.Builder restClientBuilder) {
+        this.restClient = restClientBuilder
                 .baseUrl(config.getGraphApiBaseUrl() != null && !config.getGraphApiBaseUrl().isBlank()
                         ? config.getGraphApiBaseUrl()
                         : "https://graph.facebook.com")

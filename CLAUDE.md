@@ -135,6 +135,10 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   Notificações são `@Async` (e-mail Resend + WhatsApp); auditoria é síncrona (`AuditLogListener`).
   Para novo efeito colateral em mudança de status, **prefira um listener** a acoplar no service.
 - **Paginação:** `Pageable` + `@PageableDefault(sort = "createdAt", direction = DESC)`.
+- **Clientes HTTP externos:** injete o **bean** `RestClient.Builder` no construtor. `RestClient.builder()`
+  (o estático) **ignora** `spring.http.clients.*` e monta uma fábrica que espera a resposta para
+  sempre — foi assim que quatro clientes ficaram sem timeout. O `HttpClientTimeoutArchitectureTest`
+  (ArchUnit) quebra se alguém usar o estático.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
   (`V{N}__descricao.sql`, N sequencial; **próxima após V55** — financeiro entrou em V37, IA em V46,
   a landing de cotação pública em V48–V51, a notificação v2 em V53–V54 e o opt-out do associado em

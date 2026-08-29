@@ -1,7 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.notification.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.NotificationConfig;
-import com.resend.Resend;
+import br.com.starprotecaoai.starprotecaoapi.notification.infrastructure.ResendEmailClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class EmailServiceTest {
 
-    @Mock Resend resend;
+    @Mock ResendEmailClient resendEmailClient;
     @Mock TemplateEngine templateEngine;
     @Mock NotificationConfig notificationConfig;
 
@@ -43,7 +43,7 @@ class EmailServiceTest {
                 .thenThrow(new RuntimeException("template quebrado"));
 
         assertThatThrownBy(() -> emailService.send("cliente@x.com", "assunto", "contract-status",
-                Map.of(), null, null, null))
+                Map.of(), null, null, null, null))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("template quebrado");
     }

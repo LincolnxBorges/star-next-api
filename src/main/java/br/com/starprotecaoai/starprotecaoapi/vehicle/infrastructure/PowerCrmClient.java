@@ -11,10 +11,19 @@ public class PowerCrmClient {
 
     private final RestClient restClient;
 
+    /**
+     * @param restClientBuilder o <b>bean</b> auto-configurado, nunca {@code RestClient.builder()}. É
+     *                          dele que vêm os timeouts de {@code spring.http.clients.*}. Aqui o
+     *                          argumento é mais forte que num job: o lookup de placa roda na thread de
+     *                          <b>request</b> do funil público de cotação — sem teto, uma PowerCRM
+     *                          lenta segura uma thread do Tomcat com o associado olhando para o
+     *                          spinner. O {@code HttpClientTimeoutArchitectureTest} trava a regra.
+     */
     public PowerCrmClient(
+            RestClient.Builder restClientBuilder,
             @Value("${app.powercrm.base-url:https://api.powercrm.com.br}") String baseUrl,
             @Value("${app.powercrm.api-key:}") String apiKey) {
-        this.restClient = RestClient.builder()
+        this.restClient = restClientBuilder
                 .baseUrl(baseUrl)
                 .defaultHeader("Authorization", "Bearer " + apiKey)
                 .build();

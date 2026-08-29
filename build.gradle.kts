@@ -41,9 +41,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-rest")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
-    implementation("com.resend:resend-java:4.2.0")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
+    // Declarado DIRETO, e não herdado por transitividade do Spring AI (anthropic-java-core), porque
+    // `spring.http.clients.imperative.factory=http-components` fixa a fábrica HTTP da aplicação nele:
+    // a escolha da stack de saída é nossa, não efeito colateral de uma dependência do módulo de IA.
+    implementation("org.apache.httpcomponents.client5:httpclient5")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")

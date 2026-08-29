@@ -787,12 +787,21 @@ o estrago por ciclo.
    desligado não gera linha**; link "Descadastrar" no rodapé + header `List-Unsubscribe`, servido por
    `GET/POST /api/v1/public/notificacoes/descadastrar/{token}` em dois passos; opt-in capturado no
    funil público e editável pelo painel. **A tela** continua fora — é o repositório do front.
-6. **`SELLER` no endpoint de histórico** — ver Fase 5.
-7. **Retenção/expurgo** — R3.
-8. **Cache do `NotificationContext`** — o saldo já é neutro: a Fase 2 remove o
+6. ~~**Timeout nos clientes HTTP**~~ — ✅ **FEITO (2026-08-29)**, na branch
+   `feat/timeouts-clientes-http`. Plano e registro de execução em
+   `2026-08-29-timeouts-clientes-http-plano-execucao.md`. Descoberta que muda o que está escrito
+   aqui: o SDK da Resend **tinha** os 10s do default do OkHttp; quem estava de fato sem teto era o
+   `WhatsAppCloudApiClient` — e, junto com ele, `PowerCrmClient` e `WdApiFipeClient`, no funil
+   público. O e-mail saiu do SDK para `RestClient`, o que também **apagou o regex de status** do
+   `NotificationDispatcher` (`resendStatus`): o status agora vem do protocolo. `batch-size` caiu de
+   50 para 25 porque, com teto por chamada, o pior caso do lote passou a ter que caber no lease —
+   senão a outra máquina reivindicaria as mesmas linhas e reenviaria.
+7. **`SELLER` no endpoint de histórico** — ver Fase 5.
+8. **Retenção/expurgo** — R3.
+9. **Cache do `NotificationContext`** — o saldo já é neutro: a Fase 2 remove o
    `tenantRepository.findById` que o `EmailService` fazia por e-mail. Otimizar antes de medir seria
    prematuro.
-9. **UI no `star-protecao-admin`** — hoje o front só toca notificação em
+10. **UI no `star-protecao-admin`** — hoje o front só toca notificação em
    `src/routes/unit/configuracoes/round-robin.page.tsx`. O endpoint da Fase 5 é o pré-requisito.
 
 ---
