@@ -9,8 +9,8 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -185,16 +185,16 @@ class ToolGatewayTest {
     // --- Stub de tool configurável ---
     static final class StubTool implements AiTool {
         private final AiToolSpec spec;
-        private final Function<EffectiveScope, Object> behavior;
+        private final Function<DataScope, Object> behavior;
         volatile boolean executed = false;
-        volatile EffectiveScope receivedScope;
+        volatile DataScope receivedScope;
 
-        StubTool(AiToolSpec spec, Function<EffectiveScope, Object> behavior) {
+        StubTool(AiToolSpec spec, Function<DataScope, Object> behavior) {
             this.spec = spec;
             this.behavior = behavior;
         }
 
-        static StubTool reading(Set<String> roles, Function<EffectiveScope, Object> behavior) {
+        static StubTool reading(Set<String> roles, Function<DataScope, Object> behavior) {
             return new StubTool(new AiToolSpec("stub", "desc", roles, Set.of(ScopeKind.UNIT, ScopeKind.TENANT),
                     ToolNature.READ, 8000, Duration.ofSeconds(5)), behavior);
         }
@@ -210,7 +210,7 @@ class ToolGatewayTest {
         }
 
         @Override
-        public Object execute(EffectiveScope scope, Object params) {
+        public Object execute(DataScope scope, Object params) {
             executed = true;
             receivedScope = scope;
             return behavior.apply(scope);

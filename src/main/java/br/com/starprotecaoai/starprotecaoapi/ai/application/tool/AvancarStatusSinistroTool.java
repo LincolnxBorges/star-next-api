@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
@@ -59,7 +59,7 @@ public class AvancarStatusSinistroTool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // acessa customer (LAZY) para o nome do associado no draft
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         AvancarStatusSinistroParams params = (AvancarStatusSinistroParams) paramsObj;
 
         UUID sinistroId;

@@ -14,7 +14,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.service.VehicleService;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.jpa.domain.Specification;
@@ -62,27 +62,28 @@ class QuotationServiceScopeTest {
     private final UUID quotationId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
     private final UUID tenantId = UUID.randomUUID();
+    private final UUID sellerId = UUID.randomUUID();
 
-    private CustomUserDetails user(String role) {
-        return new CustomUserDetails(userId, "u@x.com", "hash", tenantId, role, List.of(unitId), true, false);
+    /** O escopo já chega resolvido do DataScopeResolver — o service não resolve mais papel. */
+    private DataScope scope(String role) {
+        return "SELLER".equals(role)
+                ? DataScope.ofSeller(tenantId, unitId, sellerId)
+                : DataScope.ofUnit(tenantId, unitId);
     }
 
     @Test
     void sellerCannotUpdateAnotherSellersQuotation() {
-        Seller seller = mock(Seller.class);
-        when(seller.getId()).thenReturn(UUID.randomUUID());
-        when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(seller));
         // findOne com o spec escopado (inUnit + hasId + ownedBySeller) não acha nada
         when(quotationRepository.findOne(any(Specification.class)))
                 .thenReturn(Optional.empty());
 
         var req = new UpdateQuotationStatusRequest(QuotationStatus.APPROVED, null);
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, quotationId, req, user("SELLER")))
+        assertThatThrownBy(() -> service.updateStatus(quotationId, req, scope("SELLER")))
                 .isInstanceOf(EntityNotFoundException.class);
 
-        // prova que o ramo SELLER (ownedBySeller) foi exercido
-        verify(sellerRepository).findByUserIdAndTenantId(userId, tenantId);
+        // Resolver o vendedor deixou de ser trabalho do service (é do DataScopeResolver); o que este
+        // teste ainda prova é que a carga passa pelo spec escopado, e nunca por um finder sem vendedor.
         verify(quotationRepository).findOne(any(Specification.class));
         verify(quotationRepository, never()).findByIdAndUnitId(any(), any());
     }
@@ -94,7 +95,7 @@ class QuotationServiceScopeTest {
 
         var req = new UpdateQuotationStatusRequest(QuotationStatus.APPROVED, null);
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, quotationId, req, user("ADMIN")))
+        assertThatThrownBy(() -> service.updateStatus(quotationId, req, scope("ADMIN")))
                 .isInstanceOf(EntityNotFoundException.class);
 
         // ADMIN não resolve vendedor — não passa por ownedBySeller
@@ -109,7 +110,7 @@ class QuotationServiceScopeTest {
 
         var req = new UpdateQuotationStatusRequest(QuotationStatus.APPROVED, null);
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, quotationId, req, user("ADMIN")))
+        assertThatThrownBy(() -> service.updateStatus(quotationId, req, scope("ADMIN")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("expirada");
 

@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
@@ -64,7 +64,7 @@ public class OportunidadesTool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // acessa customer/vehicle (LAZY) de cada cotação
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         OportunidadesParams params = (OportunidadesParams) paramsObj;
         int withinDays = parseWithinDays(params.withinDays());
         ZoneId zone = ZoneId.of(businessZone);

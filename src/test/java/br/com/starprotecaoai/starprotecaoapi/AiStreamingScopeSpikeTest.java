@@ -7,8 +7,8 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.GatewayToolCallback;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantContextHolder;
 import org.junit.jupiter.api.AfterEach;
@@ -194,7 +194,7 @@ class AiStreamingScopeSpikeTest {
     static final class ProbeTool implements AiTool {
         private final AiToolSpec spec;
         volatile boolean executed;
-        volatile EffectiveScope seenScope;
+        volatile DataScope seenScope;
         volatile String seenThread;
         volatile UUID seenThreadLocalTenant;
 
@@ -221,7 +221,7 @@ class AiStreamingScopeSpikeTest {
         }
 
         @Override
-        public Object execute(EffectiveScope scope, Object params) {
+        public Object execute(DataScope scope, Object params) {
             executed = true;
             seenScope = scope;
             seenThread = Thread.currentThread().getName();

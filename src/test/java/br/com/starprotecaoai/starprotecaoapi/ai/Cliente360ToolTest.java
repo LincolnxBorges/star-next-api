@@ -3,8 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.Cliente360Params;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.Cliente360Result;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.Cliente360Tool;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
@@ -57,8 +57,8 @@ class Cliente360ToolTest {
                 sinistroRepository, financialPositionService);
     }
 
-    private EffectiveScope gestao() {
-        return new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
+    private DataScope gestao() {
+        return new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
     }
 
     private Customer customer(String name, String cpf) {
@@ -87,7 +87,7 @@ class Cliente360ToolTest {
                 .thenReturn(new PageImpl<>(List.of()));
         // A conta é do FinancialPositionService (testada lá); aqui o que importa é a PROJEÇÃO —
         // que a tool leve recebido/aReceber/vencido para os campos certos do payload do modelo.
-        when(financialPositionService.ofCustomer(eq(UNIT), any(UUID.class), eq(null))).thenReturn(
+        when(financialPositionService.ofCustomer(any(), any(UUID.class))).thenReturn(
                 new FinancialPosition(
                         new BigDecimal("300"), BigDecimal.ZERO, new BigDecimal("300"),
                         new BigDecimal("200"), new BigDecimal("120"),

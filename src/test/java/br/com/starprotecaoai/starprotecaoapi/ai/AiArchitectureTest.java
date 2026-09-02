@@ -3,7 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -78,7 +78,7 @@ class AiArchitectureTest {
 
     /**
      * Se o spec de uma tool admite {@code SELLER}, a tool PRECISA ler o vendedor do
-     * {@link EffectiveScope} para escopar suas queries.
+     * {@link DataScope} para escopar suas queries.
      *
      * <p>Três tools ({@code registrar_pagamento}, {@code avancar_status_sinistro},
      * {@code indice_de_sinistralidade}) carregam por {@code unitId} e não filtram por vendedor. Isso só é
@@ -88,9 +88,14 @@ class AiArchitectureTest {
      * lançamento ou sinistro da unidade inteira. O teste amarra as duas coisas: quem admite o papel
      * assume o filtro junto.
      *
-     * <p><b>É um tripwire, não prova de isolamento.</b> Exige que a tool leia o vendedor; não prova que o
-     * filtro esteja correto. A prova de vazamento-zero é do {@code AiToolIsolationTest}, que exercita a
-     * tool de ponta a ponta pelo gateway com dois tenants.
+     * <p>Ler o vendedor não é a única forma correta: uma tool que <b>entrega o {@link DataScope} inteiro</b>
+     * a um service (como {@code resumo_do_funil} e {@code saude_financeira} fazem) também não perdeu a
+     * dimensão do vendedor — quem escopa é o callee, que recebeu o recorte completo. As duas formas passam;
+     * o que a guarda proíbe é a tool que admite SELLER e simplesmente <i>ignora</i> o vendedor.
+     *
+     * <p><b>É um tripwire, não prova de isolamento.</b> Exige que a dimensão do vendedor não seja
+     * descartada; não prova que o filtro esteja correto. A prova de vazamento-zero é do
+     * {@code AiToolIsolationTest}, que exercita a tool de ponta a ponta pelo gateway com dois tenants.
      */
     @Test
     void toolQuePermiteSellerEscopaPeloVendedor() throws Exception {
@@ -117,7 +122,7 @@ class AiArchitectureTest {
                 continue;
             }
             admitemSeller++;
-            if (!leSellerDoEscopo(javaClass)) {
+            if (!leSellerDoEscopo(javaClass) && !repassaEscopoInteiro(javaClass)) {
                 semEscopoDeVendedor.add(spec.name());
             }
         }
@@ -129,8 +134,8 @@ class AiArchitectureTest {
                 .as("controle: nº de tools que admitem SELLER — se zerar, a guarda passou vazia")
                 .isPositive();
         assertThat(semEscopoDeVendedor)
-                .as("tools que admitem SELLER mas nunca leem o vendedor do EffectiveScope — "
-                        + "ou filtre pelo vendedor, ou tire SELLER do allowedRoles")
+                .as("tools que admitem SELLER mas descartam o vendedor — leia sellerId()/isSellerScoped(), "
+                        + "ou entregue o DataScope inteiro a um service, ou tire SELLER do allowedRoles")
                 .isEmpty();
     }
 
@@ -148,7 +153,15 @@ class AiArchitectureTest {
     /** true se a tool chama {@code sellerId()} ou {@code isSellerScoped()} no escopo que recebeu. */
     private static boolean leSellerDoEscopo(JavaClass javaClass) {
         return javaClass.getMethodCallsFromSelf().stream()
-                .anyMatch(call -> EffectiveScope.class.getName().equals(call.getTargetOwner().getName())
+                .anyMatch(call -> DataScope.class.getName().equals(call.getTargetOwner().getName())
                         && ACESSORES_DE_VENDEDOR.contains(call.getTarget().getName()));
+    }
+
+    /** true se a tool passa o {@link DataScope} adiante — o callee escopa com o recorte completo. */
+    private static boolean repassaEscopoInteiro(JavaClass javaClass) {
+        return javaClass.getMethodCallsFromSelf().stream()
+                .filter(call -> !DataScope.class.getName().equals(call.getTargetOwner().getName()))
+                .anyMatch(call -> call.getTarget().getRawParameterTypes().stream()
+                        .anyMatch(t -> DataScope.class.getName().equals(t.getName())));
     }
 }

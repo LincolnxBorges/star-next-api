@@ -41,7 +41,6 @@ class SinistroServiceDeleteDocumentTest {
                 mock(NumberSequenceRepository.class),
                 sinistroDocumentRepository,
                 mock(ContractRepository.class),
-                mock(SellerRepository.class),
                 Optional.empty(),
                 mock(ApplicationEventPublisher.class));
     }

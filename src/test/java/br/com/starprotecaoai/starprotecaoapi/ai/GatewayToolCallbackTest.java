@@ -12,8 +12,8 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolGateway;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ToolResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
@@ -164,7 +164,7 @@ class GatewayToolCallbackTest {
         }
 
         @Override
-        public Object execute(EffectiveScope scope, Object params) {
+        public Object execute(DataScope scope, Object params) {
             return "unused"; // o gateway é mockado; nunca chega aqui
         }
 

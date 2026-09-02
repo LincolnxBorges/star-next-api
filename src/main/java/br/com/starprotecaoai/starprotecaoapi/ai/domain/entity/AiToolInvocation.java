@@ -1,7 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.domain.entity;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;

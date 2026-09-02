@@ -3,8 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.AvancarStatusSinistroParams;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.AvancarStatusSinistroResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.AvancarStatusSinistroTool;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
@@ -38,8 +38,8 @@ class AvancarStatusSinistroToolTest {
         return new AvancarStatusSinistroTool(sinistroRepository);
     }
 
-    private EffectiveScope scope() {
-        return new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
+    private DataScope scope() {
+        return new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
     }
 
     /** Mock só do status — o suficiente para os ramos de recusa (não chegam a montar o draft). */

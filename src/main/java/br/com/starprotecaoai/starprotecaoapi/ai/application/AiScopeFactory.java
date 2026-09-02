@@ -1,11 +1,9 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.application;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
-import jakarta.persistence.EntityNotFoundException;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
@@ -14,19 +12,21 @@ import java.util.UUID;
 
 /**
  * Captura e VALIDA o {@link AiRequestScope} na thread do request — antes de abrir qualquer stream.
- * Reusa o mesmo {@code TenantAccessValidator} dos controllers (isolamento/RBAC não são herdados dos
- * services): a validação acontece aqui, uma vez, e o escopo congelado viaja explícito às tools.
+ *
+ * <p>É um <b>wrapper fino sobre o {@link DataScopeResolver}</b>: o recorte de dados de uma conversa é o
+ * mesmo do painel, e a IA não tem regra de escopo própria. O que sobra aqui é o que de fato é deste
+ * módulo — a recusa de {@code PLATFORM_ADMIN} (regra de produto da v1), o toggle tenant-wide, e a
+ * identidade que o gateway audita e o LLM jamais vê.
  *
  * <p>Note que esta classe NÃO toca {@code TenantContextHolder}/{@code SecurityContextHolder}
  * diretamente (o {@code ArchUnit} proíbe no pacote {@code ai..}); ela recebe o principal já resolvido
- * pelo Spring ({@code @AuthenticationPrincipal}) e delega a leitura do ThreadLocal ao validator shared.
+ * pelo Spring ({@code @AuthenticationPrincipal}) e delega a leitura do ThreadLocal ao resolver shared.
  */
 @Component
 @RequiredArgsConstructor
 public class AiScopeFactory {
 
-    private final TenantAccessValidator tenantAccessValidator;
-    private final SellerRepository sellerRepository;
+    private final DataScopeResolver dataScopeResolver;
 
     /**
      * @param user       principal autenticado do request
@@ -36,35 +36,22 @@ public class AiScopeFactory {
     public AiRequestScope capture(CustomUserDetails user, UUID unitId, boolean tenantWide) {
         UUID tenantId = user.getTenantId();
         if (user.isPlatformAdmin() || tenantId == null) {
-            // PLATFORM_ADMIN cruza tenants (validateUnitAccess dá early-return p/ ele) — não é persona de
-            // operadora. IA v1 atende só usuário de tenant. Gate pela flag, não só por tenantId null.
+            // PLATFORM_ADMIN cruza tenants (o validator dá early-return p/ ele) — não é persona de
+            // operadora. IA v1 atende só usuário de tenant. Regra de produto DESTE módulo: por isso
+            // ela mora aqui, e não no DataScopeResolver, que serve o painel inteiro.
             throw new AccessDeniedException("O assistente de IA exige um usuário vinculado a um tenant");
         }
-        String role = user.getRole();
-
-        ScopeKind scopeKind;
-        UUID resolvedUnitId;
-        if (tenantWide) {
-            tenantAccessValidator.validateTenantWideAccess(tenantId); // só OWNER/ADMIN passam
-            scopeKind = ScopeKind.TENANT;
-            resolvedUnitId = null;
-        } else {
-            if (unitId == null) {
-                throw new IllegalArgumentException("unitId é obrigatório para escopo de unidade");
-            }
-            tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-            scopeKind = ScopeKind.UNIT;
-            resolvedUnitId = unitId;
+        if (!tenantWide && unitId == null) {
+            throw new IllegalArgumentException("unitId é obrigatório para escopo de unidade");
         }
 
-        UUID sellerId = null;
-        if ("SELLER".equals(role)) {
-            // SELLER é adicionalmente restrito aos próprios registros — resolve o vendedor uma vez.
-            sellerId = sellerRepository.findByUserIdAndTenantId(user.getUserId(), tenantId)
-                    .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                    .getId();
-        }
+        // O recorte de dados é o MESMO do painel — a IA não tem uma regra de escopo própria.
+        DataScope data = tenantWide
+                ? dataScopeResolver.forTenantWide(tenantId, user)
+                : dataScopeResolver.forUnit(tenantId, unitId, user);
 
-        return new AiRequestScope(tenantId, resolvedUnitId, scopeKind, user.getUserId(), role, sellerId);
+        // O que é só da IA: a identidade, que o gateway audita e o LLM jamais vê.
+        return new AiRequestScope(data.tenantId(), data.unitId(), data.scopeKind(),
+                user.getUserId(), user.getRole(), data.sellerId());
     }
 }

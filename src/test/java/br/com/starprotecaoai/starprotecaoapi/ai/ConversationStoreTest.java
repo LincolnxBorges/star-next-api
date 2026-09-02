@@ -2,7 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ConversationStore;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 

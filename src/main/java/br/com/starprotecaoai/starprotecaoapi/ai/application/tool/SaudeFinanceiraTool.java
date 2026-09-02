@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialPositionService;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
@@ -63,14 +63,13 @@ public class SaudeFinanceiraTool implements AiTool {
     }
 
     @Override
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         SaudeFinanceiraParams params = (SaudeFinanceiraParams) paramsObj;
         AiPeriod period = AiPeriod.parse(params.period(), AiPeriod.MES);
         ZoneId zone = ZoneId.of(businessZone);
 
-        // O escopo já vem resolvido no EffectiveScope: sellerId null = a unidade inteira.
         FinancialPosition position = financialPositionService.ofUnit(
-                scope.unitId(), scope.sellerId(), new DateRange(period.start(zone), period.end(zone)));
+                scope, new DateRange(period.start(zone), period.end(zone)));
 
         return new SaudeFinanceiraResult(
                 period.label(),

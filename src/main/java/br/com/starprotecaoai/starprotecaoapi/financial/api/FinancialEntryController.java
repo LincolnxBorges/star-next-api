@@ -8,7 +8,9 @@ import br.com.starprotecaoai.starprotecaoapi.financial.application.service.Finan
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryType;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +40,7 @@ public class FinancialEntryController {
 
     private final FinancialEntryService financialEntryService;
     private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     /** Fuso de negócio usado para resolver a janela do mês corrente no summary quando não informado. */
     @Value("${app.business-zone:America/Sao_Paulo}")
@@ -67,9 +70,9 @@ public class FinancialEntryController {
             @RequestParam(required = false) UUID contractId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "dueDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
         return ResponseEntity.ok(
-                financialEntryService.list(unitId, status, type, direction, contractId, userDetails, pageable));
+                financialEntryService.list(status, type, direction, contractId, scope, pageable));
     }
 
     @GetMapping("/summary")
@@ -81,7 +84,7 @@ public class FinancialEntryController {
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
 
         ZoneId zone = ZoneId.of(businessZone);
         YearMonth now = YearMonth.now(zone);
@@ -91,7 +94,7 @@ public class FinancialEntryController {
         OffsetDateTime start = period.atDay(1).atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime end = period.plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
 
-        return ResponseEntity.ok(financialEntryService.summary(unitId, start, end, userDetails));
+        return ResponseEntity.ok(financialEntryService.summary(start, end, scope));
     }
 
     @GetMapping("/{entryId}")
@@ -102,8 +105,8 @@ public class FinancialEntryController {
             @PathVariable UUID unitId,
             @PathVariable UUID entryId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(financialEntryService.getById(unitId, entryId, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(financialEntryService.getById(entryId, scope));
     }
 
     @PutMapping("/{entryId}/status")

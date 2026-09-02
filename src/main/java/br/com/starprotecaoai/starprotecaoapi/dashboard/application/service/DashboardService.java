@@ -14,8 +14,8 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerGoal;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -46,23 +46,24 @@ public class DashboardService {
     @Value("${app.business-zone:America/Sao_Paulo}")
     private String businessZone;
 
-    public DashboardResponse getDashboard(UUID tenantId, UUID unitId, int month, int year, CustomUserDetails userDetails) {
+    public DashboardResponse getDashboard(DataScope scope, int month, int year) {
         // Janela meio-aberta [primeiro instante do mês, primeiro instante do mês seguinte) no fuso de negócio.
         // Evita perder registros do último segundo do mês e o descasamento de fuso com o default do controller.
         ZoneId zone = ZoneId.of(businessZone);
         OffsetDateTime periodStart = YearMonth.of(year, month).atDay(1).atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime periodEnd = YearMonth.of(year, month).plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
 
-        // SELLER só enxerga o próprio funil — todas as métricas são escopadas ao seu sellerId,
-        // em vez das agregações tenant/unit-wide (P1 da auditoria).
-        UUID sellerId = "SELLER".equals(userDetails.getRole()) ? resolveSellerId(userDetails) : null;
+        // SELLER só enxerga o próprio funil — o escopo já chega resolvido do DataScopeResolver.
+        UUID tenantId = scope.tenantId();
+        UUID unitId = scope.unitId();
+        UUID sellerId = scope.sellerId();
 
         OverviewStats overview = sellerId != null
                 ? buildSellerOverview(sellerId)
                 : buildOverview(tenantId, unitId);
         // Sem ternário: o encadeamento vendedor > unidade > operadora é do QuotationFunnelService.
         QuotationStats quotationStats = toQuotationStats(quotationFunnelService.inPeriod(
-                tenantId, unitId, sellerId, new DateRange(periodStart, periodEnd)));
+                scope, new DateRange(periodStart, periodEnd)));
         SinistroStats sinistroStats = sellerId != null
                 ? buildSellerSinistroStats(sellerId)
                 : buildSinistroStats(tenantId, unitId);
@@ -190,13 +191,6 @@ public class DashboardService {
         return bySeller;
     }
 
-    // --- Escopo por vendedor (dashboard de um SELLER) ---
-
-    private UUID resolveSellerId(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private OverviewStats buildSellerOverview(UUID sellerId) {
         long activeContracts = contractRepository.countBySellerIdAndStatus(sellerId, ContractStatus.ACTIVE);
