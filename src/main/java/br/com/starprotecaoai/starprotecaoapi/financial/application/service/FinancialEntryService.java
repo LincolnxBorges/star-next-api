@@ -11,6 +11,8 @@ import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.Financial
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialEntryResponse.ContractSummary;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
@@ -31,9 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -42,6 +42,7 @@ import java.util.UUID;
 public class FinancialEntryService {
 
     private final FinancialEntryRepository financialEntryRepository;
+    private final FinancialPositionService financialPositionService;
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final ContractRepository contractRepository;
@@ -100,62 +101,26 @@ public class FinancialEntryService {
         return financialEntryRepository.findAll(spec, pageable).map(this::toResponse);
     }
 
+    /**
+     * KPIs do painel. A aritmética mora no {@link FinancialPositionService} — aqui só se resolve o
+     * escopo do solicitante e se traduz a posição para o DTO da resposta HTTP.
+     */
     @Transactional(readOnly = true)
     public FinancialSummaryResponse summary(UUID unitId, OffsetDateTime start, OffsetDateTime end,
                                             CustomUserDetails userDetails) {
-        List<Object[]> rows = "SELLER".equals(userDetails.getRole())
-                ? financialEntryRepository.aggregateByUnitAndSeller(unitId, resolveSellerIdOrThrow(userDetails), start, end)
-                : financialEntryRepository.aggregateByUnit(unitId, start, end);
-
-        Map<FinancialEntryStatus, BigDecimal> statusMap = new EnumMap<>(FinancialEntryStatus.class);
-        Map<FinancialDirection, BigDecimal> directionMap = new EnumMap<>(FinancialDirection.class);
-        BigDecimal totalReceitas = BigDecimal.ZERO;
-        BigDecimal totalDespesas = BigDecimal.ZERO;
-        BigDecimal aReceber = BigDecimal.ZERO;
-        BigDecimal vencido = BigDecimal.ZERO;
-        long count = 0;
-
-        for (Object[] r : rows) {
-            FinancialEntryStatus status = (FinancialEntryStatus) r[0];
-            FinancialDirection direction = (FinancialDirection) r[1];
-            BigDecimal sum = toBigDecimal(r[2]);
-            count += ((Number) r[3]).longValue();
-
-            statusMap.merge(status, sum, BigDecimal::add);
-
-            // CANCELADO não entra nos totais de cabeçalho nem no breakdown por direção.
-            if (status == FinancialEntryStatus.CANCELADO) {
-                continue;
-            }
-            directionMap.merge(direction, sum, BigDecimal::add);
-
-            if (direction == FinancialDirection.RECEITA) {
-                if (status == FinancialEntryStatus.PAGO) {
-                    totalReceitas = totalReceitas.add(sum);
-                }
-                if (status == FinancialEntryStatus.PENDENTE || status == FinancialEntryStatus.VENCIDO) {
-                    aReceber = aReceber.add(sum);
-                }
-                if (status == FinancialEntryStatus.VENCIDO) {
-                    vencido = vencido.add(sum);
-                }
-            } else if (status == FinancialEntryStatus.PAGO) {
-                totalDespesas = totalDespesas.add(sum);
-            }
-        }
-
-        Map<String, BigDecimal> byStatus = new LinkedHashMap<>();
-        for (FinancialEntryStatus s : FinancialEntryStatus.values()) {
-            byStatus.put(s.name(), statusMap.getOrDefault(s, BigDecimal.ZERO));
-        }
-        Map<String, BigDecimal> byDirection = new LinkedHashMap<>();
-        for (FinancialDirection d : FinancialDirection.values()) {
-            byDirection.put(d.name(), directionMap.getOrDefault(d, BigDecimal.ZERO));
-        }
+        UUID sellerId = "SELLER".equals(userDetails.getRole()) ? resolveSellerIdOrThrow(userDetails) : null;
+        FinancialPosition position = financialPositionService.ofUnit(
+                unitId, sellerId, new DateRange(start, end));
 
         return new FinancialSummaryResponse(
-                totalReceitas, totalDespesas, totalReceitas.subtract(totalDespesas),
-                aReceber, vencido, byStatus, byDirection, count);
+                position.totalReceitas(),
+                position.totalDespesas(),
+                position.saldo(),
+                position.aReceber(),
+                position.vencido(),
+                namedKeys(FinancialEntryStatus.values(), position.byStatus()),
+                namedKeys(FinancialDirection.values(), position.byDirection()),
+                position.count());
     }
 
     @Transactional(readOnly = true)
@@ -233,15 +198,17 @@ public class FinancialEntryService {
         return (root, query, cb) -> cb.equal(root.get("direction"), direction);
     }
 
-    // coalesce(sum(...), 0) pode vir como BigDecimal ou como o literal inteiro 0 (grupo vazio) — normaliza.
-    private static BigDecimal toBigDecimal(Object value) {
-        if (value == null) {
-            return BigDecimal.ZERO;
+    /**
+     * Traduz um breakdown de chave-enum para o mapa de chave-String da resposta HTTP, iterando os
+     * valores do enum: o {@code LinkedHashMap} preserva essa ordem no JSON, que é a ordem que o painel
+     * já recebe hoje.
+     */
+    private static <E extends Enum<E>> Map<String, BigDecimal> namedKeys(E[] values, Map<E, BigDecimal> byKey) {
+        Map<String, BigDecimal> named = new LinkedHashMap<>();
+        for (E value : values) {
+            named.put(value.name(), byKey.getOrDefault(value, BigDecimal.ZERO));
         }
-        if (value instanceof BigDecimal bd) {
-            return bd;
-        }
-        return new BigDecimal(value.toString());
+        return named;
     }
 
     private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {

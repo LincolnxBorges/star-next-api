@@ -8,6 +8,8 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
@@ -27,7 +29,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,6 +52,7 @@ import static org.mockito.Mockito.when;
 class FinancialEntryServiceTest {
 
     @Mock private FinancialEntryRepository financialEntryRepository;
+    @Mock private FinancialPositionService financialPositionService;
     @Mock private TenantRepository tenantRepository;
     @Mock private UnitRepository unitRepository;
     @Mock private ContractRepository contractRepository;
@@ -271,61 +275,67 @@ class FinancialEntryServiceTest {
 
     // --- summary / KPIs ---
 
-    private Object[] aggRow(FinancialEntryStatus status, FinancialDirection direction, String amount, long count) {
-        return new Object[]{status, direction, new BigDecimal(amount), count};
-    }
-
     private CustomUserDetails userWithRole(String role) {
         CustomUserDetails details = mock(CustomUserDetails.class);
         when(details.getRole()).thenReturn(role);
         return details;
     }
 
+    /** Posição de exemplo; os números são os mesmos do FinancialPositionServiceTest. */
+    private FinancialPosition position() {
+        Map<FinancialEntryStatus, BigDecimal> byStatus = new EnumMap<>(FinancialEntryStatus.class);
+        byStatus.put(FinancialEntryStatus.PENDENTE, new BigDecimal("200.00"));
+        byStatus.put(FinancialEntryStatus.PAGO, new BigDecimal("1300.00"));
+        byStatus.put(FinancialEntryStatus.CANCELADO, new BigDecimal("999.00"));
+        byStatus.put(FinancialEntryStatus.VENCIDO, new BigDecimal("150.00"));
+
+        Map<FinancialDirection, BigDecimal> byDirection = new EnumMap<>(FinancialDirection.class);
+        byDirection.put(FinancialDirection.RECEITA, new BigDecimal("1350.00"));
+        byDirection.put(FinancialDirection.DESPESA, new BigDecimal("300.00"));
+
+        return new FinancialPosition(
+                new BigDecimal("1000.00"), new BigDecimal("300.00"), new BigDecimal("700.00"),
+                new BigDecimal("350.00"), new BigDecimal("150.00"), byStatus, byDirection, 6);
+    }
+
+    /*
+     * A aritmética saiu daqui para o FinancialPositionService e é testada lá, no
+     * FinancialPositionServiceTest. O que sobra deste lado é o que continua sendo trabalho deste
+     * service: resolver o escopo de quem pediu e projetar a posição no DTO da resposta HTTP.
+     */
+
     @Test
-    void summaryComputesHeadlineTotalsExcludingCancelled() {
+    void summaryPassesTheRequestedWindowAndProjectsThePosition() {
         OffsetDateTime start = OffsetDateTime.now().minusDays(30);
         OffsetDateTime end = OffsetDateTime.now();
-        when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of(
-                aggRow(FinancialEntryStatus.PAGO, FinancialDirection.RECEITA, "1000.00", 2),
-                aggRow(FinancialEntryStatus.PENDENTE, FinancialDirection.RECEITA, "200.00", 1),
-                aggRow(FinancialEntryStatus.VENCIDO, FinancialDirection.RECEITA, "150.00", 1),
-                aggRow(FinancialEntryStatus.PAGO, FinancialDirection.DESPESA, "300.00", 1),
-                aggRow(FinancialEntryStatus.CANCELADO, FinancialDirection.RECEITA, "999.00", 1)));
+        when(financialPositionService.ofUnit(eq(unitId), eq(null), any(DateRange.class)))
+                .thenReturn(position());
 
         FinancialSummaryResponse s = service.summary(unitId, start, end, userWithRole("ADMIN"));
+
+        ArgumentCaptor<DateRange> janela = ArgumentCaptor.forClass(DateRange.class);
+        verify(financialPositionService).ofUnit(eq(unitId), eq(null), janela.capture());
+        assertThat(janela.getValue().start()).isEqualTo(start);
+        assertThat(janela.getValue().end()).isEqualTo(end);
 
         assertThat(s.totalReceitas()).isEqualByComparingTo("1000.00");
         assertThat(s.totalDespesas()).isEqualByComparingTo("300.00");
         assertThat(s.saldo()).isEqualByComparingTo("700.00");
-        assertThat(s.aReceber()).isEqualByComparingTo("350.00");   // PENDENTE 200 + VENCIDO 150
+        assertThat(s.aReceber()).isEqualByComparingTo("350.00");
         assertThat(s.vencido()).isEqualByComparingTo("150.00");
         assertThat(s.count()).isEqualTo(6);
 
-        // byStatus inclui CANCELADO; PAGO soma receita + despesa
+        // Os breakdowns viram mapas de chave String, na ordem de declaração do enum — é o formato
+        // que o painel já recebe hoje, e o JSON preserva a ordem do LinkedHashMap.
+        assertThat(s.byStatus().keySet()).containsExactly("PENDENTE", "PAGO", "CANCELADO", "VENCIDO");
         assertThat(s.byStatus().get("PAGO")).isEqualByComparingTo("1300.00");
         assertThat(s.byStatus().get("CANCELADO")).isEqualByComparingTo("999.00");
-        // byDirection exclui CANCELADO
-        assertThat(s.byDirection().get("RECEITA")).isEqualByComparingTo("1350.00"); // 1000 + 200 + 150
-        assertThat(s.byDirection().get("DESPESA")).isEqualByComparingTo("300.00");
+        assertThat(s.byDirection().keySet()).containsExactly("RECEITA", "DESPESA");
+        assertThat(s.byDirection().get("RECEITA")).isEqualByComparingTo("1350.00");
     }
 
     @Test
-    void summaryFillsZerosWhenNoEntries() {
-        when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of());
-
-        FinancialSummaryResponse s = service.summary(unitId,
-                OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), userWithRole("MANAGER"));
-
-        assertThat(s.count()).isZero();
-        assertThat(s.saldo()).isEqualByComparingTo("0");
-        // todas as chaves de enum presentes, zeradas
-        assertThat(s.byStatus()).containsOnlyKeys("PENDENTE", "PAGO", "CANCELADO", "VENCIDO");
-        assertThat(s.byStatus().values()).allSatisfy(v -> assertThat(v).isEqualByComparingTo("0"));
-        assertThat(s.byDirection()).containsOnlyKeys("RECEITA", "DESPESA");
-    }
-
-    @Test
-    void summaryForSellerUsesSellerScopedQuery() {
+    void summaryForSellerResolvesTheSellerAndScopesToIt() {
         UUID userId = UUID.randomUUID();
         UUID sellerId = UUID.randomUUID();
         CustomUserDetails seller = mock(CustomUserDetails.class);
@@ -335,12 +345,11 @@ class FinancialEntryServiceTest {
         Seller sellerEntity = mock(Seller.class);
         when(sellerEntity.getId()).thenReturn(sellerId);
         when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(sellerEntity));
-        when(financialEntryRepository.aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any()))
-                .thenReturn(List.of());
+        when(financialPositionService.ofUnit(eq(unitId), eq(sellerId), any(DateRange.class)))
+                .thenReturn(position());
 
         service.summary(unitId, OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), seller);
 
-        verify(financialEntryRepository).aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any());
-        verify(financialEntryRepository, never()).aggregateByUnit(any(), any(), any());
+        verify(financialPositionService).ofUnit(eq(unitId), eq(sellerId), any(DateRange.class));
     }
 }

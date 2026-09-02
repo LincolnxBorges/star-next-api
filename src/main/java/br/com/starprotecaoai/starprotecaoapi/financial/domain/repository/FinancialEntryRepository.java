@@ -27,53 +27,63 @@ public interface FinancialEntryRepository extends JpaRepository<FinancialEntry, 
     @EntityGraph(attributePaths = "contract")
     Page<FinancialEntry> findAll(Specification<FinancialEntry> spec, Pageable pageable);
 
-    // Agregação para o summary/KPIs: uma linha [status, direction, sum(amount), count] por combinação.
-    // Janela de vencimento meio-aberta [start, end) como nas agregações de período do dashboard.
+    /*
+     * As quatro agregações abaixo devolvem FinancialAggregateRow — projeção tipada, não Object[].
+     * Quem transforma linha em total é o FinancialPositionService; aqui só se decide o RECORTE
+     * (unidade/associado × vendedor). Janela de vencimento meio-aberta [start, end), como nas
+     * agregações de período do dashboard.
+     */
+
+    // Agregação para o summary/KPIs do painel.
     @Query("""
-            select fe.status, fe.direction, coalesce(sum(fe.amount), 0), count(fe)
+            select new br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialAggregateRow(
+                fe.status, fe.direction, sum(fe.amount), count(fe))
             from FinancialEntry fe
             where fe.unit.id = :unitId and fe.dueDate >= :start and fe.dueDate < :end
             group by fe.status, fe.direction
             """)
-    List<Object[]> aggregateByUnit(@Param("unitId") UUID unitId,
-                                   @Param("start") OffsetDateTime start,
-                                   @Param("end") OffsetDateTime end);
+    List<FinancialAggregateRow> aggregateByUnit(@Param("unitId") UUID unitId,
+                                                @Param("start") OffsetDateTime start,
+                                                @Param("end") OffsetDateTime end);
 
     // Escopo SELLER: FinancialEntry não tem seller direto — restringe via contract.seller (igual ao ownedBySellerViaContract).
     @Query("""
-            select fe.status, fe.direction, coalesce(sum(fe.amount), 0), count(fe)
+            select new br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialAggregateRow(
+                fe.status, fe.direction, sum(fe.amount), count(fe))
             from FinancialEntry fe
             where fe.unit.id = :unitId and fe.contract.seller.id = :sellerId
               and fe.dueDate >= :start and fe.dueDate < :end
             group by fe.status, fe.direction
             """)
-    List<Object[]> aggregateByUnitAndSeller(@Param("unitId") UUID unitId,
-                                            @Param("sellerId") UUID sellerId,
-                                            @Param("start") OffsetDateTime start,
-                                            @Param("end") OffsetDateTime end);
+    List<FinancialAggregateRow> aggregateByUnitAndSeller(@Param("unitId") UUID unitId,
+                                                         @Param("sellerId") UUID sellerId,
+                                                         @Param("start") OffsetDateTime start,
+                                                         @Param("end") OffsetDateTime end);
 
-    // Posição financeira de UM associado (cliente_360): [status, direction, sum(amount)] por combinação, sem janela
-    // de período (é um retrato acumulado). Escopo via contract.customer/contract.seller (FinancialEntry não tem
-    // customer/seller direto), como o ownedBySellerViaContract.
+    // Posição financeira de UM associado (cliente_360), sem janela de período (é um retrato acumulado).
+    // Escopo via contract.customer/contract.seller (FinancialEntry não tem customer/seller direto),
+    // como o ownedBySellerViaContract.
     @Query("""
-            select fe.status, fe.direction, coalesce(sum(fe.amount), 0)
+            select new br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialAggregateRow(
+                fe.status, fe.direction, sum(fe.amount), count(fe))
             from FinancialEntry fe
             where fe.unit.id = :unitId and fe.contract.customer.id = :customerId
             group by fe.status, fe.direction
             """)
-    List<Object[]> aggregateByCustomer(@Param("unitId") UUID unitId,
-                                       @Param("customerId") UUID customerId);
+    List<FinancialAggregateRow> aggregateByCustomer(@Param("unitId") UUID unitId,
+                                                    @Param("customerId") UUID customerId);
 
     @Query("""
-            select fe.status, fe.direction, coalesce(sum(fe.amount), 0)
+            select new br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialAggregateRow(
+                fe.status, fe.direction, sum(fe.amount), count(fe))
             from FinancialEntry fe
             where fe.unit.id = :unitId and fe.contract.customer.id = :customerId
               and fe.contract.seller.id = :sellerId
             group by fe.status, fe.direction
             """)
-    List<Object[]> aggregateByCustomerAndSeller(@Param("unitId") UUID unitId,
-                                                @Param("customerId") UUID customerId,
-                                                @Param("sellerId") UUID sellerId);
+    List<FinancialAggregateRow> aggregateByCustomerAndSeller(@Param("unitId") UUID unitId,
+                                                             @Param("customerId") UUID customerId,
+                                                             @Param("sellerId") UUID sellerId);
 
     /**
      * Alvos de cobrança para o job de notificação: mensalidades a receber numa janela de vencimento.

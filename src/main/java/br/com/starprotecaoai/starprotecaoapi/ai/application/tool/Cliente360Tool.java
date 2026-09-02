@@ -9,9 +9,8 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialPositionService;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
@@ -25,7 +24,6 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -66,7 +64,7 @@ public class Cliente360Tool implements AiTool {
     private final QuotationRepository quotationRepository;
     private final ContractRepository contractRepository;
     private final SinistroRepository sinistroRepository;
-    private final FinancialEntryRepository financialEntryRepository;
+    private final FinancialPositionService financialPositionService;
 
     @Override
     public AiToolSpec spec() {
@@ -160,33 +158,19 @@ public class Cliente360Tool implements AiTool {
         return spec;
     }
 
-    /** Posição financeira acumulada do associado; mesma aritmética do summary (recebido/a receber/vencido). */
+    /**
+     * Posição financeira acumulada do associado, do {@code FinancialPositionService} — a mesma conta do
+     * painel, não uma cópia dela (era a terceira cópia da aritmética antes deste refactor).
+     *
+     * <p>Só o lado RECEITA atravessa: no retrato de um associado, "recebido/a receber/vencido" é o que
+     * ele deve à operadora. As despesas da unidade não são dele.
+     */
     private Cliente360Result.FinancialPosition financialPosition(EffectiveScope scope, java.util.UUID customerId) {
-        List<Object[]> rows = scope.isSellerScoped()
-                ? financialEntryRepository.aggregateByCustomerAndSeller(scope.unitId(), customerId, scope.sellerId())
-                : financialEntryRepository.aggregateByCustomer(scope.unitId(), customerId);
+        FinancialPosition position = financialPositionService.ofCustomer(
+                scope.unitId(), customerId, scope.sellerId());
 
-        BigDecimal recebido = BigDecimal.ZERO;
-        BigDecimal aReceber = BigDecimal.ZERO;
-        BigDecimal vencido = BigDecimal.ZERO;
-        for (Object[] row : rows) {
-            FinancialEntryStatus status = (FinancialEntryStatus) row[0];
-            FinancialDirection direction = (FinancialDirection) row[1];
-            BigDecimal sum = toBigDecimal(row[2]);
-            if (direction != FinancialDirection.RECEITA || status == FinancialEntryStatus.CANCELADO) {
-                continue;
-            }
-            if (status == FinancialEntryStatus.PAGO) {
-                recebido = recebido.add(sum);
-            }
-            if (status == FinancialEntryStatus.PENDENTE || status == FinancialEntryStatus.VENCIDO) {
-                aReceber = aReceber.add(sum);
-            }
-            if (status == FinancialEntryStatus.VENCIDO) {
-                vencido = vencido.add(sum);
-            }
-        }
-        return new Cliente360Result.FinancialPosition(recebido, aReceber, vencido);
+        return new Cliente360Result.FinancialPosition(
+                position.totalReceitas(), position.aReceber(), position.vencido());
     }
 
     private OffsetDateTime ultimaInteracao(Customer customer, List<Quotation> quotations,
@@ -197,12 +181,5 @@ public class Cliente360Tool implements AiTool {
         contracts.forEach(c -> dates.add(c.getCreatedAt()));
         sinistros.forEach(s -> dates.add(s.getCreatedAt()));
         return dates.stream().filter(java.util.Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
-    }
-
-    private static BigDecimal toBigDecimal(Object value) {
-        if (value instanceof BigDecimal bd) {
-            return bd;
-        }
-        return value == null ? BigDecimal.ZERO : new BigDecimal(value.toString());
     }
 }

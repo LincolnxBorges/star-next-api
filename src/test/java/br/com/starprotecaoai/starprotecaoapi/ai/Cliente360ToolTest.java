@@ -8,9 +8,10 @@ import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialPositionService;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
+import java.util.EnumMap;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -46,13 +48,13 @@ class Cliente360ToolTest {
     @Mock QuotationRepository quotationRepository;
     @Mock ContractRepository contractRepository;
     @Mock SinistroRepository sinistroRepository;
-    @Mock FinancialEntryRepository financialEntryRepository;
+    @Mock FinancialPositionService financialPositionService;
 
     private static final UUID UNIT = UUID.randomUUID();
 
     private Cliente360Tool tool() {
         return new Cliente360Tool(customerRepository, quotationRepository, contractRepository,
-                sinistroRepository, financialEntryRepository);
+                sinistroRepository, financialPositionService);
     }
 
     private EffectiveScope gestao() {
@@ -83,10 +85,14 @@ class Cliente360ToolTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(sinistroRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(financialEntryRepository.aggregateByCustomer(eq(UNIT), any(UUID.class))).thenReturn(List.of(
-                new Object[]{FinancialEntryStatus.PAGO, FinancialDirection.RECEITA, new BigDecimal("300")},
-                new Object[]{FinancialEntryStatus.VENCIDO, FinancialDirection.RECEITA, new BigDecimal("120")},
-                new Object[]{FinancialEntryStatus.PENDENTE, FinancialDirection.RECEITA, new BigDecimal("80")}));
+        // A conta é do FinancialPositionService (testada lá); aqui o que importa é a PROJEÇÃO —
+        // que a tool leve recebido/aReceber/vencido para os campos certos do payload do modelo.
+        when(financialPositionService.ofCustomer(eq(UNIT), any(UUID.class), eq(null))).thenReturn(
+                new FinancialPosition(
+                        new BigDecimal("300"), BigDecimal.ZERO, new BigDecimal("300"),
+                        new BigDecimal("200"), new BigDecimal("120"),
+                        new EnumMap<>(FinancialEntryStatus.class),
+                        new EnumMap<>(FinancialDirection.class), 3));
 
         Cliente360Result r = (Cliente360Result) tool().execute(gestao(), new Cliente360Params("João"));
 
