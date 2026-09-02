@@ -5,28 +5,31 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
+import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialPositionService;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.util.List;
 import java.util.Set;
 
 /**
- * Tool de LEITURA "como está o caixa?". Reuso das agregações escopadas do módulo financeiro
- * ({@code aggregateByUnit}/{@code aggregateByUnitAndSeller}) — a agregação é a query (escopo no WHERE),
- * nunca soma em memória sobre findAll. Replica a aritmética do {@code FinancialEntryService.summary}
- * (recebido = RECEITA+PAGO; a receber = RECEITA+PENDENTE/VENCIDO; vencido = RECEITA+VENCIDO; CANCELADO fora).
+ * Tool de LEITURA "como está o caixa?". A conta é do {@code FinancialPositionService} — a mesma que o
+ * painel usa, não uma cópia: até este refactor esta tool repetia a aritmética do
+ * {@code FinancialEntryService.summary}, e uma mudança na regra do painel deixaria a IA respondendo o
+ * valor antigo ao gestor.
+ *
+ * <p>A agregação continua sendo a query (escopo no WHERE), nunca soma em memória sobre findAll.
  *
  * <p>Escopo só por UNIDADE (o módulo financeiro não tem agregação tenant-wide — visão do tenant é P2).
- * SELLER vê só o que passa pelos seus contratos ({@code aggregateByUnitAndSeller} via contract.seller).
+ * SELLER vê só o que passa pelos seus contratos (via contract.seller).
+ *
+ * <p>O resultado da tool é projetado do {@code FinancialPosition} e <b>não</b> leva os breakdowns
+ * {@code byStatus}/{@code byDirection}: o payload que vai ao modelo tem contrato próprio e teto de
+ * tokens, e é decisão desta tool o que atravessa.
  */
 @Component
 @RequiredArgsConstructor
@@ -44,7 +47,7 @@ public class SaudeFinanceiraTool implements AiTool {
             4_000,
             Duration.ofSeconds(30));
 
-    private final FinancialEntryRepository financialEntryRepository;
+    private final FinancialPositionService financialPositionService;
 
     @Value("${app.business-zone:America/Sao_Paulo}")
     private String businessZone;
@@ -64,49 +67,17 @@ public class SaudeFinanceiraTool implements AiTool {
         SaudeFinanceiraParams params = (SaudeFinanceiraParams) paramsObj;
         AiPeriod period = AiPeriod.parse(params.period(), AiPeriod.MES);
         ZoneId zone = ZoneId.of(businessZone);
-        OffsetDateTime start = period.start(zone);
-        OffsetDateTime end = period.end(zone);
 
-        // Linhas [status, direction, sum(amount), count] já escopadas na query.
-        List<Object[]> rows = scope.isSellerScoped()
-                ? financialEntryRepository.aggregateByUnitAndSeller(scope.unitId(), scope.sellerId(), start, end)
-                : financialEntryRepository.aggregateByUnit(scope.unitId(), start, end);
+        // O escopo já vem resolvido no EffectiveScope: sellerId null = a unidade inteira.
+        FinancialPosition position = financialPositionService.ofUnit(
+                scope.unitId(), scope.sellerId(), new DateRange(period.start(zone), period.end(zone)));
 
-        BigDecimal totalReceitas = BigDecimal.ZERO;
-        BigDecimal totalDespesas = BigDecimal.ZERO;
-        BigDecimal aReceber = BigDecimal.ZERO;
-        BigDecimal vencido = BigDecimal.ZERO;
-
-        for (Object[] row : rows) {
-            FinancialEntryStatus status = (FinancialEntryStatus) row[0];
-            FinancialDirection direction = (FinancialDirection) row[1];
-            BigDecimal sum = toBigDecimal(row[2]);
-            if (status == FinancialEntryStatus.CANCELADO) {
-                continue;
-            }
-            if (direction == FinancialDirection.RECEITA) {
-                if (status == FinancialEntryStatus.PAGO) {
-                    totalReceitas = totalReceitas.add(sum);
-                }
-                if (status == FinancialEntryStatus.PENDENTE || status == FinancialEntryStatus.VENCIDO) {
-                    aReceber = aReceber.add(sum);
-                }
-                if (status == FinancialEntryStatus.VENCIDO) {
-                    vencido = vencido.add(sum);
-                }
-            } else if (direction == FinancialDirection.DESPESA && status == FinancialEntryStatus.PAGO) {
-                totalDespesas = totalDespesas.add(sum);
-            }
-        }
-
-        return new SaudeFinanceiraResult(period.label(), totalReceitas, totalDespesas,
-                totalReceitas.subtract(totalDespesas), aReceber, vencido);
-    }
-
-    private static BigDecimal toBigDecimal(Object value) {
-        if (value instanceof BigDecimal bd) {
-            return bd;
-        }
-        return value == null ? BigDecimal.ZERO : new BigDecimal(value.toString());
+        return new SaudeFinanceiraResult(
+                period.label(),
+                position.totalReceitas(),
+                position.totalDespesas(),
+                position.saldo(),
+                position.aReceber(),
+                position.vencido());
     }
 }
