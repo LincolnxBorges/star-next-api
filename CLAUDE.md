@@ -219,3 +219,20 @@ resolvido como exceção documentada. Adicionar `validateAccess` ali quebra o fu
 Fases 0, 1 e 2 estão **concluídas** (backend); o plano registra o que ficou diferente do previsto e as
 pendências. Entidades novas do módulo: `Lead` (contato capturado quando o veículo não pôde ser cotado,
 com máquina de estados própria) e os campos `source`/UTM em `Quotation` e `Lead`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues vivem no GitHub Issues do repo `LincolnxBorges/star-next-api`, operadas via CLI `gh`.
+See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Vocabulário canônico, sem renomeações: `needs-triage`, `needs-info`, `ready-for-agent`,
+`ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: um `CONTEXT.md` na raiz + ADRs em `docs/adr/` (criados sob demanda, não
+antecipadamente). See `docs/agents/domain.md`.
