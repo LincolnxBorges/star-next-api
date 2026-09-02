@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.financial.application.service;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
@@ -38,6 +39,7 @@ class FinancialPositionServiceTest {
 
     @InjectMocks private FinancialPositionService service;
 
+    private final UUID tenantId = UUID.randomUUID();
     private final UUID unitId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
@@ -61,7 +63,7 @@ class FinancialPositionServiceTest {
                 row(FinancialEntryStatus.PAGO, FinancialDirection.DESPESA, "300.00", 1),
                 row(FinancialEntryStatus.CANCELADO, FinancialDirection.RECEITA, "999.00", 1)));
 
-        FinancialPosition p = service.ofUnit(unitId, null, janela);
+        FinancialPosition p = service.ofUnit(unidade(), janela);
 
         assertThat(p.totalReceitas()).isEqualByComparingTo("1000.00");
         assertThat(p.totalDespesas()).isEqualByComparingTo("300.00");
@@ -81,7 +83,7 @@ class FinancialPositionServiceTest {
                 row(FinancialEntryStatus.PAGO, FinancialDirection.DESPESA, "300.00", 1),
                 row(FinancialEntryStatus.CANCELADO, FinancialDirection.RECEITA, "999.00", 1)));
 
-        FinancialPosition p = service.ofUnit(unitId, null, janela);
+        FinancialPosition p = service.ofUnit(unidade(), janela);
 
         // byStatus: PAGO soma receita + despesa; CANCELADO aparece
         assertThat(p.byStatus().get(FinancialEntryStatus.PAGO)).isEqualByComparingTo("1300.00");
@@ -95,7 +97,7 @@ class FinancialPositionServiceTest {
     void fillsEveryEnumKeyWithZeroWhenThereIsNothing() {
         when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of());
 
-        FinancialPosition p = service.ofUnit(unitId, null, janela);
+        FinancialPosition p = service.ofUnit(unidade(), janela);
 
         assertThat(p.count()).isZero();
         assertThat(p.saldo()).isEqualByComparingTo("0");
@@ -110,7 +112,7 @@ class FinancialPositionServiceTest {
         when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of(
                 row(FinancialEntryStatus.PENDENTE, FinancialDirection.DESPESA, "500.00", 1)));
 
-        FinancialPosition p = service.ofUnit(unitId, null, janela);
+        FinancialPosition p = service.ofUnit(unidade(), janela);
 
         // Despesa só entra no caixa quando PAGA; mas ela existe e aparece no breakdown por direção.
         assertThat(p.totalDespesas()).isEqualByComparingTo("0");
@@ -124,7 +126,7 @@ class FinancialPositionServiceTest {
     void unitWideUsesTheUnitQuery() {
         when(financialEntryRepository.aggregateByUnit(eq(unitId), any(), any())).thenReturn(List.of());
 
-        service.ofUnit(unitId, null, janela);
+        service.ofUnit(unidade(), janela);
 
         verify(financialEntryRepository).aggregateByUnit(eq(unitId), any(), any());
         verify(financialEntryRepository, never()).aggregateByUnitAndSeller(any(), any(), any(), any());
@@ -135,7 +137,7 @@ class FinancialPositionServiceTest {
         when(financialEntryRepository.aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any()))
                 .thenReturn(List.of());
 
-        service.ofUnit(unitId, sellerId, janela);
+        service.ofUnit(vendedor(), janela);
 
         verify(financialEntryRepository).aggregateByUnitAndSeller(eq(unitId), eq(sellerId), any(), any());
         verify(financialEntryRepository, never()).aggregateByUnit(any(), any(), any());
@@ -148,7 +150,7 @@ class FinancialPositionServiceTest {
                 row(FinancialEntryStatus.PENDENTE, FinancialDirection.RECEITA, "80.00", 1),
                 row(FinancialEntryStatus.VENCIDO, FinancialDirection.RECEITA, "120.00", 1)));
 
-        FinancialPosition p = service.ofCustomer(unitId, customerId, null);
+        FinancialPosition p = service.ofCustomer(unidade(), customerId);
 
         assertThat(p.totalReceitas()).isEqualByComparingTo("300.00");
         assertThat(p.aReceber()).isEqualByComparingTo("200.00"); // 80 pendente + 120 vencido
@@ -161,9 +163,17 @@ class FinancialPositionServiceTest {
         when(financialEntryRepository.aggregateByCustomerAndSeller(unitId, customerId, sellerId))
                 .thenReturn(List.of());
 
-        service.ofCustomer(unitId, customerId, sellerId);
+        service.ofCustomer(vendedor(), customerId);
 
         verify(financialEntryRepository).aggregateByCustomerAndSeller(unitId, customerId, sellerId);
         verify(financialEntryRepository, never()).aggregateByCustomer(any(), any());
+    }
+
+    private DataScope unidade() {
+        return DataScope.ofUnit(tenantId, unitId);
+    }
+
+    private DataScope vendedor() {
+        return DataScope.ofSeller(tenantId, unitId, sellerId);
     }
 }

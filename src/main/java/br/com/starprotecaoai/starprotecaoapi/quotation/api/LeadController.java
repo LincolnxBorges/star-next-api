@@ -4,8 +4,9 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.LeadRespo
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateLeadStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.LeadService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.LeadStatus;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -32,7 +33,7 @@ import java.util.UUID;
 public class LeadController {
 
     private final LeadService leadService;
-    private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -44,8 +45,8 @@ public class LeadController {
             @RequestParam(required = false) UUID sellerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(leadService.list(unitId, status, sellerId, userDetails, pageable));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(leadService.list(status, sellerId, scope, pageable));
     }
 
     @GetMapping("/{leadId}")
@@ -56,8 +57,8 @@ public class LeadController {
             @PathVariable UUID unitId,
             @PathVariable UUID leadId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(leadService.getById(unitId, leadId, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(leadService.getById(leadId, scope));
     }
 
     @PutMapping("/{leadId}/status")
@@ -71,7 +72,7 @@ public class LeadController {
             @PathVariable UUID leadId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @Valid @RequestBody UpdateLeadStatusRequest request) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(leadService.updateStatus(unitId, leadId, request, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(leadService.updateStatus(leadId, request, scope, userDetails.getUserId()));
     }
 }

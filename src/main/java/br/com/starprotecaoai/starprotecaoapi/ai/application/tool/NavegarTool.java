@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
@@ -72,7 +72,7 @@ public class NavegarTool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // acessa seller/customer (LAZY) para checar posse e montar rótulo
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         NavegarParams params = (NavegarParams) paramsObj;
         String target = params.target() == null ? "" : params.target().trim().toLowerCase();
         String ref = params.ref() == null ? "" : params.ref().trim();
@@ -92,7 +92,7 @@ public class NavegarTool implements AiTool {
         };
     }
 
-    private NavegarResult resolveContract(EffectiveScope scope, String ref) {
+    private NavegarResult resolveContract(DataScope scope, String ref) {
         UUID id = parseUuid(ref);
         Optional<Contract> found = id != null
                 ? contractRepository.findByIdAndUnitId(id, scope.unitId())
@@ -104,7 +104,7 @@ public class NavegarTool implements AiTool {
         return NavegarResult.resolved("contract", c.getId().toString(), "Contrato " + c.getContractNumber());
     }
 
-    private NavegarResult resolveQuotation(EffectiveScope scope, String ref) {
+    private NavegarResult resolveQuotation(DataScope scope, String ref) {
         UUID id = parseUuid(ref);
         if (id == null) {
             // Cotação não tem número humano; nome mapeia a várias. Redireciona para o caminho certo.
@@ -123,7 +123,7 @@ public class NavegarTool implements AiTool {
         return NavegarResult.resolved("quotation", q.getId().toString(), "Cotação de " + q.getCustomer().getName());
     }
 
-    private NavegarResult resolveSinistro(EffectiveScope scope, String ref) {
+    private NavegarResult resolveSinistro(DataScope scope, String ref) {
         UUID id = parseUuid(ref);
         Optional<Sinistro> found = id != null
                 ? sinistroRepository.findByIdAndUnitId(id, scope.unitId())
@@ -139,7 +139,7 @@ public class NavegarTool implements AiTool {
         return NavegarResult.resolved("sinistro", s.getId().toString(), "Sinistro " + s.getClaimNumber());
     }
 
-    private NavegarResult resolveCustomer(EffectiveScope scope, String ref) {
+    private NavegarResult resolveCustomer(DataScope scope, String ref) {
         UUID id = parseUuid(ref);
         if (id != null) {
             Optional<Customer> byId = customerRepository.findByIdAndUnitId(id, scope.unitId())
@@ -170,7 +170,7 @@ public class NavegarTool implements AiTool {
     }
 
     /** true quando o solicitante é SELLER e o registro NÃO é dele — trata como inexistente (não vaza existência). */
-    private static boolean outOfSellerScope(EffectiveScope scope, UUID ownerSellerId) {
+    private static boolean outOfSellerScope(DataScope scope, UUID ownerSellerId) {
         return scope.isSellerScoped() && !scope.sellerId().equals(ownerSellerId);
     }
 

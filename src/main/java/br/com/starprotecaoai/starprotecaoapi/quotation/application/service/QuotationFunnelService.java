@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -13,7 +14,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Responde "como está o funil de cotação?" — a única implementação dessa aritmética no projeto.
@@ -24,11 +24,11 @@ import java.util.UUID;
  * DashboardService". Só que espelhar não é herdar: quando a definição de conversão mudasse no painel, a
  * IA continuaria narrando a antiga, e é a IA que fala com o gestor.
  *
- * <p><b>O escopo chega resolvido.</b> Os parâmetros são soltos de propósito, e não um record de escopo
- * próprio — mesma decisão do {@code FinancialPositionService}: o
- * {@code docs/plans/2026-09-01-datascope-deduplicacao-design.md} vai criar o {@code DataScope} em
- * {@code shared} e deletar o {@code EffectiveScope} (decisão 9), e um terceiro record de escopo aqui
- * recriaria, no nível do tipo, a duplicação que aquele trabalho remove.
+ * <p><b>O escopo chega resolvido</b>, num {@link DataScope} montado na borda — pelo
+ * {@code DataScopeResolver} no caminho REST, pelo {@code AiScopeFactory} no caminho das tools. Este
+ * módulo não conhece {@code CustomUserDetails} nem {@code SellerRepository}: se conhecesse, seria
+ * inalcançável pelas tools, que rodam sem principal HTTP — e foi exatamente essa barreira que fez a
+ * aritmética ser copiada em vez de reusada.
  *
  * <p>Diferente do financeiro, aqui o funil <b>tem</b> visão consolidada da operadora: o painel de
  * OWNER/ADMIN sem unidade selecionada agrega o tenant inteiro, e a tool suporta {@code ScopeKind.TENANT}.
@@ -40,33 +40,30 @@ public class QuotationFunnelService {
     private final QuotationRepository quotationRepository;
 
     /**
-     * Funil do escopo mais estreito que os parâmetros descreverem: <b>vendedor &gt; unidade &gt;
+     * Funil do escopo mais estreito que o {@code scope} descrever: <b>vendedor &gt; unidade &gt;
      * operadora</b>. Era esse encadeamento que os dois callers reimplementavam.
      *
      * <p>A janela é sobre a <b>criação</b> da cotação ({@code createdAt}): o funil conta o que entrou no
      * período, não o que se moveu nele.
      *
-     * @param tenantId sempre obrigatório — mesmo nos ramos que não o usam na query, não saber o tenant
-     *                 de quem pergunta é bug de chamador, não "consulta sem escopo"
-     * @param unitId   unidade; {@code null} significa <b>a operadora inteira</b>
-     * @param sellerId vendedor já resolvido; quando presente, vence os demais — é o escopo do SELLER,
-     *                 que só enxerga o próprio funil
+     * @param scope  recorte de quem pergunta, já validado na borda
+     * @param janela período de criação das cotações
      */
     @Transactional(readOnly = true)
-    public QuotationFunnel inPeriod(UUID tenantId, UUID unitId, UUID sellerId, DateRange janela) {
-        Objects.requireNonNull(tenantId, "tenantId é obrigatório");
+    public QuotationFunnel inPeriod(DataScope scope, DateRange janela) {
+        Objects.requireNonNull(scope, "scope é obrigatório");
         Objects.requireNonNull(janela, "janela é obrigatória");
 
         List<QuotationStatusCount> rows;
-        if (sellerId != null) {
+        if (scope.isSellerScoped()) {
             rows = quotationRepository.countGroupedByStatusForSellerInPeriod(
-                    sellerId, janela.start(), janela.end());
-        } else if (unitId != null) {
+                    scope.sellerId(), janela.start(), janela.end());
+        } else if (scope.unitId() != null) {
             rows = quotationRepository.countGroupedByStatusForUnitInPeriod(
-                    unitId, janela.start(), janela.end());
+                    scope.unitId(), janela.start(), janela.end());
         } else {
             rows = quotationRepository.countGroupedByStatusForTenantInPeriod(
-                    tenantId, janela.start(), janela.end());
+                    scope.tenantId(), janela.start(), janela.end());
         }
 
         return accumulate(rows);

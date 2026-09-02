@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationFunnelService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
@@ -57,18 +57,14 @@ public class ResumoDoFunilTool implements AiTool {
     }
 
     @Override
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         ResumoDoFunilParams params = (ResumoDoFunilParams) paramsObj;
         AiPeriod period = AiPeriod.parse(params.period(), AiPeriod.SEMANA);
         ZoneId zone = ZoneId.of(businessZone);
 
-        // Em escopo TENANT o unitId é null por construção (AiRequestScope), e é assim que o service
-        // entende "a operadora inteira" — o ramo não precisa ser escrito aqui.
+        // O escopo atravessa inteiro: quem decide entre vendedor, unidade e operadora é o service.
         QuotationFunnel funnel = quotationFunnelService.inPeriod(
-                scope.tenantId(),
-                scope.unitId(),
-                scope.sellerId(),
-                new DateRange(period.start(zone), period.end(zone)));
+                scope, new DateRange(period.start(zone), period.end(zone)));
 
         return new FunnelResult(period.label(), funnel.total(), funnel.byStatusNames(), funnel.conversionRate());
     }

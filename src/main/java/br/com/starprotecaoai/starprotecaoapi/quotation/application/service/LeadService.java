@@ -15,9 +15,8 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.LeadStatusCh
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.LeadRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.RoundRobinService;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.VehicleResponse;
 import jakarta.persistence.EntityNotFoundException;
@@ -42,7 +41,6 @@ import java.util.UUID;
 public class LeadService {
 
     private final LeadRepository leadRepository;
-    private final SellerRepository sellerRepository;
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
@@ -137,13 +135,13 @@ public class LeadService {
     }
 
     @Transactional(readOnly = true)
-    public Page<LeadResponse> list(UUID unitId, LeadStatus status, UUID sellerId,
-                                   CustomUserDetails userDetails, Pageable pageable) {
-        Specification<Lead> spec = DataScopeSpecs.inUnit(unitId);
+    public Page<LeadResponse> list(LeadStatus status, UUID sellerId,
+                                   DataScope scope, Pageable pageable) {
+        Specification<Lead> spec = DataScopeSpecs.inUnit(scope.unitId());
 
         // SELLER só enxerga os próprios leads — o filtro explícito por sellerId não pode ampliar isso.
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(scope.sellerId()));
         } else if (sellerId != null) {
             spec = spec.and(DataScopeSpecs.ownedBySeller(sellerId));
         }
@@ -156,14 +154,14 @@ public class LeadService {
     }
 
     @Transactional(readOnly = true)
-    public LeadResponse getById(UUID unitId, UUID leadId, CustomUserDetails userDetails) {
-        return toResponse(findLeadScopedOrThrow(leadId, unitId, userDetails));
+    public LeadResponse getById(UUID leadId, DataScope scope) {
+        return toResponse(findLeadScopedOrThrow(leadId, scope));
     }
 
     @Transactional
-    public LeadResponse updateStatus(UUID unitId, UUID leadId,
-                                     UpdateLeadStatusRequest request, CustomUserDetails userDetails) {
-        Lead lead = findLeadScopedOrThrow(leadId, unitId, userDetails);
+    public LeadResponse updateStatus(UUID leadId,
+                                     UpdateLeadStatusRequest request, DataScope scope, UUID actorId) {
+        Lead lead = findLeadScopedOrThrow(leadId, scope);
 
         validateStatusTransition(lead.getStatus(), request.status());
 
@@ -200,7 +198,7 @@ public class LeadService {
                 seller != null ? seller.getUser().getPhone() : null,
                 seller != null && seller.isNotifyEmail(),
                 seller != null && seller.isNotifyWhatsapp(),
-                userDetails != null ? userDetails.getUserId() : null));
+                actorId));
 
         return toResponse(lead);
     }
@@ -236,23 +234,18 @@ public class LeadService {
      * registros, como em {@code QuotationService.findQuotationScopedOrThrow}. Impede que um vendedor
      * marque como convertido ou descarte o lead de outro vendedor da mesma unidade.
      */
-    private Lead findLeadScopedOrThrow(UUID leadId, UUID unitId, CustomUserDetails userDetails) {
-        Specification<Lead> spec = DataScopeSpecs.<Lead>inUnit(unitId)
+    private Lead findLeadScopedOrThrow(UUID leadId, DataScope scope) {
+        Specification<Lead> spec = DataScopeSpecs.<Lead>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(leadId));
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(scope.sellerId()));
         }
 
         return leadRepository.findOne(spec)
                 .orElseThrow(() -> new EntityNotFoundException("Lead not found"));
     }
 
-    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private LeadResponse toResponse(Lead lead) {
         Seller seller = lead.getSeller();

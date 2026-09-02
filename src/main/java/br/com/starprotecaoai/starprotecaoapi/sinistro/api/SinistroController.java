@@ -1,6 +1,8 @@
 package br.com.starprotecaoai.starprotecaoapi.sinistro.api;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
@@ -39,6 +41,7 @@ public class SinistroController {
 
     private final SinistroService sinistroService;
     private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -67,8 +70,8 @@ public class SinistroController {
             @RequestParam(required = false) SinistroType type,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(sinistroService.list(unitId, status, contractId, type, userDetails, pageable));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(sinistroService.list(status, contractId, type, scope, pageable));
     }
 
     @GetMapping("/{sinistroId}")
@@ -79,8 +82,8 @@ public class SinistroController {
             @PathVariable UUID unitId,
             @PathVariable UUID sinistroId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(sinistroService.getById(unitId, sinistroId, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(sinistroService.getById(sinistroId, scope));
     }
 
     @PutMapping("/{sinistroId}/status")
@@ -105,8 +108,8 @@ public class SinistroController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "description", required = false) String description,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(sinistroService.addDocument(unitId, sinistroId, file, description, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(sinistroService.addDocument(sinistroId, file, description, scope));
     }
 
     @GetMapping("/{sinistroId}/documents/{docId}/download")
@@ -118,9 +121,9 @@ public class SinistroController {
             @PathVariable UUID sinistroId,
             @PathVariable UUID docId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
 
-        DocumentDownload download = sinistroService.downloadDocument(unitId, sinistroId, docId, userDetails);
+        DocumentDownload download = sinistroService.downloadDocument(sinistroId, docId, scope);
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(download.contentType()))

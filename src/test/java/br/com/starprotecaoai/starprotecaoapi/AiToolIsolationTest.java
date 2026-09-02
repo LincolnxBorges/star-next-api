@@ -22,7 +22,7 @@ import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEnt
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiInvocationOutcome;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.repository.AiToolInvocationRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;

@@ -1,6 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.application;
 
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 
 /**
  * Uma tool do catálogo de IA. Implementações são {@code @Component}s stateless que delegam aos MESMOS
@@ -11,7 +11,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
  * <ul>
  *   <li>{@link #paramsType()} é um record SEM campo de identidade ({@code tenantId}/{@code unitId}/
  *       {@code sellerId}) — o gateway desserializa estrito e injeta o escopo por fora.</li>
- *   <li>{@link #execute} escopa TODA query pelo {@link EffectiveScope} recebido (WHERE com
+ *   <li>{@link #execute} escopa TODA query pelo {@link DataScope} recebido (WHERE com
  *       {@code sellerId}/{@code unitId}/{@code tenantId}); nunca {@code findById} puro, nunca soma em memória.</li>
  * </ul>
  */
@@ -28,5 +28,5 @@ public interface AiTool {
      * (instância de {@link #paramsType()}). Retorna um objeto serializável (o payload que o modelo narra).
      * Pode lançar — o gateway captura, audita ERROR e devolve recusa genérica (fail-closed).
      */
-    Object execute(EffectiveScope scope, Object params);
+    Object execute(DataScope scope, Object params);
 }

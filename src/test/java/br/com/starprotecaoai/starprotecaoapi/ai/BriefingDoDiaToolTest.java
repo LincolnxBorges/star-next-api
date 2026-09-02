@@ -11,8 +11,8 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.OportunidadesTo
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.ResumoDoFunilTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.SaudeFinanceiraResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.SaudeFinanceiraTool;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import org.junit.jupiter.api.Test;
@@ -72,7 +72,7 @@ class BriefingDoDiaToolTest {
         when(inadimplentesTool.execute(any(), any())).thenReturn(new InadimplentesResult(4, List.of()));
         when(sinistroRepository.countGroupedByStatusForUnit(UNIT)).thenReturn(sinistrosRows());
 
-        EffectiveScope gestao = new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
+        DataScope gestao = new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
         BriefingDoDiaResult r = (BriefingDoDiaResult) tool.execute(gestao, new BriefingDoDiaParams());
 
         assertThat(r.funil().total()).isEqualTo(10);
@@ -91,7 +91,7 @@ class BriefingDoDiaToolTest {
         stubLeituraBase();
         when(sinistroRepository.countGroupedByStatusForSellerViaContract(SELLER)).thenReturn(List.of());
 
-        EffectiveScope seller = new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, SELLER);
+        DataScope seller = new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, SELLER);
         BriefingDoDiaResult r = (BriefingDoDiaResult) tool.execute(seller, new BriefingDoDiaParams());
 
         assertThat(r.financeiro()).isNull();

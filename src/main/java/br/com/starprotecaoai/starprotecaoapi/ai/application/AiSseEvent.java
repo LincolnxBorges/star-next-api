@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * </ul>
  *
  * <p><b>Segurança:</b> o {@code payloadJson} é o resultado JÁ ESCOPADO da tool (rodou sob o
- * {@code EffectiveScope} do solicitante) — exatamente o dado que o modelo ia narrar, só que estruturado.
+ * {@code DataScope} do solicitante) — exatamente o dado que o modelo ia narrar, só que estruturado.
  * Nenhum dado novo é exposto; isto é transporte, não autorização.
  */
 public sealed interface AiSseEvent permits AiSseEvent.Token, AiSseEvent.Tool, AiSseEvent.Done {

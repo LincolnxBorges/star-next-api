@@ -3,8 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.IndiceSinistralidadeParams;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.IndiceSinistralidadeResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.IndiceSinistralidadeTool;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import org.junit.jupiter.api.Test;
@@ -40,8 +40,8 @@ class IndiceSinistralidadeToolTest {
         return tool;
     }
 
-    private EffectiveScope unitScope() {
-        return new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
+    private DataScope unitScope() {
+        return new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
     }
 
     @Test

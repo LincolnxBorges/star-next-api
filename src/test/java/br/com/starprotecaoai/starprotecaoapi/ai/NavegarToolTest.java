@@ -3,8 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.NavegarParams;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.NavegarResult;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.tool.NavegarTool;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
@@ -49,12 +49,12 @@ class NavegarToolTest {
         return new NavegarTool(contractRepository, quotationRepository, sinistroRepository, customerRepository);
     }
 
-    private EffectiveScope gestao() {
-        return new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
+    private DataScope gestao() {
+        return new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, null);
     }
 
-    private EffectiveScope seller() {
-        return new EffectiveScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, SELLER);
+    private DataScope seller() {
+        return new DataScope(UUID.randomUUID(), UNIT, ScopeKind.UNIT, SELLER);
     }
 
     private Contract contract(String number, UUID ownerSellerId) {

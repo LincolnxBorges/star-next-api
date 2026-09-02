@@ -1,6 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.application;
 
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 
 import java.time.Duration;
