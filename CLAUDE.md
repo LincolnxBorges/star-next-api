@@ -189,6 +189,10 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
 
 ## Vocabulário
 
+> O glossário conceitual — o que cada termo **significa**, e qual palavra vale quando duas disputam o
+> mesmo conceito — está no `CONTEXT.md` da raiz. A lista abaixo é o mapa **termo → classe**, para
+> navegar no código.
+
 - **Star Next** = nome atual da empresa (o pacote/DB `starprotecao`/`star_protecao` é legado de simulação — não renomear).
 - **Associado / Protegido** = cliente final (B2C) = entidade `Customer`.
 - **Operadora / Associação** = cliente B2B = `Tenant`. **Unit** = filial/unidade regional.
