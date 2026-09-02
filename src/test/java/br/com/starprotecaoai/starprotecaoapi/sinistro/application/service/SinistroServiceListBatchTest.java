@@ -5,7 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.Contract
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.NumberSequenceRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.SinistroResponse;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.Sinistro;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.entity.SinistroDocument;
@@ -45,15 +45,13 @@ class SinistroServiceListBatchTest {
             mock(NumberSequenceRepository.class),
             sinistroDocumentRepository,
             mock(ContractRepository.class),
-            mock(SellerRepository.class),
             Optional.empty(),
             mock(ApplicationEventPublisher.class));
 
     private final UUID unitId = UUID.randomUUID();
 
-    private CustomUserDetails admin() {
-        return new CustomUserDetails(UUID.randomUUID(), "a@x.com", "hash", UUID.randomUUID(),
-                "ADMIN", List.of(), true, false);
+    private DataScope admin() {
+        return DataScope.ofUnit(UUID.randomUUID(), unitId);
     }
 
     private Sinistro mockSinistro(UUID id) {
@@ -87,7 +85,7 @@ class SinistroServiceListBatchTest {
         when(sinistroRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
         when(sinistroDocumentRepository.findAllBySinistroIdIn(any())).thenReturn(List.of(doc1));
 
-        Page<SinistroResponse> result = service.list(unitId, null, null, null, admin(), Pageable.unpaged());
+        Page<SinistroResponse> result = service.list(null, null, null, admin(), Pageable.unpaged());
 
         // Uma única query em lote; nunca a versão por-sinistro.
         verify(sinistroDocumentRepository, times(1)).findAllBySinistroIdIn(any());

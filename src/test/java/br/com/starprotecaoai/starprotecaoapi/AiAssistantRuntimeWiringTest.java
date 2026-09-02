@@ -4,7 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.ai.infrastructure.SpringAiAssistantRuntime;
 import org.junit.jupiter.api.Test;

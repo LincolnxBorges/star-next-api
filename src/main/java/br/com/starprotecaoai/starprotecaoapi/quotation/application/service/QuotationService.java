@@ -27,7 +27,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.shared.util.VehicleDescriptions;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.application.dto.CreateVehicleData;
@@ -172,12 +172,12 @@ public class QuotationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QuotationResponse> list(UUID unitId, QuotationStatus status, UUID sellerId,
-                                         CustomUserDetails userDetails, Pageable pageable) {
-        Specification<Quotation> spec = DataScopeSpecs.inUnit(unitId);
+    public Page<QuotationResponse> list(QuotationStatus status, UUID sellerId,
+                                         DataScope scope, Pageable pageable) {
+        Specification<Quotation> spec = DataScopeSpecs.inUnit(scope.unitId());
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            UUID resolvedSellerId = resolveSellerIdOrThrow(userDetails);
+        if (scope.isSellerScoped()) {
+            UUID resolvedSellerId = scope.sellerId();
             spec = spec.and(DataScopeSpecs.ownedBySeller(resolvedSellerId));
         } else if (sellerId != null) {
             spec = spec.and(DataScopeSpecs.ownedBySeller(sellerId));
@@ -191,14 +191,14 @@ public class QuotationService {
     }
 
     @Transactional(readOnly = true)
-    public QuotationResponse getById(UUID unitId, UUID quotationId, CustomUserDetails userDetails) {
-        return toResponse(findQuotationScopedOrThrow(quotationId, unitId, userDetails));
+    public QuotationResponse getById(UUID quotationId, DataScope scope) {
+        return toResponse(findQuotationScopedOrThrow(quotationId, scope));
     }
 
     @Transactional
-    public QuotationResponse updateStatus(UUID unitId, UUID quotationId,
-                                          UpdateQuotationStatusRequest request, CustomUserDetails userDetails) {
-        Quotation quotation = findQuotationScopedOrThrow(quotationId, unitId, userDetails);
+    public QuotationResponse updateStatus(UUID quotationId,
+                                          UpdateQuotationStatusRequest request, DataScope scope) {
+        Quotation quotation = findQuotationScopedOrThrow(quotationId, scope);
 
         // Cotação vencida não pode avançar (aprovar/converter): o preço foi calculado sobre um FIPE que
         // pode estar defasado (regra de negócio: expira em 7 dias). Rejeitar/manter status é permitido.
@@ -269,11 +269,6 @@ public class QuotationService {
         }
     }
 
-    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private Quotation findQuotationOrThrow(UUID quotationId, UUID unitId) {
         return quotationRepository.findByIdAndUnitId(quotationId, unitId)
@@ -285,12 +280,12 @@ public class QuotationService {
      * registros (`ownedBySeller`), como em {@code getById}. Impede que um SELLER
      * aprove/rejeite/converta cotação de outro vendedor da mesma unidade.
      */
-    private Quotation findQuotationScopedOrThrow(UUID quotationId, UUID unitId, CustomUserDetails userDetails) {
-        Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(unitId)
+    private Quotation findQuotationScopedOrThrow(UUID quotationId, DataScope scope) {
+        Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(quotationId));
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(scope.sellerId()));
         }
 
         return quotationRepository.findOne(spec)

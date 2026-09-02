@@ -19,8 +19,7 @@ import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEnt
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryType;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -46,7 +45,6 @@ public class FinancialEntryService {
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final ContractRepository contractRepository;
-    private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
@@ -76,13 +74,13 @@ public class FinancialEntryService {
     }
 
     @Transactional(readOnly = true)
-    public Page<FinancialEntryResponse> list(UUID unitId, FinancialEntryStatus status, FinancialEntryType type,
+    public Page<FinancialEntryResponse> list(FinancialEntryStatus status, FinancialEntryType type,
                                               FinancialDirection direction, UUID contractId,
-                                              CustomUserDetails userDetails, Pageable pageable) {
-        Specification<FinancialEntry> spec = DataScopeSpecs.inUnit(unitId);
+                                              DataScope scope, Pageable pageable) {
+        Specification<FinancialEntry> spec = DataScopeSpecs.inUnit(scope.unitId());
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(scope.sellerId()));
         }
 
         if (status != null) {
@@ -106,11 +104,8 @@ public class FinancialEntryService {
      * escopo do solicitante e se traduz a posição para o DTO da resposta HTTP.
      */
     @Transactional(readOnly = true)
-    public FinancialSummaryResponse summary(UUID unitId, OffsetDateTime start, OffsetDateTime end,
-                                            CustomUserDetails userDetails) {
-        UUID sellerId = "SELLER".equals(userDetails.getRole()) ? resolveSellerIdOrThrow(userDetails) : null;
-        FinancialPosition position = financialPositionService.ofUnit(
-                unitId, sellerId, new DateRange(start, end));
+    public FinancialSummaryResponse summary(OffsetDateTime start, OffsetDateTime end, DataScope scope) {
+        FinancialPosition position = financialPositionService.ofUnit(scope, new DateRange(start, end));
 
         return new FinancialSummaryResponse(
                 position.totalReceitas(),
@@ -124,12 +119,12 @@ public class FinancialEntryService {
     }
 
     @Transactional(readOnly = true)
-    public FinancialEntryResponse getById(UUID unitId, UUID entryId, CustomUserDetails userDetails) {
-        Specification<FinancialEntry> spec = DataScopeSpecs.<FinancialEntry>inUnit(unitId)
+    public FinancialEntryResponse getById(UUID entryId, DataScope scope) {
+        Specification<FinancialEntry> spec = DataScopeSpecs.<FinancialEntry>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(entryId));
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(scope.sellerId()));
         }
 
         FinancialEntry entry = financialEntryRepository.findOne(spec)
@@ -211,11 +206,6 @@ public class FinancialEntryService {
         return named;
     }
 
-    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private FinancialEntry findEntryOrThrow(UUID entryId, UUID unitId) {
         return financialEntryRepository.findByIdAndUnitId(entryId, unitId)

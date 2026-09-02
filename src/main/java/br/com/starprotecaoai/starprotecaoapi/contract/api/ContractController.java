@@ -4,7 +4,9 @@ import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.ContractRe
 import br.com.starprotecaoai.starprotecaoapi.contract.application.dto.UpdateContractStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.contract.application.service.ContractService;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +31,7 @@ public class ContractController {
 
     private final ContractService contractService;
     private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -40,8 +43,8 @@ public class ContractController {
             @RequestParam(required = false) UUID customerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(contractService.list(unitId, status, customerId, userDetails, pageable));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(contractService.list(status, customerId, scope, pageable));
     }
 
     @GetMapping("/{contractId}")
@@ -52,8 +55,8 @@ public class ContractController {
             @PathVariable UUID unitId,
             @PathVariable UUID contractId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(contractService.getById(unitId, contractId, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(contractService.getById(contractId, scope));
     }
 
     @PutMapping("/{contractId}/status")

@@ -18,9 +18,8 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.LeadRep
 import br.com.starprotecaoai.starprotecaoapi.seller.application.service.RoundRobinService;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleLookupError;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
@@ -53,7 +52,6 @@ import static org.mockito.Mockito.*;
 class LeadServiceTest {
 
     @Mock private LeadRepository leadRepository;
-    @Mock private SellerRepository sellerRepository;
     @Mock private TenantRepository tenantRepository;
     @Mock private UnitRepository unitRepository;
     @Mock private SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
@@ -65,10 +63,11 @@ class LeadServiceTest {
     private final UUID unitId = UUID.randomUUID();
     private final UUID leadId = UUID.randomUUID();
     private final UUID tenantId = UUID.randomUUID();
+    private final UUID sellerId = UUID.randomUUID();
+    private final UUID actorId = UUID.randomUUID();
 
-    private CustomUserDetails manager() {
-        return new CustomUserDetails(UUID.randomUUID(), "gestor@example.com", "",
-                tenantId, "MANAGER", List.of(unitId), true, false);
+    private DataScope manager() {
+        return DataScope.ofUnit(tenantId, unitId);
     }
 
     /** {@code BaseEntity} não expõe {@code setId} (só {@code @Getter}) — daí a reflexão. */
@@ -170,8 +169,8 @@ class LeadServiceTest {
     void allowedTransitions(LeadStatus from, LeadStatus to) {
         stubLead(from);
 
-        var response = service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(to, "motivo qualquer"), manager());
+        var response = service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(to, "motivo qualquer"), manager(), actorId);
 
         assertThat(response.status()).isEqualTo(to);
     }
@@ -187,8 +186,8 @@ class LeadServiceTest {
     void terminalAndBackwardTransitionsAreRejected(LeadStatus from, LeadStatus to) {
         stubLead(from);
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(to, "motivo"), manager()))
+        assertThatThrownBy(() -> service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(to, "motivo"), manager(), actorId))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid status transition");
 
@@ -199,8 +198,8 @@ class LeadServiceTest {
     void discardWithoutReasonIsRejected() {
         stubLead(LeadStatus.NOVO);
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(LeadStatus.DESCARTADO, "   "), manager()))
+        assertThatThrownBy(() -> service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(LeadStatus.DESCARTADO, "   "), manager(), actorId))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Motivo do descarte");
 
@@ -211,8 +210,8 @@ class LeadServiceTest {
     void discardStoresTheReason() {
         stubLead(LeadStatus.EM_CONTATO);
 
-        var response = service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(LeadStatus.DESCARTADO, "Já tem proteção"), manager());
+        var response = service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(LeadStatus.DESCARTADO, "Já tem proteção"), manager(), actorId);
 
         assertThat(response.status()).isEqualTo(LeadStatus.DESCARTADO);
         assertThat(response.discardReason()).isEqualTo("Já tem proteção");
@@ -223,8 +222,8 @@ class LeadServiceTest {
     void publishesEventWithOldAndNewStatus() {
         stubLead(LeadStatus.NOVO);
 
-        service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), manager());
+        service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), manager(), actorId);
 
         ArgumentCaptor<LeadStatusChangedEvent> captor =
                 ArgumentCaptor.forClass(LeadStatusChangedEvent.class);
@@ -268,8 +267,8 @@ class LeadServiceTest {
         when(leadRepository.findOne(ArgumentMatchers.<Specification<Lead>>any())).thenReturn(Optional.of(lead));
         lenient().when(leadRepository.save(any(Lead.class))).thenAnswer(i -> i.getArgument(0));
 
-        CustomUserDetails actor = manager();
-        service.updateStatus(unitId, leadId, new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), actor);
+        service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), manager(), actorId);
 
         ArgumentCaptor<LeadStatusChangedEvent> captor =
                 ArgumentCaptor.forClass(LeadStatusChangedEvent.class);
@@ -283,7 +282,7 @@ class LeadServiceTest {
         assertThat(event.sellerPhone()).isEqualTo("11988887777");
         assertThat(event.sellerNotifyEmail()).isTrue();
         assertThat(event.sellerNotifyWhatsapp()).isFalse();
-        assertThat(event.actorUserId()).isEqualTo(actor.getUserId());
+        assertThat(event.actorUserId()).isEqualTo(actorId);
     }
 
     /** Lead fora do escopo da unidade (ou de outro vendedor, para SELLER) não é carregado. */
@@ -292,8 +291,8 @@ class LeadServiceTest {
         when(leadRepository.findOne(ArgumentMatchers.<Specification<Lead>>any()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.updateStatus(unitId, leadId,
-                new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), manager()))
+        assertThatThrownBy(() -> service.updateStatus(leadId,
+                new UpdateLeadStatusRequest(LeadStatus.EM_CONTATO, null), manager(), actorId))
                 .isInstanceOf(EntityNotFoundException.class);
 
         verify(leadRepository, never()).save(any());

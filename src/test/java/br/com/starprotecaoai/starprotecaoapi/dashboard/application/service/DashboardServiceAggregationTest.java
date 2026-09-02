@@ -9,6 +9,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationSta
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationFunnelService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
@@ -65,21 +66,17 @@ class DashboardServiceAggregationTest {
     void setUp() {
         ReflectionTestUtils.setField(service, "businessZone", "America/Sao_Paulo");
         // O funil é do QuotationFunnelService (e testado lá); aqui ele só não pode devolver null.
-        lenient().when(quotationFunnelService.inPeriod(any(), any(), any(), any()))
+        lenient().when(quotationFunnelService.inPeriod(any(), any()))
                 .thenReturn(new QuotationFunnel(0L, new EnumMap<>(QuotationStatus.class), 0.0));
-    }
-
-    private CustomUserDetails admin() {
-        return new CustomUserDetails(userId, "a@x.com", "hash", tenantId, "ADMIN", List.of(), true, false);
     }
 
     @Test
     void periodBoundsAreHalfOpenInBusinessZone() {
         ArgumentCaptor<DateRange> janela = ArgumentCaptor.forClass(DateRange.class);
 
-        service.getDashboard(tenantId, null, 7, 2026, admin());
+        service.getDashboard(DataScope.ofTenant(tenantId), 7, 2026);
 
-        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(null), janela.capture());
+        verify(quotationFunnelService).inPeriod(eq(DataScope.ofTenant(tenantId)), janela.capture());
 
         // América/São_Paulo = -03:00; janela [1º de julho, 1º de agosto) — meio-aberta.
         assertTrue(janela.getValue().start().isEqual(OffsetDateTime.parse("2026-07-01T00:00:00-03:00")),
@@ -103,7 +100,7 @@ class DashboardServiceAggregationTest {
                         new Object[]{sellerId, QuotationStatus.CONVERTED, 3L},
                         new Object[]{sellerId, QuotationStatus.PENDING, 1L}));
 
-        DashboardResponse resp = service.getDashboard(tenantId, null, 7, 2026, admin());
+        DashboardResponse resp = service.getDashboard(DataScope.ofTenant(tenantId), 7, 2026);
 
         assertEquals(1, resp.sellers().size());
         SellerPerformance p = resp.sellers().getFirst();
@@ -121,7 +118,7 @@ class DashboardServiceAggregationTest {
                         new Object[]{SinistroStatus.EM_ANALISE, 1L},
                         new Object[]{SinistroStatus.PAGO, 5L}));
 
-        DashboardResponse resp = service.getDashboard(tenantId, null, 7, 2026, admin());
+        DashboardResponse resp = service.getDashboard(DataScope.ofTenant(tenantId), 7, 2026);
 
         Map<String, Long> byStatus = resp.sinistros().byStatus();
         assertEquals(5, byStatus.size());

@@ -6,7 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiScopeFactory;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;

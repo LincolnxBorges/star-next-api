@@ -10,7 +10,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.Quotati
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,34 +48,27 @@ class DashboardServiceSellerScopeTest {
     @InjectMocks DashboardService service;
 
     private final UUID tenantId = UUID.randomUUID();
+    private final UUID unitId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "businessZone", "America/Sao_Paulo");
-        lenient().when(quotationFunnelService.inPeriod(any(), any(), any(), any()))
+        lenient().when(quotationFunnelService.inPeriod(any(), any()))
                 .thenReturn(new QuotationFunnel(0L, new java.util.EnumMap<>(QuotationStatus.class), 0.0));
-    }
-
-    private CustomUserDetails user(String role) {
-        return new CustomUserDetails(userId, "u@x.com", "hash", tenantId, role, List.of(), true, false);
     }
 
     @Test
     void sellerDashboardIsScopedToOwnSeller() {
-        Seller seller = mock(Seller.class);
-        when(seller.getId()).thenReturn(sellerId);
-        when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(seller));
-
-        service.getDashboard(tenantId, null, 7, 2026, user("SELLER"));
+        service.getDashboard(DataScope.ofSeller(tenantId, unitId, sellerId), 7, 2026);
 
         // usa as agregações escopadas por vendedor
         verify(contractRepository).countBySellerIdAndStatus(sellerId, ContractStatus.ACTIVE);
         verify(quotationRepository).countDistinctCustomersBySellerId(sellerId);
         verify(sinistroRepository, atLeastOnce()).countBySellerViaContractAndStatus(eq(sellerId), any());
         // O dashboard responde por PASSAR o vendedor; escolher a query é do QuotationFunnelService.
-        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(sellerId), any());
+        verify(quotationFunnelService).inPeriod(eq(DataScope.ofSeller(tenantId, unitId, sellerId)), any());
 
         // nunca toca nas agregações tenant-wide
         verify(contractRepository, never()).countByTenantIdAndStatus(any(), any());
@@ -85,14 +78,14 @@ class DashboardServiceSellerScopeTest {
 
     @Test
     void adminDashboardUsesTenantWideAggregates() {
-        service.getDashboard(tenantId, null, 7, 2026, user("ADMIN"));
+        service.getDashboard(DataScope.ofTenant(tenantId), 7, 2026);
 
-        // ADMIN não resolve vendedor
+        // Resolver vendedor deixou de ser trabalho do service — é do DataScopeResolver.
         verify(sellerRepository, never()).findByUserIdAndTenantId(any(), any());
         // usa as agregações tenant-wide, não as escopadas por vendedor
         verify(contractRepository).countByTenantIdAndStatus(tenantId, ContractStatus.ACTIVE);
         // Sem vendedor e sem unidade: o funil pedido é o da operadora inteira.
-        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(null), any());
+        verify(quotationFunnelService).inPeriod(eq(DataScope.ofTenant(tenantId)), any());
         verify(contractRepository, never()).countBySellerIdAndStatus(any(), any());
         verify(sinistroRepository, never()).countBySellerViaContractAndStatus(any(), any(SinistroStatus.class));
 

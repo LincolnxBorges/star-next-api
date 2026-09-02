@@ -9,9 +9,8 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractCreat
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.event.ContractStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.NumberSequenceRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +31,6 @@ public class ContractService {
 
     private final ContractRepository contractRepository;
     private final NumberSequenceRepository numberSequenceRepository;
-    private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
@@ -78,12 +76,12 @@ public class ContractService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ContractResponse> list(UUID unitId, ContractStatus status, UUID customerId,
-                                        CustomUserDetails userDetails, Pageable pageable) {
-        Specification<Contract> spec = DataScopeSpecs.inUnit(unitId);
+    public Page<ContractResponse> list(ContractStatus status, UUID customerId,
+                                        DataScope scope, Pageable pageable) {
+        Specification<Contract> spec = DataScopeSpecs.inUnit(scope.unitId());
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(scope.sellerId()));
         }
 
         if (status != null) {
@@ -97,12 +95,12 @@ public class ContractService {
     }
 
     @Transactional(readOnly = true)
-    public ContractResponse getById(UUID unitId, UUID contractId, CustomUserDetails userDetails) {
-        Specification<Contract> spec = DataScopeSpecs.<Contract>inUnit(unitId)
+    public ContractResponse getById(UUID contractId, DataScope scope) {
+        Specification<Contract> spec = DataScopeSpecs.<Contract>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(contractId));
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySeller(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySeller(scope.sellerId()));
         }
 
         Contract contract = contractRepository.findOne(spec)
@@ -177,11 +175,6 @@ public class ContractService {
         }
     }
 
-    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private Contract findContractOrThrow(UUID contractId, UUID unitId) {
         return contractRepository.findByIdAndUnitId(contractId, unitId)

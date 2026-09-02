@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
@@ -78,7 +78,7 @@ public class Cliente360Tool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // várias queries num retrato consistente; refs usam só colunas próprias (sem LAZY)
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         Cliente360Params params = (Cliente360Params) paramsObj;
         String query = params.query() == null ? "" : params.query().trim();
         if (query.isBlank()) {
@@ -107,7 +107,7 @@ public class Cliente360Tool implements AiTool {
         return Cliente360Result.ok(build360(scope, candidates.get(0)));
     }
 
-    private Cliente360Result.Customer360 build360(EffectiveScope scope, Customer customer) {
+    private Cliente360Result.Customer360 build360(DataScope scope, Customer customer) {
         Sort recent = Sort.by(Sort.Direction.DESC, "createdAt");
         PageRequest limit = PageRequest.of(0, MAX_PER_LIST, recent);
 
@@ -149,7 +149,7 @@ public class Cliente360Tool implements AiTool {
     }
 
     /** inUnit + withCustomerId, e — só para SELLER — o filtro de posse (own seller / via contract). */
-    private <T> Specification<T> scopedSpec(EffectiveScope scope, Specification<T> ownedBy, java.util.UUID customerId) {
+    private <T> Specification<T> scopedSpec(DataScope scope, Specification<T> ownedBy, java.util.UUID customerId) {
         Specification<T> spec = DataScopeSpecs.<T>inUnit(scope.unitId())
                 .and(DataScopeSpecs.withCustomerId(customerId));
         if (scope.isSellerScoped()) {
@@ -165,9 +165,8 @@ public class Cliente360Tool implements AiTool {
      * <p>Só o lado RECEITA atravessa: no retrato de um associado, "recebido/a receber/vencido" é o que
      * ele deve à operadora. As despesas da unidade não são dele.
      */
-    private Cliente360Result.FinancialPosition financialPosition(EffectiveScope scope, java.util.UUID customerId) {
-        FinancialPosition position = financialPositionService.ofCustomer(
-                scope.unitId(), customerId, scope.sellerId());
+    private Cliente360Result.FinancialPosition financialPosition(DataScope scope, java.util.UUID customerId) {
+        FinancialPosition position = financialPositionService.ofCustomer(scope, customerId);
 
         return new Cliente360Result.FinancialPosition(
                 position.totalReceitas(), position.aReceber(), position.vencido());

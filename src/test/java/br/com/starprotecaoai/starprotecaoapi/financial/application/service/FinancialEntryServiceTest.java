@@ -8,6 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
@@ -16,7 +17,6 @@ import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEnt
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.event.FinancialEntryStatusChangedEvent;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.repository.FinancialEntryRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.context.ApplicationEventPublisher;
@@ -56,7 +56,6 @@ class FinancialEntryServiceTest {
     @Mock private TenantRepository tenantRepository;
     @Mock private UnitRepository unitRepository;
     @Mock private ContractRepository contractRepository;
-    @Mock private SellerRepository sellerRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private FinancialEntryService service;
@@ -308,13 +307,13 @@ class FinancialEntryServiceTest {
     void summaryPassesTheRequestedWindowAndProjectsThePosition() {
         OffsetDateTime start = OffsetDateTime.now().minusDays(30);
         OffsetDateTime end = OffsetDateTime.now();
-        when(financialPositionService.ofUnit(eq(unitId), eq(null), any(DateRange.class)))
-                .thenReturn(position());
+        DataScope scope = DataScope.ofUnit(tenantId, unitId);
+        when(financialPositionService.ofUnit(eq(scope), any(DateRange.class))).thenReturn(position());
 
-        FinancialSummaryResponse s = service.summary(unitId, start, end, userWithRole("ADMIN"));
+        FinancialSummaryResponse s = service.summary(start, end, scope);
 
         ArgumentCaptor<DateRange> janela = ArgumentCaptor.forClass(DateRange.class);
-        verify(financialPositionService).ofUnit(eq(unitId), eq(null), janela.capture());
+        verify(financialPositionService).ofUnit(eq(scope), janela.capture());
         assertThat(janela.getValue().start()).isEqualTo(start);
         assertThat(janela.getValue().end()).isEqualTo(end);
 
@@ -337,19 +336,13 @@ class FinancialEntryServiceTest {
     @Test
     void summaryForSellerResolvesTheSellerAndScopesToIt() {
         UUID userId = UUID.randomUUID();
-        UUID sellerId = UUID.randomUUID();
-        CustomUserDetails seller = mock(CustomUserDetails.class);
-        when(seller.getRole()).thenReturn("SELLER");
-        when(seller.getUserId()).thenReturn(userId);
-        when(seller.getTenantId()).thenReturn(tenantId);
-        Seller sellerEntity = mock(Seller.class);
-        when(sellerEntity.getId()).thenReturn(sellerId);
-        when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(sellerEntity));
-        when(financialPositionService.ofUnit(eq(unitId), eq(sellerId), any(DateRange.class)))
-                .thenReturn(position());
+        // O escopo do vendedor chega pronto: o service não resolve mais papel nem consulta o
+        // SellerRepository — sumiram sete linhas de mock de principal e de repositório.
+        DataScope scope = DataScope.ofSeller(tenantId, unitId, UUID.randomUUID());
+        when(financialPositionService.ofUnit(eq(scope), any(DateRange.class))).thenReturn(position());
 
-        service.summary(unitId, OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), seller);
+        service.summary(OffsetDateTime.now().minusDays(1), OffsetDateTime.now(), scope);
 
-        verify(financialPositionService).ofUnit(eq(unitId), eq(sellerId), any(DateRange.class));
+        verify(financialPositionService).ofUnit(eq(scope), any(DateRange.class));
     }
 }

@@ -3,9 +3,8 @@ package br.com.starprotecaoai.starprotecaoapi.sinistro.application.service;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
-import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.infrastructure.StorageService;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeSpecs;
 import br.com.starprotecaoai.starprotecaoapi.shared.util.VehicleDescriptions;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.CreateSinistroRequest;
@@ -52,7 +51,6 @@ public class SinistroService {
     private final NumberSequenceRepository numberSequenceRepository;
     private final SinistroDocumentRepository sinistroDocumentRepository;
     private final ContractRepository contractRepository;
-    private final SellerRepository sellerRepository;
     private final Optional<StorageService> storageService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -61,14 +59,12 @@ public class SinistroService {
                            NumberSequenceRepository numberSequenceRepository,
                            SinistroDocumentRepository sinistroDocumentRepository,
                            ContractRepository contractRepository,
-                           SellerRepository sellerRepository,
                            Optional<StorageService> storageService,
                            ApplicationEventPublisher eventPublisher) {
         this.sinistroRepository = sinistroRepository;
         this.numberSequenceRepository = numberSequenceRepository;
         this.sinistroDocumentRepository = sinistroDocumentRepository;
         this.contractRepository = contractRepository;
-        this.sellerRepository = sellerRepository;
         this.storageService = storageService;
         this.eventPublisher = eventPublisher;
     }
@@ -103,12 +99,12 @@ public class SinistroService {
     }
 
     @Transactional(readOnly = true)
-    public Page<SinistroResponse> list(UUID unitId, SinistroStatus status, UUID contractId,
-                                        SinistroType type, CustomUserDetails userDetails, Pageable pageable) {
-        Specification<Sinistro> spec = DataScopeSpecs.inUnit(unitId);
+    public Page<SinistroResponse> list(SinistroStatus status, UUID contractId,
+                                        SinistroType type, DataScope scope, Pageable pageable) {
+        Specification<Sinistro> spec = DataScopeSpecs.inUnit(scope.unitId());
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(scope.sellerId()));
         }
 
         if (status != null) {
@@ -134,8 +130,8 @@ public class SinistroService {
     }
 
     @Transactional(readOnly = true)
-    public SinistroResponse getById(UUID unitId, UUID sinistroId, CustomUserDetails userDetails) {
-        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
+    public SinistroResponse getById(UUID sinistroId, DataScope scope) {
+        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, scope);
         List<SinistroDocument> docs = sinistroDocumentRepository.findAllBySinistroId(sinistroId);
         return toResponse(sinistro, docs);
     }
@@ -193,9 +189,9 @@ public class SinistroService {
     }
 
     @Transactional
-    public SinistroResponse addDocument(UUID unitId, UUID sinistroId, MultipartFile file,
-                                        String description, CustomUserDetails userDetails) {
-        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
+    public SinistroResponse addDocument(UUID sinistroId, MultipartFile file,
+                                        String description, DataScope scope) {
+        Sinistro sinistro = findSinistroScopedOrThrow(sinistroId, scope);
 
         if (sinistro.getStatus() == SinistroStatus.PAGO || sinistro.getStatus() == SinistroStatus.NEGADO) {
             throw new IllegalArgumentException("Não é possível adicionar documentos a sinistro encerrado");
@@ -253,8 +249,8 @@ public class SinistroService {
      * controller precisa num record — sem entidade JPA na API nem query duplicada do documento.
      */
     @Transactional(readOnly = true)
-    public DocumentDownload downloadDocument(UUID unitId, UUID sinistroId, UUID documentId, CustomUserDetails userDetails) {
-        findSinistroScopedOrThrow(sinistroId, unitId, userDetails);
+    public DocumentDownload downloadDocument(UUID sinistroId, UUID documentId, DataScope scope) {
+        findSinistroScopedOrThrow(sinistroId, scope);
 
         SinistroDocument document = sinistroDocumentRepository.findByIdAndSinistroId(documentId, sinistroId)
                 .orElseThrow(() -> new EntityNotFoundException("Document not found"));
@@ -288,11 +284,6 @@ public class SinistroService {
         }
     }
 
-    private UUID resolveSellerIdOrThrow(CustomUserDetails userDetails) {
-        return sellerRepository.findByUserIdAndTenantId(userDetails.getUserId(), userDetails.getTenantId())
-                .orElseThrow(() -> new EntityNotFoundException("Seller record not found for current user"))
-                .getId();
-    }
 
     private Sinistro findSinistroOrThrow(UUID sinistroId, UUID unitId) {
         return sinistroRepository.findByIdAndUnitId(sinistroId, unitId)
@@ -304,12 +295,12 @@ public class SinistroService {
      * dos próprios contratos (`ownedBySellerViaContract`), como em {@code getById}. Impede que um
      * SELLER anexe/baixe documentos de sinistros de outros vendedores da mesma unidade.
      */
-    private Sinistro findSinistroScopedOrThrow(UUID sinistroId, UUID unitId, CustomUserDetails userDetails) {
-        Specification<Sinistro> spec = DataScopeSpecs.<Sinistro>inUnit(unitId)
+    private Sinistro findSinistroScopedOrThrow(UUID sinistroId, DataScope scope) {
+        Specification<Sinistro> spec = DataScopeSpecs.<Sinistro>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(sinistroId));
 
-        if ("SELLER".equals(userDetails.getRole())) {
-            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(resolveSellerIdOrThrow(userDetails)));
+        if (scope.isSellerScoped()) {
+            spec = spec.and(DataScopeSpecs.ownedBySellerViaContract(scope.sellerId()));
         }
 
         return sinistroRepository.findOne(spec)

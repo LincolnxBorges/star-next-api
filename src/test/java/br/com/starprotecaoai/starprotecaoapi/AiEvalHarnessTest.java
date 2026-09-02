@@ -8,7 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepos
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.entity.AiToolInvocation;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.repository.AiToolInvocationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
