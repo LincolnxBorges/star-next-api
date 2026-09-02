@@ -3,6 +3,9 @@ package br.com.starprotecaoai.starprotecaoapi.dashboard.application.service;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatus;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationFunnelService;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
@@ -40,6 +43,7 @@ class DashboardServiceSellerScopeTest {
     @Mock CustomerRepository customerRepository;
     @Mock SellerRepository sellerRepository;
     @Mock SellerGoalRepository sellerGoalRepository;
+    @Mock QuotationFunnelService quotationFunnelService;
 
     @InjectMocks DashboardService service;
 
@@ -50,6 +54,8 @@ class DashboardServiceSellerScopeTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "businessZone", "America/Sao_Paulo");
+        lenient().when(quotationFunnelService.inPeriod(any(), any(), any(), any()))
+                .thenReturn(new QuotationFunnel(0L, new java.util.EnumMap<>(QuotationStatus.class), 0.0));
     }
 
     private CustomUserDetails user(String role) {
@@ -68,13 +74,12 @@ class DashboardServiceSellerScopeTest {
         verify(contractRepository).countBySellerIdAndStatus(sellerId, ContractStatus.ACTIVE);
         verify(quotationRepository).countDistinctCustomersBySellerId(sellerId);
         verify(sinistroRepository, atLeastOnce()).countBySellerViaContractAndStatus(eq(sellerId), any());
-        verify(quotationRepository, atLeastOnce())
-                .countGroupedByStatusForSellerInPeriod(eq(sellerId), any(), any());
+        // O dashboard responde por PASSAR o vendedor; escolher a query é do QuotationFunnelService.
+        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(sellerId), any());
 
         // nunca toca nas agregações tenant-wide
         verify(contractRepository, never()).countByTenantIdAndStatus(any(), any());
         verify(customerRepository, never()).countByTenantId(any());
-        verify(quotationRepository, never()).countGroupedByStatusForTenantInPeriod(any(), any(), any());
         verify(quotationRepository, never()).countGroupedBySellerAndStatusForTenantInPeriod(any(), any(), any());
     }
 
@@ -86,9 +91,10 @@ class DashboardServiceSellerScopeTest {
         verify(sellerRepository, never()).findByUserIdAndTenantId(any(), any());
         // usa as agregações tenant-wide, não as escopadas por vendedor
         verify(contractRepository).countByTenantIdAndStatus(tenantId, ContractStatus.ACTIVE);
-        verify(quotationRepository, atLeastOnce()).countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any());
+        // Sem vendedor e sem unidade: o funil pedido é o da operadora inteira.
+        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(null), any());
         verify(contractRepository, never()).countBySellerIdAndStatus(any(), any());
         verify(sinistroRepository, never()).countBySellerViaContractAndStatus(any(), any(SinistroStatus.class));
-        verify(quotationRepository, never()).countGroupedByStatusForSellerInPeriod(any(), any(), any());
+
     }
 }

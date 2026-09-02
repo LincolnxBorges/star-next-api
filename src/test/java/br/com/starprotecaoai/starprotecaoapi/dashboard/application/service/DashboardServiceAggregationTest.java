@@ -6,7 +6,10 @@ import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.Customer
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.DashboardResponse;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.SellerPerformance;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationFunnelService;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
@@ -23,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.OffsetDateTime;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +34,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +53,7 @@ class DashboardServiceAggregationTest {
     @Mock CustomerRepository customerRepository;
     @Mock SellerRepository sellerRepository;
     @Mock SellerGoalRepository sellerGoalRepository;
+    @Mock QuotationFunnelService quotationFunnelService;
 
     @InjectMocks DashboardService service;
 
@@ -58,6 +64,9 @@ class DashboardServiceAggregationTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "businessZone", "America/Sao_Paulo");
+        // O funil é do QuotationFunnelService (e testado lá); aqui ele só não pode devolver null.
+        lenient().when(quotationFunnelService.inPeriod(any(), any(), any(), any()))
+                .thenReturn(new QuotationFunnel(0L, new EnumMap<>(QuotationStatus.class), 0.0));
     }
 
     private CustomUserDetails admin() {
@@ -65,40 +74,18 @@ class DashboardServiceAggregationTest {
     }
 
     @Test
-    void quotationStatsFillsAllStatusesWithZerosAndComputesRate() {
-        when(quotationRepository.countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any()))
-                .thenReturn(List.of(
-                        new Object[]{QuotationStatus.PENDING, 2L},
-                        new Object[]{QuotationStatus.CONVERTED, 3L}));
-
-        DashboardResponse resp = service.getDashboard(tenantId, null, 7, 2026, admin());
-
-        Map<String, Long> byStatus = resp.quotations().byStatus();
-        assertEquals(5, byStatus.size()); // todos os status do enum presentes
-        assertEquals(2L, byStatus.get("PENDING"));
-        assertEquals(3L, byStatus.get("CONVERTED"));
-        assertEquals(0L, byStatus.get("APPROVED"));
-        assertEquals(0L, byStatus.get("REJECTED"));
-        assertEquals(0L, byStatus.get("EXPIRED"));
-        assertEquals(5L, resp.quotations().total());
-        assertEquals(60.0, resp.quotations().conversionRate()); // 3/5
-    }
-
-    @Test
     void periodBoundsAreHalfOpenInBusinessZone() {
-        ArgumentCaptor<OffsetDateTime> start = ArgumentCaptor.forClass(OffsetDateTime.class);
-        ArgumentCaptor<OffsetDateTime> end = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<DateRange> janela = ArgumentCaptor.forClass(DateRange.class);
 
         service.getDashboard(tenantId, null, 7, 2026, admin());
 
-        verify(quotationRepository)
-                .countGroupedByStatusForTenantInPeriod(eq(tenantId), start.capture(), end.capture());
+        verify(quotationFunnelService).inPeriod(eq(tenantId), eq(null), eq(null), janela.capture());
 
         // América/São_Paulo = -03:00; janela [1º de julho, 1º de agosto) — meio-aberta.
-        assertTrue(start.getValue().isEqual(OffsetDateTime.parse("2026-07-01T00:00:00-03:00")),
-                "start deveria ser o primeiro instante de julho no fuso de negócio, foi " + start.getValue());
-        assertTrue(end.getValue().isEqual(OffsetDateTime.parse("2026-08-01T00:00:00-03:00")),
-                "end deveria ser o primeiro instante de agosto (exclusivo), foi " + end.getValue());
+        assertTrue(janela.getValue().start().isEqual(OffsetDateTime.parse("2026-07-01T00:00:00-03:00")),
+                "start deveria ser o primeiro instante de julho no fuso de negócio, foi " + janela.getValue().start());
+        assertTrue(janela.getValue().end().isEqual(OffsetDateTime.parse("2026-08-01T00:00:00-03:00")),
+                "end deveria ser o primeiro instante de agosto (exclusivo), foi " + janela.getValue().end());
     }
 
     @Test
