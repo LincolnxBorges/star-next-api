@@ -6,7 +6,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.service.FinancialPositionService;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;

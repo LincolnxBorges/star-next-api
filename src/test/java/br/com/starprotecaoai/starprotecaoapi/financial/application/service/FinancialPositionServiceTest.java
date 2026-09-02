@@ -1,6 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.financial.application.service;
 
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialEntryStatus;

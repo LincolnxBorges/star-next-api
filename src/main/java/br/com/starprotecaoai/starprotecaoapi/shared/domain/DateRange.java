@@ -1,4 +1,4 @@
-package br.com.starprotecaoai.starprotecaoapi.financial.domain;
+package br.com.starprotecaoai.starprotecaoapi.shared.domain;
 
 import java.time.OffsetDateTime;
 import java.util.Objects;

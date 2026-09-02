@@ -8,7 +8,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.FinancialSummaryResponse;
 import br.com.starprotecaoai.starprotecaoapi.financial.application.dto.UpdateFinancialEntryStatusRequest;
-import br.com.starprotecaoai.starprotecaoapi.financial.domain.DateRange;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.entity.FinancialEntry;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;

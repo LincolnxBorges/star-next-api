@@ -4,13 +4,17 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.enums.ContractStatu
 import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.*;
+import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationFunnelService;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
+import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerGoal;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerGoalRepository;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
@@ -36,6 +40,7 @@ public class DashboardService {
     private final CustomerRepository customerRepository;
     private final SellerRepository sellerRepository;
     private final SellerGoalRepository sellerGoalRepository;
+    private final QuotationFunnelService quotationFunnelService;
 
     /** Fuso de negócio usado para montar os limites do período (mês/ano) do dashboard. */
     @Value("${app.business-zone:America/Sao_Paulo}")
@@ -55,9 +60,9 @@ public class DashboardService {
         OverviewStats overview = sellerId != null
                 ? buildSellerOverview(sellerId)
                 : buildOverview(tenantId, unitId);
-        QuotationStats quotationStats = sellerId != null
-                ? buildSellerQuotationStats(sellerId, periodStart, periodEnd)
-                : buildQuotationStats(tenantId, unitId, periodStart, periodEnd);
+        // Sem ternário: o encadeamento vendedor > unidade > operadora é do QuotationFunnelService.
+        QuotationStats quotationStats = toQuotationStats(quotationFunnelService.inPeriod(
+                tenantId, unitId, sellerId, new DateRange(periodStart, periodEnd)));
         SinistroStats sinistroStats = sellerId != null
                 ? buildSellerSinistroStats(sellerId)
                 : buildSinistroStats(tenantId, unitId);
@@ -101,13 +106,6 @@ public class DashboardService {
     private long countOpenSinistrosByUnit(UUID unitId) {
         return sinistroRepository.countByUnitIdAndStatus(unitId, SinistroStatus.ABERTO)
                 + sinistroRepository.countByUnitIdAndStatus(unitId, SinistroStatus.EM_ANALISE);
-    }
-
-    private QuotationStats buildQuotationStats(UUID tenantId, UUID unitId, OffsetDateTime start, OffsetDateTime end) {
-        List<Object[]> rows = unitId != null
-                ? quotationRepository.countGroupedByStatusForUnitInPeriod(unitId, start, end)
-                : quotationRepository.countGroupedByStatusForTenantInPeriod(tenantId, start, end);
-        return toQuotationStats(toQuotationStatusMap(rows));
     }
 
     private SinistroStats buildSinistroStats(UUID tenantId, UUID unitId) {
@@ -210,22 +208,18 @@ public class DashboardService {
         return new OverviewStats(activeContracts, pendingQuotations, openSinistros, totalCustomers);
     }
 
-    private QuotationStats buildSellerQuotationStats(UUID sellerId, OffsetDateTime start, OffsetDateTime end) {
-        List<Object[]> rows = quotationRepository.countGroupedByStatusForSellerInPeriod(sellerId, start, end);
-        return toQuotationStats(toQuotationStatusMap(rows));
-    }
-
     private SinistroStats buildSellerSinistroStats(UUID sellerId) {
         List<Object[]> rows = sinistroRepository.countGroupedByStatusForSellerViaContract(sellerId);
         return toSinistroStats(toSinistroStatusMap(rows));
     }
 
-    // --- Mapeamento das linhas agregadas [status, count] para os DTOs (preenche zeros em ordem de enum) ---
+    // --- Mapeamento das linhas agregadas para os DTOs. O funil já vem pronto do QuotationFunnelService;
+    // o que sobra aqui é o sinistro (que ainda preenche zeros em ordem de enum) e a projeção final. ---
 
-    private Map<QuotationStatus, Long> toQuotationStatusMap(List<Object[]> rows) {
+    private Map<QuotationStatus, Long> toQuotationStatusMap(List<QuotationStatusCount> rows) {
         Map<QuotationStatus, Long> map = new EnumMap<>(QuotationStatus.class);
-        for (Object[] r : rows) {
-            map.put((QuotationStatus) r[0], (Long) r[1]);
+        for (QuotationStatusCount r : rows) {
+            map.put(r.status(), r.count());
         }
         return map;
     }
@@ -238,20 +232,9 @@ public class DashboardService {
         return map;
     }
 
-    private QuotationStats toQuotationStats(Map<QuotationStatus, Long> counts) {
-        Map<String, Long> byStatus = new LinkedHashMap<>();
-        long total = 0;
-        for (QuotationStatus status : QuotationStatus.values()) {
-            long count = counts.getOrDefault(status, 0L);
-            byStatus.put(status.name(), count);
-            total += count;
-        }
-
-        double conversionRate = total > 0
-                ? Math.round(byStatus.getOrDefault(QuotationStatus.CONVERTED.name(), 0L) * 10000.0 / total) / 100.0
-                : 0.0;
-
-        return new QuotationStats(total, byStatus, conversionRate);
+    /** Projeta o valor de domínio no DTO do painel — a aritmética é do QuotationFunnelService. */
+    private QuotationStats toQuotationStats(QuotationFunnel funnel) {
+        return new QuotationStats(funnel.total(), funnel.byStatusNames(), funnel.conversionRate());
     }
 
     private SinistroStats toSinistroStats(Map<SinistroStatus, Long> counts) {

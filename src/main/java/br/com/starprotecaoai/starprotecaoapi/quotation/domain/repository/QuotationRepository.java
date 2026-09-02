@@ -50,31 +50,37 @@ public interface QuotationRepository extends JpaRepository<Quotation, UUID>, Jpa
     // para os status ausentes. Substituem os loops de count por status/vendedor (N+1 do dashboard).
 
     @Query("""
-            select q.status, count(q) from Quotation q
+            select new br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount(
+                q.status, count(q))
+            from Quotation q
             where q.tenant.id = :tenantId and q.createdAt >= :start and q.createdAt < :end
             group by q.status
             """)
-    List<Object[]> countGroupedByStatusForTenantInPeriod(@Param("tenantId") UUID tenantId,
-                                                          @Param("start") OffsetDateTime start,
-                                                          @Param("end") OffsetDateTime end);
+    List<QuotationStatusCount> countGroupedByStatusForTenantInPeriod(@Param("tenantId") UUID tenantId,
+                                                                     @Param("start") OffsetDateTime start,
+                                                                     @Param("end") OffsetDateTime end);
 
     @Query("""
-            select q.status, count(q) from Quotation q
+            select new br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount(
+                q.status, count(q))
+            from Quotation q
             where q.unit.id = :unitId and q.createdAt >= :start and q.createdAt < :end
             group by q.status
             """)
-    List<Object[]> countGroupedByStatusForUnitInPeriod(@Param("unitId") UUID unitId,
-                                                        @Param("start") OffsetDateTime start,
-                                                        @Param("end") OffsetDateTime end);
+    List<QuotationStatusCount> countGroupedByStatusForUnitInPeriod(@Param("unitId") UUID unitId,
+                                                                   @Param("start") OffsetDateTime start,
+                                                                   @Param("end") OffsetDateTime end);
 
     @Query("""
-            select q.status, count(q) from Quotation q
+            select new br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount(
+                q.status, count(q))
+            from Quotation q
             where q.seller.id = :sellerId and q.createdAt >= :start and q.createdAt < :end
             group by q.status
             """)
-    List<Object[]> countGroupedByStatusForSellerInPeriod(@Param("sellerId") UUID sellerId,
-                                                          @Param("start") OffsetDateTime start,
-                                                          @Param("end") OffsetDateTime end);
+    List<QuotationStatusCount> countGroupedByStatusForSellerInPeriod(@Param("sellerId") UUID sellerId,
+                                                                     @Param("start") OffsetDateTime start,
+                                                                     @Param("end") OffsetDateTime end);
 
     @Query("""
             select q.seller.id, q.status, count(q) from Quotation q
