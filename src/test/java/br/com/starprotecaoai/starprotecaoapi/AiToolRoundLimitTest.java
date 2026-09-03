@@ -4,7 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;

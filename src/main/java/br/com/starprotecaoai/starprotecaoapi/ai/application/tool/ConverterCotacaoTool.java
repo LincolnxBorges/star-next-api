@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
@@ -59,7 +59,7 @@ public class ConverterCotacaoTool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // acessa associações LAZY (customer/vehicle) do agregado carregado
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         ConverterCotacaoParams params = (ConverterCotacaoParams) paramsObj;
 
         UUID quotationId;
@@ -95,7 +95,7 @@ public class ConverterCotacaoTool implements AiTool {
     }
 
     /** inUnit + hasId, e — para SELLER — ownedBySeller: idêntico ao findQuotationScopedOrThrow do service. */
-    private Specification<Quotation> scopedSpec(EffectiveScope scope, UUID quotationId) {
+    private Specification<Quotation> scopedSpec(DataScope scope, UUID quotationId) {
         Specification<Quotation> spec = DataScopeSpecs.<Quotation>inUnit(scope.unitId())
                 .and(DataScopeSpecs.hasId(quotationId));
         if (scope.isSellerScoped()) {

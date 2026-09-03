@@ -1,5 +1,8 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.domain;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
+
 import java.util.Objects;
 import java.util.UUID;
 
@@ -40,7 +43,7 @@ public record AiRequestScope(
     }
 
     /** Projeção mínima entregue às tools: só os campos de escopo de dados — sem identidade nem papel. */
-    public EffectiveScope effective() {
-        return new EffectiveScope(tenantId, unitId, scopeKind, sellerId);
+    public DataScope data() {
+        return new DataScope(tenantId, unitId, scopeKind, sellerId);
     }
 }

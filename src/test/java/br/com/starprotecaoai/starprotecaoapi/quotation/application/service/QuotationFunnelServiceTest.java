@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.QuotationFunnel;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationStatusCount;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,7 +54,7 @@ class QuotationFunnelServiceTest {
                         new QuotationStatusCount(QuotationStatus.PENDING, 2L),
                         new QuotationStatusCount(QuotationStatus.CONVERTED, 3L)));
 
-        QuotationFunnel funnel = service.inPeriod(tenantId, null, null, janela);
+        QuotationFunnel funnel = service.inPeriod(DataScope.ofTenant(tenantId), janela);
 
         assertThat(funnel.total()).isEqualTo(5L);
         assertThat(funnel.conversionRate()).isEqualTo(60.0); // 3 de 5
@@ -72,7 +73,7 @@ class QuotationFunnelServiceTest {
         when(quotationRepository.countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any()))
                 .thenReturn(List.of());
 
-        QuotationFunnel funnel = service.inPeriod(tenantId, null, null, janela);
+        QuotationFunnel funnel = service.inPeriod(DataScope.ofTenant(tenantId), janela);
 
         assertThat(funnel.total()).isZero();
         assertThat(funnel.conversionRate()).isZero();
@@ -84,7 +85,7 @@ class QuotationFunnelServiceTest {
         when(quotationRepository.countGroupedByStatusForSellerInPeriod(eq(sellerId), any(), any()))
                 .thenReturn(List.of());
 
-        service.inPeriod(tenantId, unitId, sellerId, janela);
+        service.inPeriod(DataScope.ofSeller(tenantId, unitId, sellerId), janela);
 
         verify(quotationRepository).countGroupedByStatusForSellerInPeriod(eq(sellerId), any(), any());
         verify(quotationRepository, never()).countGroupedByStatusForUnitInPeriod(any(), any(), any());
@@ -96,7 +97,7 @@ class QuotationFunnelServiceTest {
         when(quotationRepository.countGroupedByStatusForUnitInPeriod(eq(unitId), any(), any()))
                 .thenReturn(List.of());
 
-        service.inPeriod(tenantId, unitId, null, janela);
+        service.inPeriod(DataScope.ofUnit(tenantId, unitId), janela);
 
         verify(quotationRepository).countGroupedByStatusForUnitInPeriod(eq(unitId), any(), any());
         verify(quotationRepository, never()).countGroupedByStatusForTenantInPeriod(any(), any(), any());
@@ -107,20 +108,20 @@ class QuotationFunnelServiceTest {
         when(quotationRepository.countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any()))
                 .thenReturn(List.of());
 
-        service.inPeriod(tenantId, null, null, janela);
+        service.inPeriod(DataScope.ofTenant(tenantId), janela);
 
         verify(quotationRepository).countGroupedByStatusForTenantInPeriod(eq(tenantId), any(), any());
         verify(quotationRepository, never()).countGroupedByStatusForUnitInPeriod(any(), any(), any());
     }
 
-    /** Sem tenant não existe "consulta sem escopo": é bug de chamador, e falha alto em vez de agregar tudo. */
+    /** Sem escopo não existe "consulta sem recorte": é bug de chamador, e falha alto em vez de agregar tudo. */
     @Test
-    void recusaChamadaSemTenantOuSemJanela() {
-        assertThatThrownBy(() -> service.inPeriod(null, unitId, null, janela))
+    void recusaChamadaSemEscopoOuSemJanela() {
+        assertThatThrownBy(() -> service.inPeriod(null, janela))
                 .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("tenantId");
+                .hasMessageContaining("scope");
 
-        assertThatThrownBy(() -> service.inPeriod(tenantId, unitId, null, null))
+        assertThatThrownBy(() -> service.inPeriod(DataScope.ofUnit(tenantId, unitId), null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("janela");
     }
@@ -130,7 +131,7 @@ class QuotationFunnelServiceTest {
         when(quotationRepository.countGroupedByStatusForUnitInPeriod(eq(unitId), any(), any()))
                 .thenReturn(List.of());
 
-        service.inPeriod(tenantId, unitId, null, janela);
+        service.inPeriod(DataScope.ofUnit(tenantId, unitId), janela);
 
         verify(quotationRepository).countGroupedByStatusForUnitInPeriod(
                 eq(unitId), eq(janela.start()), eq(janela.end()));

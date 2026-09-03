@@ -2,8 +2,8 @@ package br.com.starprotecaoai.starprotecaoapi.ai.application.tool;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolSpec;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope;
-import br.com.starprotecaoai.starprotecaoapi.ai.domain.ScopeKind;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
@@ -62,7 +62,7 @@ public class BriefingDoDiaTool implements AiTool {
 
     @Override
     @Transactional(readOnly = true) // uma tx cobre a composição (blocos com acesso LAZY: oportunidades/inadimplentes)
-    public Object execute(EffectiveScope scope, Object paramsObj) {
+    public Object execute(DataScope scope, Object paramsObj) {
         FunnelResult funil = (FunnelResult) funilTool.execute(scope, new ResumoDoFunilParams(null));
         OportunidadesResult oportunidades =
                 (OportunidadesResult) oportunidadesTool.execute(scope, new OportunidadesParams(null));
@@ -89,7 +89,7 @@ public class BriefingDoDiaTool implements AiTool {
     }
 
     /** Contagem por estágio numa única query GROUP BY escopada (unidade ou vendedor) — nunca soma em memória. */
-    private BriefingDoDiaResult.SinistrosAbertos countOpenSinistros(EffectiveScope scope) {
+    private BriefingDoDiaResult.SinistrosAbertos countOpenSinistros(DataScope scope) {
         List<Object[]> rows = scope.isSellerScoped()
                 ? sinistroRepository.countGroupedByStatusForSellerViaContract(scope.sellerId())
                 : sinistroRepository.countGroupedByStatusForUnit(scope.unitId());

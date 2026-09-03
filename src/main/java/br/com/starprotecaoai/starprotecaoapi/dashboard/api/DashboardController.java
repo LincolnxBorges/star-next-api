@@ -2,8 +2,9 @@ package br.com.starprotecaoai.starprotecaoapi.dashboard.api;
 
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.dto.DashboardResponse;
 import br.com.starprotecaoai.starprotecaoapi.dashboard.application.service.DashboardService;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +25,7 @@ import java.util.UUID;
 public class DashboardController {
 
     private final DashboardService dashboardService;
-    private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     /** Fuso de negócio usado para resolver o mês/ano corrente quando não informados. */
     @Value("${app.business-zone:America/Sao_Paulo}")
@@ -40,23 +41,15 @@ public class DashboardController {
             @RequestParam(required = false) UUID unitId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
 
-        if (unitId != null) {
-            tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        } else if ("SELLER".equals(userDetails.getRole())) {
-            // SELLER sem unitId: o service escopa ao próprio sellerId (não é visão tenant-wide),
-            // então basta validar que o tenant do path bate com o do JWT.
-            tenantAccessValidator.validateAccess(tenantId);
-        } else {
-            // Sem unitId = agregados de todas as unidades. Só OWNER/ADMIN (e PLATFORM_ADMIN).
-            // MANAGER é escopado por unidade e deve informar unitId — senão vazaria o tenant inteiro.
-            tenantAccessValidator.validateTenantWideAccess(tenantId);
-        }
+        // Valida e resolve numa chamada: sem unitId o recorte é a operadora inteira (só OWNER/ADMIN),
+        // exceto para o vendedor, que enxerga os próprios registros em todas as unidades.
+        DataScope scope = dataScopeResolver.forUnitOrTenant(tenantId, unitId, userDetails);
 
         YearMonth now = YearMonth.now(ZoneId.of(businessZone));
         int resolvedMonth = month != null ? month : now.getMonthValue();
         int resolvedYear = year != null ? year : now.getYear();
 
-        DashboardResponse response = dashboardService.getDashboard(tenantId, unitId, resolvedMonth, resolvedYear, userDetails);
+        DashboardResponse response = dashboardService.getDashboard(scope, resolvedMonth, resolvedYear);
         return ResponseEntity.ok(response);
     }
 }

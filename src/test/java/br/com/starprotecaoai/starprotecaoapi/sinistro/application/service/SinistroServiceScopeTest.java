@@ -4,7 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.Contract
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.NumberSequenceRepository;
-import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroDocumentRepository;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.repository.SinistroRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -39,6 +39,7 @@ class SinistroServiceScopeTest {
     private final UUID docId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
     private final UUID tenantId = UUID.randomUUID();
+    private final UUID sellerId = UUID.randomUUID();
 
     @BeforeEach
     void setup() {
@@ -50,19 +51,18 @@ class SinistroServiceScopeTest {
                 mock(NumberSequenceRepository.class),
                 sinistroDocumentRepository,
                 mock(ContractRepository.class),
-                sellerRepository,
                 Optional.empty(),
                 mock(ApplicationEventPublisher.class));
     }
 
-    private CustomUserDetails user(String role) {
-        return new CustomUserDetails(userId, "u@x.com", "hash", tenantId, role, List.of(unitId), true, false);
+    /** O escopo já chega resolvido do DataScopeResolver — o service não resolve mais papel. */
+    private DataScope scope(String role) {
+        return "SELLER".equals(role)
+                ? DataScope.ofSeller(tenantId, unitId, sellerId)
+                : DataScope.ofUnit(tenantId, unitId);
     }
 
     private void stubSellerAndEmptyScope() {
-        Seller seller = mock(Seller.class);
-        when(seller.getId()).thenReturn(UUID.randomUUID());
-        when(sellerRepository.findByUserIdAndTenantId(userId, tenantId)).thenReturn(Optional.of(seller));
         when(sinistroRepository.findOne(any(Specification.class))).thenReturn(Optional.empty());
     }
 
@@ -70,10 +70,9 @@ class SinistroServiceScopeTest {
     void sellerCannotDownloadOthersDocument() {
         stubSellerAndEmptyScope();
 
-        assertThatThrownBy(() -> service.downloadDocument(unitId, sinistroId, docId, user("SELLER")))
+        assertThatThrownBy(() -> service.downloadDocument(sinistroId, docId, scope("SELLER")))
                 .isInstanceOf(EntityNotFoundException.class);
 
-        verify(sellerRepository).findByUserIdAndTenantId(userId, tenantId);
         // documento nunca é carregado — barrado já no sinistro pai
         verify(sinistroDocumentRepository, never()).findByIdAndSinistroId(any(), any());
     }
@@ -82,17 +81,16 @@ class SinistroServiceScopeTest {
     void sellerCannotAttachToOthersSinistro() {
         stubSellerAndEmptyScope();
 
-        assertThatThrownBy(() -> service.addDocument(unitId, sinistroId, null, "desc", user("SELLER")))
+        assertThatThrownBy(() -> service.addDocument(sinistroId, null, "desc", scope("SELLER")))
                 .isInstanceOf(EntityNotFoundException.class);
 
-        verify(sellerRepository).findByUserIdAndTenantId(userId, tenantId);
     }
 
     @Test
     void adminDownloadIsNotScopedBySeller() {
         when(sinistroRepository.findOne(any(Specification.class))).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.downloadDocument(unitId, sinistroId, docId, user("ADMIN")))
+        assertThatThrownBy(() -> service.downloadDocument(sinistroId, docId, scope("ADMIN")))
                 .isInstanceOf(EntityNotFoundException.class);
 
         verify(sellerRepository, never()).findByUserIdAndTenantId(any(), any());

@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.financial.application.service;
 
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.domain.DateRange;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.FinancialPosition;
 import br.com.starprotecaoai.starprotecaoapi.financial.domain.enums.FinancialDirection;
@@ -27,19 +28,11 @@ import java.util.UUID;
  * é meio caminho para recalcular o total. Com a projeção tipada e este módulo, o repositório volta a
  * ser detalhe de implementação e a regra passa a ter um dono.
  *
- * <p><b>O escopo chega resolvido.</b> Os métodos recebem {@code unitId} e um {@code sellerId} que já
- * veio pronto — o módulo não conhece {@code TenantRole}, {@code CustomUserDetails} nem
- * {@code SellerRepository}. Quem traduz identidade em escopo é o {@code FinancialEntryService}
- * (caminho REST) e o {@code AiScopeFactory} (caminho das tools). Isso não é preciosismo: o
- * {@code AiArchitectureTest} proíbe classes de {@code ai..} de dependerem de
- * {@code TenantContextHolder}/{@code SecurityContextHolder}, porque ThreadLocal retorna null em
- * streaming SSE — um módulo de leitura que resolvesse escopo sozinho seria inútil para as tools.
- *
- * <p>Os parâmetros são soltos de propósito, e não um record de escopo próprio: o
- * {@code docs/plans/2026-09-01-datascope-deduplicacao-design.md} vai criar o {@code DataScope} em
- * {@code shared} e deletar o {@code EffectiveScope} (decisão 9). Um terceiro record de escopo aqui
- * recriaria, no nível do tipo, a duplicação que aquele trabalho remove. Quando o {@code DataScope}
- * existir, estes dois métodos passam a recebê-lo.
+ * <p><b>O escopo chega resolvido</b>, num {@link DataScope} montado na borda — pelo
+ * {@code DataScopeResolver} no caminho REST, pelo {@code AiScopeFactory} no caminho das tools. Este
+ * módulo não conhece {@code TenantRole}, {@code CustomUserDetails} nem {@code SellerRepository}:
+ * se conhecesse, seria inalcançável pelas tools, que rodam sem principal HTTP — e foi exatamente
+ * essa barreira que fez a aritmética ser copiada em vez de reusada.
  *
  * <p><b>Escopo por UNIDADE.</b> Não há agregação tenant-wide: uma visão consolidada da operadora
  * somaria unidades e é decisão de produto em aberto.
@@ -54,17 +47,17 @@ public class FinancialPositionService {
      * Posição da unidade numa janela de <b>vencimento</b> — é o {@code dueDate} que define o período,
      * não o pagamento: é assim que o painel conta o mês.
      *
-     * @param sellerId vendedor já resolvido; {@code null} significa <b>a unidade inteira</b> (o escopo
-     *                 de OWNER/ADMIN/MANAGER), não "sem escopo"
+     * @param scope  recorte de quem pergunta; sem vendedor, é a unidade inteira
+     * @param janela janela de vencimento
      */
     @Transactional(readOnly = true)
-    public FinancialPosition ofUnit(UUID unitId, UUID sellerId, DateRange janela) {
-        Objects.requireNonNull(unitId, "unitId é obrigatório");
+    public FinancialPosition ofUnit(DataScope scope, DateRange janela) {
+        UUID unitId = requireUnit(scope);
         Objects.requireNonNull(janela, "janela é obrigatória");
 
-        List<FinancialAggregateRow> rows = sellerId != null
+        List<FinancialAggregateRow> rows = scope.isSellerScoped()
                 ? financialEntryRepository.aggregateByUnitAndSeller(
-                        unitId, sellerId, janela.start(), janela.end())
+                        unitId, scope.sellerId(), janela.start(), janela.end())
                 : financialEntryRepository.aggregateByUnit(unitId, janela.start(), janela.end());
 
         return accumulate(rows);
@@ -74,18 +67,32 @@ public class FinancialPositionService {
      * Posição acumulada de <b>um associado</b>, sem janela — é um retrato da vida inteira do cliente
      * com a operadora, não um recorte de período.
      *
-     * @param sellerId vendedor já resolvido; {@code null} = a unidade inteira
+     * @param scope      recorte de quem pergunta; sem vendedor, é a unidade inteira
+     * @param customerId associado consultado
      */
     @Transactional(readOnly = true)
-    public FinancialPosition ofCustomer(UUID unitId, UUID customerId, UUID sellerId) {
-        Objects.requireNonNull(unitId, "unitId é obrigatório");
+    public FinancialPosition ofCustomer(DataScope scope, UUID customerId) {
+        UUID unitId = requireUnit(scope);
         Objects.requireNonNull(customerId, "customerId é obrigatório");
 
-        List<FinancialAggregateRow> rows = sellerId != null
-                ? financialEntryRepository.aggregateByCustomerAndSeller(unitId, customerId, sellerId)
+        List<FinancialAggregateRow> rows = scope.isSellerScoped()
+                ? financialEntryRepository.aggregateByCustomerAndSeller(unitId, customerId, scope.sellerId())
                 : financialEntryRepository.aggregateByCustomer(unitId, customerId);
 
         return accumulate(rows);
+    }
+
+    /**
+     * Este módulo é unit-scoped (ver o javadoc da classe): um escopo TENANT aqui é bug de chamador,
+     * não "some tudo" — falha alto em vez de agregar unidades silenciosamente.
+     */
+    private static UUID requireUnit(DataScope scope) {
+        Objects.requireNonNull(scope, "scope é obrigatório");
+        if (scope.unitId() == null) {
+            throw new IllegalArgumentException(
+                    "posição financeira exige escopo de unidade (não há agregação tenant-wide)");
+        }
+        return scope.unitId();
     }
 
     /**

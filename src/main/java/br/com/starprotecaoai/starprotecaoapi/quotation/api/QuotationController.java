@@ -6,7 +6,9 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOr
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.UpdateQuotationStatusRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.service.QuotationService;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
+import br.com.starprotecaoai.starprotecaoapi.shared.domain.DataScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
+import br.com.starprotecaoai.starprotecaoapi.shared.security.DataScopeResolver;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.TenantAccessValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +34,7 @@ public class QuotationController {
 
     private final QuotationService quotationService;
     private final TenantAccessValidator tenantAccessValidator;
+    private final DataScopeResolver dataScopeResolver;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -59,8 +62,8 @@ public class QuotationController {
             @RequestParam(required = false) UUID sellerId,
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(quotationService.list(unitId, status, sellerId, userDetails, pageable));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(quotationService.list(status, sellerId, scope, pageable));
     }
 
     @GetMapping("/{quotationId}")
@@ -71,8 +74,8 @@ public class QuotationController {
             @PathVariable UUID unitId,
             @PathVariable UUID quotationId,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(quotationService.getById(unitId, quotationId, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(quotationService.getById(quotationId, scope));
     }
 
     @PutMapping("/{quotationId}/status")
@@ -84,7 +87,7 @@ public class QuotationController {
             @PathVariable UUID quotationId,
             @Valid @RequestBody UpdateQuotationStatusRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        tenantAccessValidator.validateUnitAccess(tenantId, unitId);
-        return ResponseEntity.ok(quotationService.updateStatus(unitId, quotationId, request, userDetails));
+        DataScope scope = dataScopeResolver.forUnit(tenantId, unitId, userDetails);
+        return ResponseEntity.ok(quotationService.updateStatus(quotationId, request, scope));
     }
 }

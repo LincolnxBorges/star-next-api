@@ -24,7 +24,7 @@ import java.util.concurrent.TimeoutException;
  *   <li>RBAC declarativo ({@code spec.allowedRoles} vs. papel do escopo congelado);</li>
  *   <li>escopo suportado ({@code spec.supportedScopes} vs. {@code scopeKind});</li>
  *   <li>desserialização ESTRITA dos params ({@code FAIL_ON_UNKNOWN_PROPERTIES} — sem contrabando de identidade);</li>
- *   <li>execução com timeout sobre o {@link br.com.starprotecaoai.starprotecaoapi.ai.domain.EffectiveScope};</li>
+ *   <li>execução com timeout sobre o {@link br.com.starprotecaoai.starprotecaoapi.ai.domain.DataScope};</li>
  *   <li>truncamento do payload devolvido ao modelo;</li>
  *   <li>auditoria SÍNCRONA de TODA saída (SUCCESS/DENIED/ERROR) → fail-closed.</li>
  * </ol>
@@ -98,7 +98,7 @@ public class ToolGateway {
         Future<Object> future = null;
         try {
             final Object finalParams = params;
-            future = aiToolExecutor.submit(() -> tool.execute(scope.effective(), finalParams));
+            future = aiToolExecutor.submit(() -> tool.execute(scope.data(), finalParams));
             Object result = future.get(spec.timeout().toMillis(), TimeUnit.MILLISECONDS);
             String payload = truncate(aiStrictObjectMapper.writeValueAsString(result), spec.maxResultChars());
             return finish(scope, spec.name(), AiInvocationOutcome.SUCCESS, startNanos,
