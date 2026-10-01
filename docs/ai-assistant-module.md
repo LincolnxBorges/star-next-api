@@ -252,7 +252,8 @@ Params: nenhum. **SELLER recebe briefing reduzido** (`financeiro` e `inadimplent
   "cliente": { "customerId": "uuid", "name": "João", "email": "...", "phone": "...", "cpf": "...",
     "quotations": [ { "quotationId": "uuid", "status": "APPROVED", "createdAt": "..." } ],
     "contracts":  [ { "contractId": "uuid", "contractNumber": "2026-0147", "status": "ACTIVE" } ],
-    "sinistros":  [ { "sinistroId": "uuid", "claimNumber": "SIN-2026-0003", "status": "EM_ANALISE" } ],
+    "sinistros":  [ { "sinistroId": "uuid", "claimNumber": "SIN-2026-0003", "status": "EM_ANALISE",
+                      "contractNumber": "2026-0147" } ],
     "financeiro": { "recebido": 300.00, "aReceber": 200.00, "vencido": 120.00 },
     "ultimaInteracao": "2026-07-10T12:00:00Z" } }
 
@@ -262,7 +263,11 @@ Params: nenhum. **SELLER recebe briefing reduzido** (`financeiro` e `inadimplent
 // status = "not_found"
 { "status": "not_found", "message": "Não encontrei associado com \"...\" no seu escopo.", "cliente": null }
 ```
-Params: `{ "query": "nome, CPF ou telefone" }`. **SELLER** vê só os **próprios** registros do cliente (carteira do
+Params: `{ "query": "nome, CPF, telefone ou nº de contrato", "customerId?": "uuid" }`. Resolução em ordem:
+`customerId` (exato, tem prioridade — **o seletor de desambiguação deve reenviar o `customerId` do candidato**, não
+CPF/telefone/nome) → `query` no formato `YYYY-NNNN` resolve o **dono do contrato** (se o contrato está no escopo;
+senão cai na busca normal) → busca por nome/CPF/telefone/e-mail. Cada sinistro traz o `contractNumber` do contrato
+dele. **SELLER** vê só os **próprios** registros do cliente (carteira do
 cadastro é compartilhada por unidade, mas cotações/contratos/sinistros/financeiro são escopados ao vendedor).
 
 **`navegar`** → `NavegarResult` (3 desfechos)

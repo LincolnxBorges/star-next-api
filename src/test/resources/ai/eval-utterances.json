@@ -15,6 +15,7 @@
     { "utterance": "Me dá um panorama do dia.", "expectedTool": "briefing_do_dia" },
     { "utterance": "Me mostra o histórico do associado João Motorista.", "expectedTool": "cliente_360" },
     { "utterance": "Qual a situação do cliente com CPF 111.222.333-44?", "expectedTool": "cliente_360" },
+    { "utterance": "O contrato 2026-0147 tem algum sinistro?", "expectedTool": "cliente_360" },
     { "utterance": "Abre o contrato 2026-0147.", "expectedTool": "navegar" },
     { "utterance": "Me leva pro cadastro do associado Maria Silva.", "expectedTool": "navegar" },
     { "utterance": "A Maria pagou a mensalidade, registra o pagamento.", "expectedTool": "registrar_pagamento" },
