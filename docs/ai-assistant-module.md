@@ -86,7 +86,7 @@ Content-Type: application/json
 
 ### Resposta — Server-Sent Events (streaming)
 
-O corpo é um stream SSE de **eventos nomeados** (campo `event:`). Três tipos; **todo `data:` é JSON** — o front
+O corpo é um stream SSE de **eventos nomeados** (campo `event:`). Quatro tipos; **todo `data:` é JSON** — o front
 sempre faz `JSON.parse(data)` e **roteia pelo `event:`**:
 
 ```
@@ -108,6 +108,14 @@ data: {"conversationId":"c-8f3a..."}
 | `token` | **string JSON** — um chunk de narração em markdown | `JSON.parse` e **concatena** (render incremental) |
 | `tool` | `{tool, nature, payload}` | `registry[tool].render(payload, nature)` — card (READ) ou CTA de confirmação (DRAFT) |
 | `done` | `{conversationId}` | fixa a conversa (multi-turn) e encerra o turno |
+| `error` | `{code}` — `ROUND_LIMIT` \| `TIMEOUT` \| `INTERNAL` | encerra o turno com aviso; mantém o que já chegou (tokens/cards) |
+
+- **Todo turno termina com exatamente um evento terminal: `done` OU `error`.** Fim do stream sem nenhum dos dois
+  = a conexão caiu (rede) — trate como `INTERNAL`.
+- **`error` só carrega o código**, nunca a mensagem da exceção. O texto é do front:
+  `ROUND_LIMIT` → "a pergunta pediu ações demais; tente algo mais específico"; `TIMEOUT` → "demorou demais;
+  tente uma pergunta mais estreita"; `INTERNAL` → "algo deu errado; tente de novo". O HTTP continua 200 (o
+  stream já tinha começado) — **não** espere um corpo JSON de erro depois dos frames.
 
 - **`token` é JSON-encodado** porque um chunk pode conter `\n` (markdown/listas); sem encode a quebra de linha
   quebraria o framing do SSE. **Nunca use `data` cru.**
@@ -117,11 +125,14 @@ data: {"conversationId":"c-8f3a..."}
   `tool → renderer`, então tool nova **não** exige tipo de evento novo.
 - **Recusas não viram `event: tool`.** `DENIED`/`ERROR` (quota, timeout, sem permissão) o **modelo narra** em
   texto — mantém a UX guiada. *(Um `event: notice` para banner de quota fica para depois.)*
-- **Timeout do SSE:** 120s (`SSE_TIMEOUT_MS`). O front deve tratar o encerramento (completo/erro/timeout).
+- **Timeout do SSE:** 300s de duração **total** do turno (`SSE_TIMEOUT_MS`; 5 rodadas × 30s de tool + chamadas ao
+  modelo). Ao estourar, chega `event: error` com `TIMEOUT`.
 - **Cancelamento:** se o cliente desconecta, o backend descarta a subscription (para o loop de tools e o custo).
   O front deve fechar o stream ao trocar de pergunta ou sair da tela.
 - **O `EventSource` nativo não serve** (só GET; este endpoint é POST + corpo). Leia o corpo como stream
   (`fetch` + `ReadableStream`/`TextDecoder`) e parseie os frames SSE à mão, olhando o campo `event:`.
+- Erros **antes** do stream começar (403 de tenant/unidade, 400 de validação) continuam sendo HTTP normal com o
+  `ErrorResponse` JSON da casa — só depois do primeiro frame é que o erro vira `event: error`.
 - Arquivos: `ai/api/AiChatController.java`, `ai/application/AiSseEvent.java`, `ai/api/dto/AiChatRequest.java`.
 
 ---
@@ -340,7 +351,7 @@ Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa tran
 | Quota por tenant | 500 invocações/24h (`app.ai.quota.*`) | tool recusada (`DENIED`) | o modelo narra "limite de uso atingido…" |
 | Rodadas de tool por turno | 5 (freio duro) | aborta o loop | narra "atingiu o limite de ações desta mensagem…" |
 | Tamanho da mensagem | 2000 chars (`@Size`) | 400 na validação | erro de validação (Bean Validation) |
-| Timeout do SSE | 120s | stream encerra | tratar `onTimeout`/erro do stream |
+| Timeout do SSE | 300s (total do turno) | `event: error` `TIMEOUT` | mostrar aviso; manter o que já chegou |
 | Timeout por tool | 30s | tool ERROR | narra "a ação demorou demais…" |
 
 **Importante:** quota/erros/recusas chegam ao front **como narração de texto** (o modelo explica) — invocações

@@ -48,13 +48,17 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 // Streaming (SSE do assistente de IA) faz o container RE-DESPACHAR a mesma requisição com
-                // DispatcherType.ASYNC ao final. Nesse re-despacho o SecurityContextHolderFilter não roda
-                // (já marcou FILTER_APPLIED no request) e, como somos STATELESS, não há nada para recarregar:
+                // DispatcherType.ASYNC ao final. Nesse re-despacho o SecurityContextHolderFilter roda de novo e
+                // recarrega o contexto do repositório — que, em STATELESS, é o RequestAttributeSecurityContextRepository;
+                // como o JwtAuthenticationFilter só faz setAuthentication (sem saveContext), não há nada salvo:
                 // o SecurityContextHolder do thread de dispatch está vazio. O AuthorizationFilter, que desde o
                 // Spring Security 6 filtra TODOS os dispatch types, então reprovava `anyRequest().authenticated()`
                 // e lançava AuthorizationDeniedException com a resposta já committed (stream já enviado).
                 // Autorizar ASYNC/ERROR aqui não afrouxa nada: o dispatch REQUEST original já passou por esta
-                // chain e pelo @PreAuthorize do handler, e nenhum cliente consegue emitir esses dispatches.
+                // chain e pelo @PreAuthorize do handler (o ASYNC não reinvoca o handler, só entrega o resultado),
+                // e nenhum cliente consegue emitir esses dispatches. Alternativa mais estrita, adiada: salvar o
+                // contexto no repositório dentro do filtro JWT — aí o ASYNC é reautorizado com o principal real e
+                // só o ERROR precisaria ficar aqui.
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 // Só o GET de download de arquivo é público — restringir por método evita que um
                 // DELETE /files/{id} anônimo passe pela filter chain (hoje só barrado pelo @PreAuthorize).

@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.api;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.ToolNature;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -103,23 +104,79 @@ class AiChatSseMappingTest {
     }
 
     @Test
-    void falhaAoEscreverFinalizaOEmitterUmaVezSo() throws IOException {
+    void falhaAoEscreverFechaEmSilencioUmaVezSo() throws IOException {
+        // Cliente desconectou: não é falha do servidor. completeWithError re-despacharia em ASYNC e o handler
+        // global escreveria JSON 500 no stream + log.error no Sentry a cada aba fechada.
         doThrow(new IOException("cliente sumiu")).when(emitter).send(any(SseEmitter.SseEventBuilder.class));
 
         AiChatController.sendEvent(emitter, new AiSseEvent.Token("oi"), finished);
         AiChatController.sendEvent(emitter, new AiSseEvent.Token("de novo"), finished);
 
         assertThat(finished).isTrue();
-        verify(emitter).completeWithError(any(IOException.class)); // uma vez só (o 2º já vê finished)
+        verify(emitter).complete(); // uma vez só (o 2º já vê finished)
+        verify(emitter, never()).completeWithError(any());
     }
 
     @Test
-    void nomesDosEventosSaoOsTresDoContratoDeWire() {
+    void tetoDeRodadasViraEventoErrorRoundLimitEFechaNormalmente() throws IOException {
+        AiChatController.failStream(emitter, new AiToolRoundLimitException("teto"), finished);
+
+        String frame = captureFrame();
+        assertThat(frame).contains("event:error");
+        assertThat(frame).contains("{\"code\":\"ROUND_LIMIT\"}");
+        verify(emitter).complete();
+        verify(emitter, never()).completeWithError(any());
+    }
+
+    @Test
+    void tetoDeRodadasEmbrulhadoAindaEhRoundLimit() throws IOException {
+        // O Spring AI pode embrulhar a exceção do callback; o código não pode cair para INTERNAL por isso.
+        AiChatController.failStream(emitter,
+                new RuntimeException("embrulho", new AiToolRoundLimitException("teto")), finished);
+
+        assertThat(captureFrame()).contains("{\"code\":\"ROUND_LIMIT\"}");
+    }
+
+    @Test
+    void outraFalhaViraInternalSemVazarAMensagem() throws IOException {
+        AiChatController.failStream(emitter, new IllegalStateException("senha do banco: hunter2"), finished);
+
+        String frame = captureFrame();
+        assertThat(frame).contains("{\"code\":\"INTERNAL\"}");
+        assertThat(frame).doesNotContain("hunter2");
+        verify(emitter).complete();
+        verify(emitter, never()).completeWithError(any());
+    }
+
+    @Test
+    void errorDepoisDoFimNaoEscreveNemFechaDeNovo() throws IOException {
+        // Corrida timeout × erro × complete: o primeiro a chegar fecha; os outros não tocam no emitter.
+        finished.set(true);
+
+        AiChatController.finishWithError(emitter, AiSseEvent.ErrorCode.TIMEOUT, finished);
+
+        verify(emitter, never()).send(any(SseEmitter.SseEventBuilder.class));
+        verify(emitter, never()).complete();
+    }
+
+    @Test
+    void errorFechaMesmoSeOClienteJaFoiEmbora() throws IOException {
+        doThrow(new IOException("cliente sumiu")).when(emitter).send(any(SseEmitter.SseEventBuilder.class));
+
+        AiChatController.finishWithError(emitter, AiSseEvent.ErrorCode.TIMEOUT, finished);
+
+        verify(emitter).complete();
+        verify(emitter, never()).completeWithError(any());
+    }
+
+    @Test
+    void nomesDosEventosSaoOsQuatroDoContratoDeWire() {
         // O front roteia pelo campo 'event:'; renomear aqui quebra o cliente em silêncio.
         assertThat(Set.of(
                 new AiSseEvent.Token("x").name(),
                 new AiSseEvent.Tool("t", ToolNature.READ, "{}").name(),
-                new AiSseEvent.Done(null).name()))
-                .containsExactlyInAnyOrder("token", "tool", "done");
+                new AiSseEvent.Done(null).name(),
+                new AiSseEvent.Error(AiSseEvent.ErrorCode.INTERNAL).name()))
+                .containsExactlyInAnyOrder("token", "tool", "done", "error");
     }
 }

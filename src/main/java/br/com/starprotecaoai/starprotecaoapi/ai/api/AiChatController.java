@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.ai.api;
 import br.com.starprotecaoai.starprotecaoapi.ai.api.dto.AiChatRequest;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiScopeFactory;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRoundLimitException;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import br.com.starprotecaoai.starprotecaoapi.shared.security.CustomUserDetails;
@@ -31,8 +32,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Endpoint de chat do assistente, SSE. Fino: captura e VALIDA o escopo na thread do request (via
  * {@link AiScopeFactory}), abre o {@link SseEmitter} e assina o {@code Flux} do runtime, traduzindo cada
- * {@link AiSseEvent} num frame SSE <b>nomeado</b> ({@code token} | {@code tool} | {@code done}) — o front
- * roteia o render pelo campo {@code event:}.
+ * {@link AiSseEvent} num frame SSE <b>nomeado</b> ({@code token} | {@code tool} | {@code done} | {@code error}) —
+ * o front roteia o render pelo campo {@code event:}.
+ *
+ * <p><b>Erro depois do primeiro byte nunca vira {@code completeWithError}.</b> Ao devolver o emitter, o Spring já
+ * fez flush do 200 {@code text/event-stream}; um {@code completeWithError} re-despacha a requisição (ASYNC) e a
+ * exceção cai no {@code GlobalExceptionHandler}, que escreveria um JSON 500 cru depois dos frames e mandaria
+ * cada turno abortado ao Sentry como "Unhandled exception". Por isso toda falha do stream sai como
+ * {@code event: error} com um código e o emitter fecha com {@code complete()}.
  *
  * <p>Gateado por {@code @ConditionalOnExpression(hasText api-key)}: sem chave, o controller não existe (404) —
  * o front esconde o chat. A rota é unit-scoped na v1; visão tenant-wide (OWNER/ADMIN) fica para depois.
@@ -45,7 +52,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Tag(name = "IA", description = "Assistente operacional da operadora")
 public class AiChatController {
 
-    private static final long SSE_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(120);
+    /**
+     * Teto de duração TOTAL do turno (não de inatividade). Dimensionado pelo pior caso legítimo: 5 rodadas de
+     * tool (teto do {@code GatewayToolCallback}) × 30s (maior timeout de tool) = 150s, mais ~6 chamadas ao
+     * modelo. Os 120s anteriores cortavam turnos legítimos com várias tools lentas.
+     */
+    static final long SSE_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(300);
 
     private final TenantAccessValidator tenantAccessValidator;
     private final AiScopeFactory scopeFactory;
@@ -70,13 +82,13 @@ public class AiChatController {
         Disposable subscription = assistantRuntime.stream(scope, request.conversationId(), request.message())
                 .subscribe(
                         event -> sendEvent(emitter, event, finished),
-                        error -> finishOnce(finished, () -> emitter.completeWithError(error)),
+                        error -> failStream(emitter, error, finished),
                         () -> finishOnce(finished, emitter::complete));
 
         // Cliente que some não pode deixar o loop de tools rodando e gastando: descarta a subscription.
         emitter.onTimeout(() -> {
             subscription.dispose();
-            finishOnce(finished, emitter::complete);
+            finishWithError(emitter, AiSseEvent.ErrorCode.TIMEOUT, finished);
         });
         emitter.onCompletion(subscription::dispose);
         emitter.onError(err -> subscription.dispose());
@@ -98,8 +110,49 @@ public class AiChatController {
                     .name(event.name())
                     .data(event.data(), MediaType.TEXT_PLAIN));
         } catch (Exception e) {
-            finishOnce(finished, () -> emitter.completeWithError(e));
+            // Escrita falhou = cliente desconectou (ou o emitter já fechou). Não há para quem mandar 'error', e
+            // não é falha do servidor: fecha em silêncio. O onCompletion descarta a subscription.
+            finishOnce(finished, emitter::complete);
         }
+    }
+
+    /**
+     * Falha do {@code Flux} do runtime → {@code event: error} + {@code complete()}. O teto de rodadas é evento
+     * de negócio (já auditado como DENIED e logado em WARN pelo callback): não vai ao log de erro. O resto é
+     * falha de verdade e é logado aqui — uma vez, com stack, sem passar pelo handler global.
+     */
+    static void failStream(SseEmitter emitter, Throwable error, AtomicBoolean finished) {
+        AiSseEvent.ErrorCode code = isRoundLimit(error) ? AiSseEvent.ErrorCode.ROUND_LIMIT : AiSseEvent.ErrorCode.INTERNAL;
+        if (code == AiSseEvent.ErrorCode.INTERNAL) {
+            log.error("Turno do assistente abortado por falha no stream", error);
+        }
+        finishWithError(emitter, code, finished);
+    }
+
+    /** Manda o evento terminal {@code error} (best-effort) e fecha o emitter normalmente. Uma vez só. */
+    static void finishWithError(SseEmitter emitter, AiSseEvent.ErrorCode code, AtomicBoolean finished) {
+        finishOnce(finished, () -> {
+            AiSseEvent.Error event = new AiSseEvent.Error(code);
+            try {
+                emitter.send(SseEmitter.event().name(event.name()).data(event.data(), MediaType.TEXT_PLAIN));
+            } catch (Exception ignored) {
+                // Cliente já foi embora: não há a quem avisar. Fecha mesmo assim.
+            }
+            emitter.complete();
+        });
+    }
+
+    /** O Spring AI pode embrulhar a exceção do callback; procura o teto na cadeia de causas. */
+    private static boolean isRoundLimit(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof AiToolRoundLimitException) {
+                return true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     /** Serializa o token como string JSON (escapa '\n' → uma linha). Público para teste isolado. */

@@ -121,6 +121,21 @@ class GatewayToolCallbackTest {
     }
 
     @Test
+    void falhaAoEmitirNaoDerrubaOTurnoNemMudaOPayload() {
+        // Qualquer RuntimeException neste callback aborta o turno inteiro (o manager do Spring AI não a captura).
+        // O evento é transporte para o front: se a emissão falhar, o modelo ainda tem de receber o resultado.
+        when(gateway.invoke(any(), eq("probe"), any()))
+                .thenReturn(ToolResult.success("probe", "{\"total\":12}"));
+        AiToolEventEmitter quebrado = event -> {
+            throw new IllegalStateException("sink fechado");
+        };
+
+        String out = callback.call("{}", ctx(new AtomicInteger(), quebrado));
+
+        assertThat(out).isEqualTo("{\"total\":12}");
+    }
+
+    @Test
     void recusaEErroNaoEmitemEventoDeTool() {
         // DENIED/ERROR não viram card no front — o modelo NARRA a recusa (mantém a UX guiada).
         when(gateway.invoke(any(), eq("probe"), any()))

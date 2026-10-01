@@ -1,6 +1,8 @@
 package br.com.starprotecaoai.starprotecaoapi;
 
 import br.com.starprotecaoai.starprotecaoapi.auth.infrastructure.JwtTokenProvider;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +21,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -28,9 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Regressão do 403 no dispatch ASYNC que quebrava o SSE do assistente de IA.
  *
  * <p>Requisição com streaming ({@link SseEmitter}) é RE-DESPACHADA pelo container ao final, com
- * {@code DispatcherType.ASYNC}. Nesse segundo dispatch o {@code SecurityContextHolderFilter} não roda
- * (já marcou {@code FILTER_APPLIED} no request) e, como a chain é STATELESS, não há contexto para
- * recarregar — o {@code SecurityContextHolder} está vazio. Como o {@code AuthorizationFilter} do
+ * {@code DispatcherType.ASYNC}. Nesse segundo dispatch o {@code SecurityContextHolderFilter} recarrega o
+ * contexto do repositório, mas a chain é STATELESS e o filtro JWT não salva o contexto nele — o
+ * {@code SecurityContextHolder} está vazio. Como o {@code AuthorizationFilter} do
  * Spring Security 6+ filtra todos os dispatch types por padrão, o {@code anyRequest().authenticated()}
  * reprovava e estourava {@code AuthorizationDeniedException} com a resposta já committed.
  *
@@ -44,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AsyncDispatchAuthorizationTest {
 
     private static final String SSE_PATH = "/api/v1/test-only/sse";
+    private static final String FAILING_SSE_PATH = "/api/v1/test-only/sse-failing";
 
     @Autowired
     private MockMvc mockMvc;
@@ -61,6 +65,16 @@ class AsyncDispatchAuthorizationTest {
             SseEmitter emitter = new SseEmitter();
             emitter.send("token");
             emitter.complete();
+            return emitter;
+        }
+
+        /** Stream que falha DEPOIS de começar — o caso em que o 403 original aparecia. */
+        @GetMapping(value = FAILING_SSE_PATH, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+        @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
+        SseEmitter failingStream() throws Exception {
+            SseEmitter emitter = new SseEmitter();
+            emitter.send("token");
+            emitter.completeWithError(new IllegalStateException("falhou no meio"));
             return emitter;
         }
     }
@@ -98,5 +112,44 @@ class AsyncDispatchAuthorizationTest {
     void theErrorEndpointIsStillProtectedAgainstDirectRequests() throws Exception {
         mockMvc.perform(get("/error"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    /**
+     * {@code completeWithError} re-despacha em ASYNC e a exceção chega ao {@code GlobalExceptionHandler} com a
+     * resposta já committed. Nem 403 (o bug original) nem um JSON 500 anexado aos frames já enviados.
+     */
+    @Test
+    void asyncDispatchOfAFailedStreamAppendsNoJsonErrorToTheFrames() throws Exception {
+        MvcResult result = mockMvc.perform(get(FAILING_SSE_PATH).header("Authorization", bearerToken()))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        String body = mockMvc.perform(asyncDispatch(result))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("data:token");
+        assertThat(body).doesNotContain("\"status\"").doesNotContain("falhou no meio");
+    }
+
+    /**
+     * O permitAll de ERROR deixa o {@code BasicErrorController} responder sem autenticação no dispatch interno.
+     * Trava que essa página não vaza detalhe: sem mensagem nem stack da exceção (sem {@code server.error.*}
+     * customizado, o Boot omite os dois).
+     */
+    @Test
+    void errorDispatchDoesNotLeakExceptionDetails() throws Exception {
+        String body = mockMvc.perform(get("/error").with(req -> {
+                    req.setDispatcherType(DispatcherType.ERROR);
+                    req.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+                    req.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/v1/qualquer");
+                    req.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("segredo interno"));
+                    req.setAttribute(RequestDispatcher.ERROR_MESSAGE, "segredo interno");
+                    return req;
+                }))
+                .andExpect(status().isInternalServerError())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("segredo interno").doesNotContain("trace").doesNotContain("IllegalStateException");
     }
 }
