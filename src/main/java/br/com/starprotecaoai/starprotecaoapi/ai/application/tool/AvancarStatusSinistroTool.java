@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Tool DRAFT "move o sinistro no fluxo" — ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO. NÃO commita: espelha as
@@ -28,6 +29,9 @@ import java.util.UUID;
  * <p><b>RBAC/isolamento:</b> {OWNER,ADMIN,MANAGER} espelha o {@code PUT /status} (SELLER não movimenta
  * sinistro) — logo o escopo nunca é de SELLER e carregar por {@code findByIdAndUnitId} (unit-scoped) basta,
  * como na {@code RegistrarPagamentoTool}. Fora do escopo/inexistente → mesma recusa (não vaza existência).
+ *
+ * <p><b>Referência:</b> aceita o id (UUID) ou o nº {@code SIN-YYYY-NNNN} — o usuário fala pelo nº, e o modelo
+ * repassava o nº como id ("Id de sinistro inválido" no smoke). Mesma resolução do {@code NavegarTool}.
  */
 @Component
 @RequiredArgsConstructor
@@ -37,13 +41,16 @@ public class AvancarStatusSinistroTool implements AiTool {
             "avancar_status_sinistro",
             "Propõe avançar um sinistro no fluxo (ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO) — ação de escrita: "
                     + "devolve um rascunho que o usuário confirma na tela, não executa sozinha. Use quando pedirem "
-                    + "para mover/analisar/aprovar/negar/pagar um sinistro. Parâmetro targetStatus deve ser um de: "
+                    + "para mover/analisar/aprovar/negar/pagar um sinistro. Parâmetro sinistroId: o nº do sinistro "
+                    + "(SIN-YYYY-NNNN) como o usuário disse, ou o id. Parâmetro targetStatus deve ser um de: "
                     + "EM_ANALISE, APROVADO, NEGADO, PAGO. Ao APROVAR informe approvedAmount; ao NEGAR informe reason.",
             Set.of("OWNER", "ADMIN", "MANAGER"),
             Set.of(ScopeKind.UNIT),
             ToolNature.DRAFT,
             4_000,
             Duration.ofSeconds(30));
+
+    private static final Pattern CLAIM_NUMBER = Pattern.compile("SIN-\\d{4}-\\d+");
 
     private final SinistroRepository sinistroRepository;
 
@@ -62,11 +69,11 @@ public class AvancarStatusSinistroTool implements AiTool {
     public Object execute(DataScope scope, Object paramsObj) {
         AvancarStatusSinistroParams params = (AvancarStatusSinistroParams) paramsObj;
 
-        UUID sinistroId;
-        try {
-            sinistroId = UUID.fromString(params.sinistroId());
-        } catch (IllegalArgumentException | NullPointerException e) {
-            return AvancarStatusSinistroResult.refuse("Id de sinistro inválido.");
+        String ref = params.sinistroId() == null ? "" : params.sinistroId().trim().toUpperCase();
+        UUID sinistroId = parseUuid(ref);
+        if (sinistroId == null && !CLAIM_NUMBER.matcher(ref).matches()) {
+            return AvancarStatusSinistroResult.refuse(
+                    "Referência de sinistro inválida. Informe o nº (SIN-YYYY-NNNN).");
         }
 
         SinistroStatus target = parseStatus(params.targetStatus());
@@ -75,7 +82,9 @@ public class AvancarStatusSinistroTool implements AiTool {
                     "Status-alvo inválido. Use EM_ANALISE, APROVADO, NEGADO ou PAGO.");
         }
 
-        Optional<Sinistro> found = sinistroRepository.findByIdAndUnitId(sinistroId, scope.unitId());
+        Optional<Sinistro> found = sinistroId != null
+                ? sinistroRepository.findByIdAndUnitId(sinistroId, scope.unitId())
+                : sinistroRepository.findByClaimNumberAndUnitId(ref, scope.unitId());
         if (found.isEmpty()) {
             return AvancarStatusSinistroResult.refuse("Não encontrei esse sinistro no seu escopo.");
         }
@@ -136,6 +145,14 @@ public class AvancarStatusSinistroTool implements AiTool {
             case APROVADO -> "De APROVADO só é possível ir para PAGO.";
             default -> "Esse sinistro já está encerrado.";
         };
+    }
+
+    private static UUID parseUuid(String raw) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static SinistroStatus parseStatus(String raw) {

@@ -48,7 +48,8 @@ public class NavegarTool implements AiTool {
             "Resolve uma referência para o front abrir a tela certa (não muta nada). Parâmetro target: "
                     + "contract | quotation | sinistro | customer. Parâmetro ref: nº de contrato (YYYY-NNNN), "
                     + "nº de sinistro (SIN-YYYY-NNNN), id, ou nome do associado. Use para 'abre o contrato X', "
-                    + "'me leva pro sinistro Y', 'abre o cadastro do fulano'.",
+                    + "'me leva pro sinistro Y', 'abre o cadastro do fulano'. Não abre a tela sozinha: o chat mostra "
+                    + "um botão para o usuário abrir.",
             Set.of("OWNER", "ADMIN", "MANAGER", "SELLER"),
             Set.of(ScopeKind.UNIT),
             ToolNature.READ,

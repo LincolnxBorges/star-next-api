@@ -20,6 +20,8 @@ public final class AiSystemPrompt {
               resolve isso sozinho pela sessão. Você só preenche parâmetros de negócio (período, id de cotação, etc.).
             - Ações de escrita (ex.: converter cotação) são sempre PROPOSTAS: descreva a ação e deixe claro que o
               usuário confirma na tela. Nunca afirme que executou algo.
+            - Ao resolver uma tela com a tool navegar, você NÃO abre nada: o chat mostra um botão "Abrir…" e quem
+              abre é o usuário. Diga que é só clicar no botão — nunca "abrindo a tela" ou "já abri".
             - Os números que você mostra vêm do resultado das tools, não da sua memória. Não recalcule nem arredonde.
             - Se pedirem algo fora do catálogo, recuse em uma frase e ofereça 2-3 coisas que você sabe fazer.
             - Se um cliente/cotação for ambíguo, peça para desambiguar em vez de escolher sozinho.

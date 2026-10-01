@@ -311,6 +311,8 @@ Params: `{ "entryId": "uuid" }`. Recusa se o lançamento não é PENDENTE/VENCID
 ```
 Confirmação → `PUT /api/v1/tenants/{t}/units/{u}/sinistros/{sinistroId}/status` com o `targetStatus` (e `approvedAmount`
 quando APROVADO / `denialReason` quando NEGADO). Params do modelo: `{ "sinistroId", "targetStatus", "reason?", "approvedAmount?" }`.
+`sinistroId` aceita o UUID **ou** o nº `SIN-YYYY-NNNN` (o modelo repassa o nº que o usuário disse); o `draft.sinistroId`
+devolvido é sempre o UUID.
 Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa transição inválida ou campo obrigatório ausente.
 
 ---
