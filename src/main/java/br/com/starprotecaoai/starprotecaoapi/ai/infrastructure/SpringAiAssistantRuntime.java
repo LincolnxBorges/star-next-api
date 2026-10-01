@@ -36,12 +36,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  * aplica o system prompt guiado, injeta o escopo congelado + o contador de rodadas no {@code ToolContext} e
  * registra os callbacks embrulhados pelo gateway.
  *
- * <p><b>Freio duro de rodadas:</b> o {@code ToolCallingManager} é configurado com
- * {@code rethrowExceptions(AiToolRoundLimitException)} — o Spring AI 2.0 não tem max-iterations e o
- * {@code alwaysThrow} default é {@code false} (exceção de tool vira texto narrado, loop continua). Ao registrar
- * só a nossa exceção de teto na lista de rethrow, ela ABORTA o loop, enquanto os demais erros de tool seguem
- * narrados normalmente. Usa o construtor de 5 args para SUBSTITUIR o {@code ToolCallingAdvisor} default (sem
- * duplicar) pelo nosso, com este manager.
+ * <p><b>Freio duro de rodadas:</b> o Spring AI 2.0 não tem max-iterations; quem aborta o loop é a
+ * {@link AiToolRoundLimitException} lançada crua pelo callback, que o {@code DefaultToolCallingManager} não
+ * captura (só trata {@code ToolExecutionException}). O {@code rethrowExceptions} abaixo não participa desse
+ * caminho hoje: é garantia para o caso de a exceção passar a chegar embrulhada numa
+ * {@code ToolExecutionException}, quando o processor default a narraria ao modelo e o loop seguiria. Usa o
+ * construtor de 5 args para SUBSTITUIR o {@code ToolCallingAdvisor} default (sem duplicar) pelo nosso.
  *
  * <p>Gateado por {@code @ConditionalOnExpression}: sem {@code ANTHROPIC_API_KEY}, o bean não existe.
  */

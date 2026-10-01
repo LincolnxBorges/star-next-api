@@ -26,6 +26,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.List;
@@ -91,6 +92,49 @@ class AiAssistantRuntimeWiringTest {
         assertThat(events.getLast().data()).isEqualTo("{\"conversationId\":null}");
     }
 
+    @Test
+    void eventosSaemNaOrdemTokenToolTokenDone() {
+        // O front põe o card ENTRE os trechos de narração: "vou olhar" → card → "aqui está". O fake narra antes
+        // de pedir a tool, como o Claude faz; o card não pode chegar antes do texto que o anuncia nem depois do fim.
+        List<AiSseEvent> events = runtime.stream(managerScope(), null, "como está meu funil?")
+                .collectList()
+                .block(Duration.ofSeconds(30));
+
+        assertThat(events).isNotNull();
+        List<String> kinds = events.stream().map(AiSseEvent::name).toList();
+        int firstToken = kinds.indexOf("token");
+        int tool = kinds.indexOf("tool");
+        int lastToken = kinds.lastIndexOf("token");
+        assertThat(firstToken).as("narração antes da tool: %s", kinds).isNotNegative().isLessThan(tool);
+        assertThat(lastToken).as("narração depois da tool: %s", kinds).isGreaterThan(tool);
+        assertThat(kinds.getLast()).isEqualTo("done");
+        assertThat(kinds).containsOnlyOnce("tool", "done");
+    }
+
+    @Test
+    void streamsConcorrentesNaoVeemOsEventosUmDoOutro() {
+        // O sink de eventos é criado por chamada e vive só no ToolContext daquela prompt. Se algum dia virar
+        // estado compartilhado (bean, store), o card de um usuário aparece no chat de outro — o invariante mais
+        // caro do módulo. Dois turnos em paralelo, escopos de tenants diferentes: cada um vê só o seu.
+        Flux<List<AiSseEvent>> a = runtime.stream(managerScope(), "c-A", "funil?")
+                .subscribeOn(Schedulers.boundedElastic()).collectList().flux();
+        Flux<List<AiSseEvent>> b = runtime.stream(managerScope(), "c-B", "funil?")
+                .subscribeOn(Schedulers.boundedElastic()).collectList().flux();
+
+        List<List<AiSseEvent>> both = Flux.zip(a, b, (x, y) -> List.of(x, y)).blockFirst(Duration.ofSeconds(30));
+
+        assertThat(both).isNotNull();
+        assertThat(both.get(0)).filteredOn(AiSseEvent.Tool.class::isInstance).hasSize(1);
+        assertThat(both.get(1)).filteredOn(AiSseEvent.Tool.class::isInstance).hasSize(1);
+        assertThat(both.get(0).getLast().data()).isEqualTo("{\"conversationId\":\"c-A\"}");
+        assertThat(both.get(1).getLast().data()).isEqualTo("{\"conversationId\":\"c-B\"}");
+    }
+
+    private static AiRequestScope managerScope() {
+        return new AiRequestScope(UUID.randomUUID(), UUID.randomUUID(),
+                ScopeKind.UNIT, UUID.randomUUID(), "MANAGER", null);
+    }
+
     @TestConfiguration
     static class FakeProviderConfig {
         @Bean
@@ -100,7 +144,10 @@ class AiAssistantRuntimeWiringTest {
         }
     }
 
-    /** Fake que pede a tool REAL {@code resumo_do_funil} na 1ª volta e responde texto na 2ª. */
+    /**
+     * Fake que, na 1ª volta, narra um trecho e pede a tool REAL {@code resumo_do_funil} (dois chunks, como o
+     * stream do Claude: texto e depois tool_use); na 2ª, responde texto.
+     */
     static final class FunnelRequestingFakeModel implements ChatModel {
         @Override
         public ChatOptions getOptions() {
@@ -114,7 +161,12 @@ class AiAssistantRuntimeWiringTest {
 
         @Override
         public Flux<ChatResponse> stream(Prompt prompt) {
-            return Flux.just(respond(prompt));
+            boolean toolRan = prompt.getInstructions().stream().anyMatch(ToolResponseMessage.class::isInstance);
+            if (toolRan) {
+                return Flux.just(respond(prompt));
+            }
+            ChatResponse narration = new ChatResponse(List.of(new Generation(new AssistantMessage("Vou olhar seu funil. "))));
+            return Flux.just(narration, respond(prompt));
         }
 
         private ChatResponse respond(Prompt prompt) {
