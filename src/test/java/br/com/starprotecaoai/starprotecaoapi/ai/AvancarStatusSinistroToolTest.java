@@ -18,7 +18,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -182,5 +186,33 @@ class AvancarStatusSinistroToolTest {
                 new AvancarStatusSinistroParams("nao-e-uuid", "EM_ANALISE", null, null));
 
         assertThat(r.status()).isEqualTo("cannot_advance");
+        verifyNoInteractions(sinistroRepository); // nem UUID nem nº: não consulta o banco
+    }
+
+    @Test
+    void numeroDoSinistroResolvePorClaimNumber() {
+        // Regressão do smoke: "aprova o SIN-2026-0012 com 3500" — o modelo passa o nº, não o UUID.
+        Sinistro s = sinistro(SinistroStatus.EM_ANALISE);
+        stubDraftFields(s);
+        when(sinistroRepository.findByClaimNumberAndUnitId("SIN-2026-0012", UNIT)).thenReturn(Optional.of(s));
+
+        AvancarStatusSinistroResult r = (AvancarStatusSinistroResult) tool().execute(scope(),
+                new AvancarStatusSinistroParams(" sin-2026-0012 ", "APROVADO", null, "3500"));
+
+        assertThat(r.status()).isEqualTo("draft_ready");
+        assertThat(r.draft().sinistroId()).isEqualTo(SIN.toString()); // o draft devolve o UUID p/ o PUT do front
+        assertThat(r.draft().approvedAmount()).isEqualByComparingTo("3500");
+        verify(sinistroRepository, never()).findByIdAndUnitId(any(), any());
+    }
+
+    @Test
+    void numeroDoSinistroForaDoEscopoRecusa() {
+        when(sinistroRepository.findByClaimNumberAndUnitId("SIN-2026-0099", UNIT)).thenReturn(Optional.empty());
+
+        AvancarStatusSinistroResult r = (AvancarStatusSinistroResult) tool().execute(scope(),
+                new AvancarStatusSinistroParams("SIN-2026-0099", "EM_ANALISE", null, null));
+
+        assertThat(r.status()).isEqualTo("cannot_advance");
+        assertThat(r.reason()).contains("escopo");
     }
 }
