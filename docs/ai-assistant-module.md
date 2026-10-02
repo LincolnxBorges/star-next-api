@@ -81,8 +81,25 @@ Content-Type: application/json
 - **`tenantId`/`unitId` do path são validados contra o JWT** (`tenantAccessValidator.validateAccess`). O front
   usa a unidade ativa do usuário. Visão tenant-wide (todas as unidades) **não existe na v1** — sempre unit-scoped.
 - **Gate por feature flag:** o controller só existe se o backend tiver `ANTHROPIC_API_KEY` configurada
-  (`@ConditionalOnExpression`). **Sem chave → o endpoint responde 404** → **o front deve esconder o chat**
-  quando o `/ai/chat` não existir. (Sugestão: um probe leve ou uma flag de config exposta em outro lugar.)
+  (`@ConditionalOnExpression`). **Sem chave → o endpoint responde 404.** Para saber disso sem chamar o modelo,
+  use o `/ai/capabilities` abaixo.
+
+### Disponibilidade e catálogo do usuário — `GET .../ai/capabilities`
+
+```
+GET /api/v1/tenants/{tenantId}/units/{unitId}/ai/capabilities
+Authorization: Bearer <JWT>            (@PreAuthorize OWNER/ADMIN/MANAGER/SELLER — o mesmo do /chat)
+
+200 { "enabled": true,  "tools": ["resumo_do_funil", "oportunidades", ...] }
+200 { "enabled": false, "tools": [] }       // backend sem ANTHROPIC_API_KEY
+```
+
+- **Existe sempre** (não é condicional à chave) e **não invoca o modelo nem gasta quota**.
+- `enabled` = o `/chat` existe neste ambiente (mesma condição: o bean `AssistantRuntime`).
+- `tools` = o catálogo **já filtrado pelo papel/escopo do JWT** com os mesmos predicados do `ToolGateway`, na ordem do
+  catálogo. Tool que aparece aqui nunca toma DENIED por papel/escopo (a quota é outra coisa — §9). É a fonte para os
+  chips do front e substitui o espelho manual `ai-catalog.ts`.
+- Mesma validação do chat: tenant do path vs. JWT e acesso à unidade → **403**; PLATFORM_ADMIN → **403**.
 
 ### Resposta — Server-Sent Events (streaming)
 
@@ -381,7 +398,7 @@ fronteira de segurança** (a barreira real é o catálogo/gateway). O front pode
 | Navegação | `navegar` (`resolved`) | mapear `target`+`id` → rota e navegar |
 | Recusa/`not_found`/`cannot_x` | narração (e/ou evento) | mensagem clara + oferecer alternativa |
 | Quota/limite/timeout | §9 | banner/toast; permitir retomar |
-| Chat indisponível | endpoint 404 (sem API key) | esconder a entrada do chat |
+| Chat indisponível | `GET /ai/capabilities` → `enabled:false` (o `/chat` dá 404) | esconder a entrada do chat |
 
 ---
 
@@ -411,6 +428,7 @@ de confirmação** — insumo direto para escrever uma estória por tool dentro 
 | Peça | Arquivo |
 |---|---|
 | Endpoint SSE | `ai/api/AiChatController.java` |
+| Disponibilidade + tools do usuário | `ai/api/AiCapabilitiesController.java`, `ai/api/dto/AiCapabilitiesResponse.java` |
 | Eventos do stream (token/tool/done) | `ai/application/AiSseEvent.java`, `ai/application/AiToolEventEmitter.java` |
 | DTO de request | `ai/api/dto/AiChatRequest.java` |
 | Captura/validação de escopo | `ai/application/AiScopeFactory.java`, `ai/domain/AiRequestScope.java`, `ai/domain/EffectiveScope.java` |
