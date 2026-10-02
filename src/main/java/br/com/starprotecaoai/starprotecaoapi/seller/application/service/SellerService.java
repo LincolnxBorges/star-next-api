@@ -28,8 +28,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static br.com.starprotecaoai.starprotecaoapi.shared.util.Sanitizer.*;
 
@@ -253,10 +256,39 @@ public class SellerService {
             sellerUnitAssignmentRepository.save(assignment);
         }
 
+        syncUserUnitAccess(tenantId, seller.getUser(), units);
+
         return toResponse(seller);
     }
 
     // --- Private helpers ---
+
+    /*
+     * Espelho do UserUnitService: a lotação (seller_unit_assignments) e o acesso
+     * (user_unit_assignments → claim unit_ids) andam juntos. Sem isto, mover o vendedor de unidade
+     * por aqui o deixava com acesso à unidade antiga.
+     */
+    private void syncUserUnitAccess(UUID tenantId, User user, List<Unit> units) {
+        Set<UUID> target = units.stream().map(Unit::getId).collect(Collectors.toSet());
+        Set<UUID> current = new HashSet<>();
+        for (UserUnitAssignment access : userUnitAssignmentRepository.findAllByUserIdAndTenantId(user.getId(), tenantId)) {
+            UUID unitId = access.getUnit().getId();
+            if (target.contains(unitId)) {
+                current.add(unitId);
+            } else {
+                userUnitAssignmentRepository.delete(access);
+            }
+        }
+        for (Unit unit : units) {
+            if (current.add(unit.getId())) {
+                userUnitAssignmentRepository.save(UserUnitAssignment.builder()
+                        .user(user)
+                        .unit(unit)
+                        .tenantId(tenantId)
+                        .build());
+            }
+        }
+    }
 
     private Tenant findTenantOrThrow(UUID tenantId) {
         return tenantRepository.findByIdAndActive(tenantId, true)

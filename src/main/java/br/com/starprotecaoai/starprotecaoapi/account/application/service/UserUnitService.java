@@ -9,6 +9,11 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssig
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserTenantRoleRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserUnitAssignmentRepository;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.Seller;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.entity.SellerUnitAssignment;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.enums.SellerStatus;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepository;
+import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +32,8 @@ public class UserUnitService {
     private final UnitRepository unitRepository;
     private final UserTenantRoleRepository userTenantRoleRepository;
     private final PricingRuleRepository pricingRuleRepository;
+    private final SellerRepository sellerRepository;
+    private final SellerUnitAssignmentRepository sellerUnitAssignmentRepository;
 
     @Transactional
     public UnitResponse assign(UUID tenantId, UUID userId, UUID unitId) {
@@ -53,6 +60,7 @@ public class UserUnitService {
                 .tenantId(tenantId)
                 .build();
         assignmentRepository.save(assignment);
+        mirrorSellerAssign(tenantId, userId, unit);
 
         return toResponse(unit, pricingRuleRepository.existsByUnitIdAndActiveTrue(unitId));
     }
@@ -67,6 +75,35 @@ public class UserUnitService {
         }
 
         assignmentRepository.delete(assignment);
+        mirrorSellerRemove(tenantId, userId, unitId);
+    }
+
+    /*
+     * O vínculo de unidade existe em duas tabelas: user_unit_assignments (acesso — vira o claim
+     * unit_ids) e seller_unit_assignments (lista de vendedores da unidade + rodízio). Se o usuário é
+     * vendedor, a lotação acompanha o acesso; sem isto, trocar a unidade em /usuarios deixava o
+     * vendedor listado (e recebendo cotações) na unidade antiga.
+     */
+    private void mirrorSellerAssign(UUID tenantId, UUID userId, Unit unit) {
+        Seller seller = sellerRepository.findByUserIdAndTenantId(userId, tenantId).orElse(null);
+        if (seller == null || sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unit.getId())) {
+            return;
+        }
+        // Mesma regra do SellerService: só vendedor ACTIVE entra no rodízio, no fim da fila.
+        Integer position = seller.getStatus() == SellerStatus.ACTIVE
+                ? sellerUnitAssignmentRepository.findMaxRoundRobinPositionByUnitId(unit.getId()) + 1
+                : null;
+        sellerUnitAssignmentRepository.save(SellerUnitAssignment.builder()
+                .seller(seller)
+                .unit(unit)
+                .roundRobinPosition(position)
+                .build());
+    }
+
+    private void mirrorSellerRemove(UUID tenantId, UUID userId, UUID unitId) {
+        sellerRepository.findByUserIdAndTenantId(userId, tenantId)
+                .flatMap(seller -> sellerUnitAssignmentRepository.findBySellerIdAndUnitId(seller.getId(), unitId))
+                .ifPresent(sellerUnitAssignmentRepository::delete);
     }
 
     @Transactional(readOnly = true)
