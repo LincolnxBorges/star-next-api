@@ -32,10 +32,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Requisição com streaming ({@link SseEmitter}) é RE-DESPACHADA pelo container ao final, com
  * {@code DispatcherType.ASYNC}. Nesse segundo dispatch o {@code SecurityContextHolderFilter} recarrega o
- * contexto do repositório, mas a chain é STATELESS e o filtro JWT não salva o contexto nele — o
- * {@code SecurityContextHolder} está vazio. Como o {@code AuthorizationFilter} do
- * Spring Security 6+ filtra todos os dispatch types por padrão, o {@code anyRequest().authenticated()}
- * reprovava e estourava {@code AuthorizationDeniedException} com a resposta já committed.
+ * contexto do repositório (o filtro JWT, um {@code OncePerRequestFilter}, não roda de novo). Quando o filtro
+ * JWT não salvava o contexto no repositório, o {@code SecurityContextHolder} chegava vazio e, como o
+ * {@code AuthorizationFilter} do Spring Security 6+ filtra todos os dispatch types, o
+ * {@code anyRequest().authenticated()} reprovava e estourava {@code AuthorizationDeniedException} com a
+ * resposta já committed. Hoje o filtro salva o contexto e o ASYNC é reautorizado com o principal real.
  *
  * <p>O teste usa um endpoint SSE só-de-teste porque o {@code AiChatController} é condicional à API key
  * do Anthropic — o problema é da filter chain, não do módulo de IA.
@@ -92,9 +93,23 @@ class AsyncDispatchAuthorizationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        // Sem o permitAll de DispatcherType.ASYNC isto responde 403 (AuthorizationDeniedException).
+        // Sem o saveContext no filtro JWT isto responde 403 (AuthorizationDeniedException).
         mockMvc.perform(asyncDispatch(result))
                 .andExpect(status().isOk());
+    }
+
+    /**
+     * O dispatch ASYNC NÃO é liberado por tipo: ele é reautorizado com o contexto que o filtro JWT salvou no
+     * repositório. Sem contexto salvo (nenhum dispatch REQUEST autenticado antes), cai no
+     * {@code anyRequest().authenticated()} como qualquer outra requisição.
+     */
+    @Test
+    void asyncDispatchWithoutASavedContextIsNotAuthorized() throws Exception {
+        mockMvc.perform(get(SSE_PATH).with(req -> {
+                    req.setDispatcherType(DispatcherType.ASYNC);
+                    return req;
+                }))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -104,7 +119,7 @@ class AsyncDispatchAuthorizationTest {
     }
 
     /**
-     * O permitAll acima vale só para os dispatches internos do container. Uma requisição de cliente chega
+     * O permitAll de ERROR vale só para o dispatch interno do container. Uma requisição de cliente chega
      * sempre como {@code DispatcherType.REQUEST} — inclusive para {@code /error} —, então continua caindo
      * no {@code anyRequest().authenticated()}. Trava o invariante de que não abrimos superfície pública.
      */
