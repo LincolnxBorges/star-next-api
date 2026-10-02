@@ -55,4 +55,17 @@ class UnitServiceScopeTest {
 
         verify(unitRepository).findAllByTenantIdAndActiveAndIdIn(tenantId, true, ids, pageable);
     }
+
+    @Test
+    void managementListIncludesInactiveUnits() {
+        Pageable pageable = Pageable.unpaged();
+        // Sem isto, desativar uma unidade a tirava do painel e não havia como reativá-la.
+        when(pricingRuleRepository.findUnitIdsWithActiveRules(tenantId)).thenReturn(Set.of());
+        when(unitRepository.findAllByTenantId(tenantId, pageable)).thenReturn(Page.empty());
+
+        service.listByTenantIncludingInactive(tenantId, pageable);
+
+        verify(unitRepository).findAllByTenantId(tenantId, pageable);
+        verify(unitRepository, never()).findAllByTenantIdAndActive(any(), anyBoolean(), any());
+    }
 }

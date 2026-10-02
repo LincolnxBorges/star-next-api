@@ -84,6 +84,18 @@ public class UnitService {
     }
 
     /**
+     * Listagem completa (ativas + desativadas) para a tela de gestão de unidades. Sem ela, desativar
+     * uma unidade a fazia sumir do painel e não havia por onde reativá-la. Sidebar, seletor e guard de
+     * rota continuam em {@link #listByTenant} — só unidades ativas.
+     */
+    @Transactional(readOnly = true)
+    public Page<UnitResponse> listByTenantIncludingInactive(UUID tenantId, Pageable pageable) {
+        Set<UUID> withRules = pricingRuleRepository.findUnitIdsWithActiveRules(tenantId);
+        return unitRepository.findAllByTenantId(tenantId, pageable)
+                .map(unit -> toResponse(unit, withRules.contains(unit.getId())));
+    }
+
+    /**
      * Listagem escopada às unidades do usuário (claim {@code unit_ids} do JWT) — usada por roles
      * MANAGER/SELLER, que só enxergam as próprias unidades. Lista de unidades vazia → página vazia.
      */
