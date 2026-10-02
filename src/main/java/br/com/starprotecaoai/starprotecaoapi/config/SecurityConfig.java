@@ -18,6 +18,8 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 @Configuration
@@ -41,25 +43,23 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            CorsConfigurationSource corsConfigurationSource) throws Exception {
+            CorsConfigurationSource corsConfigurationSource,
+            SecurityContextRepository securityContextRepository) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .securityContext(context -> context.securityContextRepository(securityContextRepository))
             .authorizeHttpRequests(auth -> auth
                 // Streaming (SSE do assistente de IA) faz o container RE-DESPACHAR a mesma requisição com
-                // DispatcherType.ASYNC ao final. Nesse re-despacho o SecurityContextHolderFilter roda de novo e
-                // recarrega o contexto do repositório — que, em STATELESS, é o RequestAttributeSecurityContextRepository;
-                // como o JwtAuthenticationFilter só faz setAuthentication (sem saveContext), não há nada salvo:
-                // o SecurityContextHolder do thread de dispatch está vazio. O AuthorizationFilter, que desde o
-                // Spring Security 6 filtra TODOS os dispatch types, então reprovava `anyRequest().authenticated()`
-                // e lançava AuthorizationDeniedException com a resposta já committed (stream já enviado).
-                // Autorizar ASYNC/ERROR aqui não afrouxa nada: o dispatch REQUEST original já passou por esta
-                // chain e pelo @PreAuthorize do handler (o ASYNC não reinvoca o handler, só entrega o resultado),
-                // e nenhum cliente consegue emitir esses dispatches. Alternativa mais estrita, adiada: salvar o
-                // contexto no repositório dentro do filtro JWT — aí o ASYNC é reautorizado com o principal real e
-                // só o ERROR precisaria ficar aqui.
-                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                // DispatcherType.ASYNC ao final. O JwtAuthenticationFilter (OncePerRequestFilter) não roda nesse
+                // re-despacho, mas o SecurityContextHolderFilter roda e recarrega o contexto do
+                // securityContextRepository — onde o filtro JWT o salvou no dispatch REQUEST. Assim o ASYNC é
+                // reautorizado com o principal real pelas regras abaixo, sem exceção por dispatch type.
+                // O ERROR continua liberado: erro em endpoint público (/public/**) é despachado sem contexto
+                // nenhum e precisa chegar ao BasicErrorController. Nenhum cliente emite um dispatch ERROR —
+                // GET /error direto chega como REQUEST e cai no anyRequest().authenticated().
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // Só o GET de download de arquivo é público — restringir por método evita que um
                 // DELETE /files/{id} anônimo passe pela filter chain (hoje só barrado pelo @PreAuthorize).
                 .requestMatchers(HttpMethod.GET, "/api/v1/tenants/*/files/*").permitAll()
@@ -100,6 +100,19 @@ public class SecurityConfig {
             );
 
         return http.build();
+    }
+
+    /**
+     * Repositório onde o {@link JwtAuthenticationFilter} salva o contexto autenticado e de onde o
+     * {@code SecurityContextHolderFilter} o recarrega no re-despacho ASYNC do streaming. Bean único e
+     * registrado explicitamente na chain para que os dois usem a mesma instância — sem depender do default
+     * que o {@code SessionManagementConfigurer} escolhe para {@code STATELESS}. Guarda o contexto num
+     * atributo da requisição: nada de sessão, nada sobrevive à requisição. {@code static} porque o
+     * próprio {@code SecurityConfig} recebe o filtro JWT no construtor — método de instância seria ciclo.
+     */
+    @Bean
+    static SecurityContextRepository securityContextRepository() {
+        return new RequestAttributeSecurityContextRepository();
     }
 
     /**
