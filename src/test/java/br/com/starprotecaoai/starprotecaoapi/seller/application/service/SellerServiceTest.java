@@ -3,6 +3,7 @@ package br.com.starprotecaoai.starprotecaoapi.seller.application.service;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.User;
+import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.UserUnitAssignment;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UserRepository;
@@ -16,6 +17,7 @@ import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerRepo
 import br.com.starprotecaoai.starprotecaoapi.seller.domain.repository.SellerUnitAssignmentRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -32,9 +34,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * Cobre os 2 P1 do módulo seller:
+ * Cobre os 2 P1 do módulo seller e a sincronia lotação↔acesso:
  * - create com e-mail de User existente: rejeita SEM ecoar PII, sem reaproveitar/conceder role;
  * - updateUnits: flush entre o delete e os inserts (evita 409 por ordem de flush do Hibernate).
+ * - updateUnits: o acesso (user_unit_assignments) acompanha a lotação — mover o vendedor não deixa
+ *   acesso à unidade antiga.
  */
 @ExtendWith(MockitoExtension.class)
 class SellerServiceTest {
@@ -125,5 +129,36 @@ class SellerServiceTest {
         inOrder.verify(sellerUnitAssignmentRepository).deleteAllBySellerId(sellerId);
         inOrder.verify(sellerUnitAssignmentRepository).flush();
         inOrder.verify(sellerUnitAssignmentRepository).save(any());
+    }
+
+    @Test
+    void updateUnits_movesUserAccessAlongWithSellerUnits() {
+        UUID sellerId = UUID.randomUUID();
+        UUID oldUnitId = UUID.randomUUID();
+        UUID newUnitId = UUID.randomUUID();
+        UUID keptUnitId = UUID.randomUUID();
+        User user = User.builder().email("s@x.com").fullName("Seller").build();
+        Seller seller = Seller.builder().user(user).status(SellerStatus.ACTIVE).build();
+        Unit oldUnit = mock(Unit.class);
+        when(oldUnit.getId()).thenReturn(oldUnitId);
+        Unit newUnit = mock(Unit.class);
+        when(newUnit.getId()).thenReturn(newUnitId);
+        Unit keptUnit = mock(Unit.class);
+        when(keptUnit.getId()).thenReturn(keptUnitId);
+        when(sellerRepository.findByIdAndTenantId(sellerId, tenantId)).thenReturn(Optional.of(seller));
+        when(unitRepository.findByIdAndTenantId(newUnitId, tenantId)).thenReturn(Optional.of(newUnit));
+        when(unitRepository.findByIdAndTenantId(keptUnitId, tenantId)).thenReturn(Optional.of(keptUnit));
+        UserUnitAssignment oldAccess = UserUnitAssignment.builder().user(user).unit(oldUnit).tenantId(tenantId).build();
+        UserUnitAssignment keptAccess = UserUnitAssignment.builder().user(user).unit(keptUnit).tenantId(tenantId).build();
+        when(userUnitAssignmentRepository.findAllByUserIdAndTenantId(any(), eq(tenantId)))
+                .thenReturn(List.of(oldAccess, keptAccess));
+
+        service.updateUnits(tenantId, sellerId, new UpdateSellerUnitsRequest(List.of(newUnitId, keptUnitId)));
+
+        verify(userUnitAssignmentRepository).delete(oldAccess);
+        verify(userUnitAssignmentRepository, never()).delete(keptAccess);
+        var captor = ArgumentCaptor.forClass(UserUnitAssignment.class);
+        verify(userUnitAssignmentRepository).save(captor.capture());
+        assertThat(captor.getValue().getUnit()).isSameAs(newUnit);
     }
 }
