@@ -103,7 +103,7 @@ Authorization: Bearer <JWT>            (@PreAuthorize OWNER/ADMIN/MANAGER/SELLER
 
 ### Resposta — Server-Sent Events (streaming)
 
-O corpo é um stream SSE de **eventos nomeados** (campo `event:`). Quatro tipos; **todo `data:` é JSON** — o front
+O corpo é um stream SSE de **eventos nomeados** (campo `event:`). Cinco tipos; **todo `data:` é JSON** — o front
 sempre faz `JSON.parse(data)` e **roteia pelo `event:`**:
 
 ```
@@ -124,6 +124,7 @@ data: {"conversationId":"c-8f3a..."}
 |---|---|---|
 | `token` | **string JSON** — um chunk de narração em markdown | `JSON.parse` e **concatena** (render incremental) |
 | `tool` | `{tool, nature, payload}` | `registry[tool].render(payload, nature)` — card (READ) ou CTA de confirmação (DRAFT) |
+| `notice` | `{code}` — `QUOTA_EXCEEDED` | mostra um **banner** fora da narração; **não** encerra o turno |
 | `done` | `{conversationId}` | fixa a conversa (multi-turn) e encerra o turno |
 | `error` | `{code}` — `ROUND_LIMIT` \| `TIMEOUT` \| `INTERNAL` | encerra o turno com aviso; mantém o que já chegou (tokens/cards) |
 
@@ -141,7 +142,12 @@ data: {"conversationId":"c-8f3a..."}
 - **Um único tipo `tool`** (não `tool_result`/`draft`/`navigate` separados): o front tem um registry
   `tool → renderer`, então tool nova **não** exige tipo de evento novo.
 - **Recusas não viram `event: tool`.** `DENIED`/`ERROR` (quota, timeout, sem permissão) o **modelo narra** em
-  texto — mantém a UX guiada. *(Um `event: notice` para banner de quota fica para depois.)*
+  texto — mantém a UX guiada.
+- **`notice` é aviso, não fim.** Hoje só sai com `QUOTA_EXCEEDED`: a quota do tenant estourou e as tools estão
+  recusadas até a janela andar. O modelo **também** narra a recusa — o banner complementa o texto e o turno segue
+  até o `done`. Sai **no máximo uma vez por código por turno** (três tools barradas = um banner). Só carrega o
+  código; o texto é do front (ex.: "o limite de uso do assistente foi atingido; tente mais tarde"). Código
+  desconhecido: ignore (código novo não muda o tipo de evento).
 - **Timeout do SSE:** 300s de duração **total** do turno (`SSE_TIMEOUT_MS`; 5 rodadas × 30s de tool + chamadas ao
   modelo). Ao estourar, chega `event: error` com `TIMEOUT`.
 - **Cancelamento:** se o cliente desconecta, o backend descarta a subscription (para o loop de tools e o custo).
@@ -372,15 +378,15 @@ Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa tran
 
 | Limite | Valor default | Efeito | Como surge para o usuário |
 |---|---|---|---|
-| Quota por tenant | 500 invocações/24h (`app.ai.quota.*`) | tool recusada (`DENIED`) | o modelo narra "limite de uso atingido…" |
+| Quota por tenant | 500 invocações/24h (`app.ai.quota.*`) | tool recusada (`DENIED`) | `event: notice` `QUOTA_EXCEEDED` (banner) **e** o modelo narra "limite de uso atingido…" |
 | Rodadas de tool por turno | 5 (freio duro) | aborta o loop | narra "atingiu o limite de ações desta mensagem…" |
 | Tamanho da mensagem | 2000 chars (`@Size`) | 400 na validação | erro de validação (Bean Validation) |
 | Timeout do SSE | 300s (total do turno) | `event: error` `TIMEOUT` | mostrar aviso; manter o que já chegou |
 | Timeout por tool | 30s | tool ERROR | narra "a ação demorou demais…" |
 
-**Importante:** quota/erros/recusas chegam ao front **como narração de texto** (o modelo explica) — invocações
-`DENIED`/`ERROR` **não** emitem `event: tool`. Um `event: notice` para o front reagir com banner (ex.: quota)
-fica para uma iteração futura.
+**Importante:** erros/recusas chegam ao front **como narração de texto** (o modelo explica) — invocações
+`DENIED`/`ERROR` **não** emitem `event: tool`. A exceção é a **quota**, que além da narração emite `event: notice`
+(`QUOTA_EXCEEDED`) para o front mostrar um banner.
 
 ---
 

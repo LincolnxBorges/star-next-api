@@ -46,7 +46,7 @@ class GatewayToolCallbackTest {
     private final AiToolAuditor auditor = mock(AiToolAuditor.class);
     private final GatewayToolCallback callback = new GatewayToolCallback(new StubTool(), gateway, auditor);
 
-    private final List<AiSseEvent.Tool> emitted = new ArrayList<>();
+    private final List<AiSseEvent> emitted = new ArrayList<>();
 
     private ToolContext ctx(AtomicInteger rounds) {
         return ctx(rounds, null);
@@ -113,7 +113,7 @@ class GatewayToolCallbackTest {
         String out = callback.call("{}", ctx(new AtomicInteger(), emitted::add));
 
         assertThat(out).isEqualTo("{\"total\":12}"); // o modelo continua recebendo o mesmo payload
-        assertThat(emitted).singleElement().satisfies(event -> {
+        assertThat(emitted).singleElement().isInstanceOfSatisfying(AiSseEvent.Tool.class, event -> {
             assertThat(event.tool()).isEqualTo("probe");
             assertThat(event.nature()).isEqualTo(ToolNature.READ);
             assertThat(event.payloadJson()).isEqualTo("{\"total\":12}");
@@ -185,5 +185,28 @@ class GatewayToolCallbackTest {
 
         record P() {
         }
+    }
+
+    @Test
+    void recusaPorQuotaEmiteNoticeEContinuaNarrada() {
+        // Quota estourada vira banner no front (event: notice) E o modelo segue recebendo a recusa para narrar.
+        when(gateway.invoke(any(), eq("probe"), any())).thenReturn(ToolResult.denied(
+                "probe", "O limite de uso do assistente foi atingido.", AiSseEvent.NoticeCode.QUOTA_EXCEEDED));
+
+        String out = callback.call("{}", ctx(new AtomicInteger(), emitted::add));
+
+        assertThat(out).contains("limite de uso");
+        assertThat(emitted).singleElement().isEqualTo(new AiSseEvent.Notice(AiSseEvent.NoticeCode.QUOTA_EXCEEDED));
+    }
+
+    @Test
+    void falhaAoEmitirNoticeNaoDerrubaOTurno() {
+        when(gateway.invoke(any(), eq("probe"), any())).thenReturn(ToolResult.denied(
+                "probe", "O limite de uso do assistente foi atingido.", AiSseEvent.NoticeCode.QUOTA_EXCEEDED));
+        AiToolEventEmitter quebrado = event -> {
+            throw new IllegalStateException("sink fechado");
+        };
+
+        assertThat(callback.call("{}", ctx(new AtomicInteger(), quebrado))).contains("limite de uso");
     }
 }
