@@ -26,6 +26,8 @@ import br.com.starprotecaoai.starprotecaoapi.shared.domain.ScopeKind;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.repository.AiToolInvocationRepository;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.entity.Contract;
+import br.com.starprotecaoai.starprotecaoapi.contract.domain.repository.ContractRepository;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.entity.Quotation;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.enums.QuotationStatus;
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.repository.QuotationRepository;
@@ -73,6 +75,7 @@ class AiToolIsolationTest {
     @Autowired private CustomerRepository customerRepository;
     @Autowired private VehicleRepository vehicleRepository;
     @Autowired private QuotationRepository quotationRepository;
+    @Autowired private ContractRepository contractRepository;
     @Autowired private FinancialEntryRepository financialEntryRepository;
     @Autowired private AiToolInvocationRepository auditRepository;
     @Autowired private ToolGateway gateway;
@@ -408,6 +411,63 @@ class AiToolIsolationTest {
 
         assertThat(r.status()).isEqualTo("ok");
         assertThat(r.cliente().quotations()).hasSize(2); // só as do próprio vendedor, nunca 7
+    }
+
+    @Test
+    void cliente360PorNumeroDeContratoResolveODonoNoEscopo() throws Exception {
+        // O nº é único por TENANT (uq_contract_number_tenant): o mesmo "2026-0016" existe em A e em B.
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        Seller dono = seedSeller(tenantA);
+        Seller colega = seedSeller(tenantA);
+        seedContract(tenantA, unitA, dono, "2026-0016");
+
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+        seedContract(tenantB, unitB, seedSeller(tenantB), "2026-0016");
+
+        AiRequestScope manager = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+        Cliente360Result r = invokeCliente360(manager, "2026-0016");
+        assertThat(r.status()).isEqualTo("ok");
+        assertThat(r.cliente().customerId()).isEqualTo(unitA.customer.getId().toString()); // o dono em A, não em B
+        assertThat(r.cliente().contracts()).singleElement()
+                .satisfies(c -> assertThat(c.contractNumber()).isEqualTo("2026-0016"));
+
+        // SELLER colega: o contrato não é dele → responde como inexistente (não resolve o dono pelo nº).
+        AiRequestScope sellerColega = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "SELLER", colega.getId());
+        assertThat(invokeCliente360(sellerColega, "2026-0016").status()).isEqualTo("not_found");
+    }
+
+    @Test
+    void cliente360PorCustomerIdNaoResolveAssociadoDeOutroTenant() throws Exception {
+        Tenant tenantA = seedTenant();
+        UnitCtx unitA = seedUnit(tenantA);
+        Tenant tenantB = seedTenant();
+        UnitCtx unitB = seedUnit(tenantB);
+
+        AiRequestScope scopeA = new AiRequestScope(tenantA.getId(), unitA.unit.getId(),
+                ScopeKind.UNIT, newUser().getId(), "MANAGER", null);
+
+        assertThat(invokeCliente360ById(scopeA, unitA.customer.getId()).status()).isEqualTo("ok");
+        // id válido de um associado de B, pedido com o escopo de A → não existe para A.
+        assertThat(invokeCliente360ById(scopeA, unitB.customer.getId()).status()).isEqualTo("not_found");
+    }
+
+    private Cliente360Result invokeCliente360ById(AiRequestScope scope, UUID customerId) throws Exception {
+        ToolResult result = gateway.invoke(scope, "cliente_360",
+                mapper.writeValueAsString(java.util.Map.of("customerId", customerId.toString())));
+        assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.SUCCESS);
+        return mapper.readValue(result.payloadJson(), Cliente360Result.class);
+    }
+
+    private Contract seedContract(Tenant tenant, UnitCtx ctx, Seller seller, String number) {
+        Quotation quotation = seedOneQuotation(tenant, ctx, seller, QuotationStatus.CONVERTED);
+        return contractRepository.save(Contract.builder()
+                .tenant(tenant).unit(ctx.unit).quotation(quotation).customer(ctx.customer)
+                .vehicle(ctx.vehicle).seller(seller).contractNumber(number)
+                .startedAt(OffsetDateTime.now()).build());
     }
 
     private Cliente360Result invokeCliente360(AiRequestScope scope, String query) throws Exception {

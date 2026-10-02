@@ -64,7 +64,8 @@ public record Cliente360Result(String status, String message, List<Candidate> ca
     public record ContractRef(String contractId, String contractNumber, String status) {
     }
 
-    public record SinistroRef(String sinistroId, String claimNumber, String status) {
+    /** @param contractNumber nº do contrato ao qual o sinistro pertence ("esse contrato tem sinistro?") */
+    public record SinistroRef(String sinistroId, String claimNumber, String status, String contractNumber) {
     }
 
     /**

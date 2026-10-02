@@ -28,7 +28,10 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Tool de LEITURA "me mostra o histórico do associado João" — a única leitura cross-entidade (cotações +
@@ -40,6 +43,13 @@ import java.util.Set;
  * SELLER, {@code ownedBySeller} (cotação/contrato têm seller direto) / {@code ownedBySellerViaContract} (sinistro
  * e financeiro via contrato). Um SELLER vê o cadastro do associado, mas só os registros dele — least-privilege,
  * idêntico ao que QuotationService/SinistroService/FinancialEntryService já aplicam.
+ *
+ * <p><b>Resolução</b>, em ordem: {@code customerId} (exato — o seletor do front reenvia o candidato escolhido;
+ * por CPF/telefone/nome dava loop quando dois cadastros dividem telefone e não têm CPF) → {@code query} com
+ * cara de nº de contrato ({@code YYYY-NNNN}): o associado é o dono do contrato, desde que o contrato esteja no
+ * escopo (SELLER só o próprio) → busca LIKE por nome/CPF/telefone/e-mail. Um nº de contrato que não resolve
+ * cai na busca LIKE: telefone "9999-1234" tem o mesmo formato, e contrato de outro vendedor responde como
+ * inexistente (não vaza existência).
  */
 @Component
 @RequiredArgsConstructor
@@ -52,13 +62,18 @@ public class Cliente360Tool implements AiTool {
             "cliente_360",
             "Histórico consolidado de um associado: cadastro + cotações + contratos + sinistros + posição "
                     + "financeira (recebido/a receber/vencido). Use para 'me mostra o histórico do João', 'situação "
-                    + "do cliente CPF X', 'o que o fulano tem comigo?'. Se o termo casar vários associados, devolve "
-                    + "candidatos para você pedir qual — não escolha sozinho.",
+                    + "do cliente CPF X', 'o que o fulano tem comigo?', 'esse contrato tem sinistro?'. Parâmetro query: "
+                    + "nome, CPF, telefone ou nº de contrato (YYYY-NNNN) — cada sinistro vem com o nº do contrato "
+                    + "dele. Parâmetro customerId: id de um candidato já devolvido (use quando o usuário escolher "
+                    + "um). Se o termo casar vários associados, devolve candidatos para você pedir qual — não "
+                    + "escolha sozinho.",
             Set.of("OWNER", "ADMIN", "MANAGER", "SELLER"),
             Set.of(ScopeKind.UNIT),
             ToolNature.READ,
             12_000,
             java.time.Duration.ofSeconds(30));
+
+    private static final Pattern CONTRACT_NUMBER = Pattern.compile("\\d{4}-\\d{4,}");
 
     private final CustomerRepository customerRepository;
     private final QuotationRepository quotationRepository;
@@ -77,12 +92,25 @@ public class Cliente360Tool implements AiTool {
     }
 
     @Override
-    @Transactional(readOnly = true) // várias queries num retrato consistente; refs usam só colunas próprias (sem LAZY)
+    @Transactional(readOnly = true) // várias queries num retrato consistente; o nº do contrato do sinistro é LAZY
     public Object execute(DataScope scope, Object paramsObj) {
         Cliente360Params params = (Cliente360Params) paramsObj;
+        String customerId = params.customerId() == null ? "" : params.customerId().trim();
+        if (!customerId.isEmpty()) {
+            return byCustomerId(scope, customerId);
+        }
+
         String query = params.query() == null ? "" : params.query().trim();
         if (query.isBlank()) {
-            return Cliente360Result.notFound("Diga o nome, CPF ou telefone do associado que você quer consultar.");
+            return Cliente360Result.notFound(
+                    "Diga o nome, CPF, telefone ou nº de contrato do associado que você quer consultar.");
+        }
+
+        if (CONTRACT_NUMBER.matcher(query).matches()) {
+            Optional<Customer> owner = ownerOfContract(scope, query);
+            if (owner.isPresent()) {
+                return Cliente360Result.ok(build360(scope, owner.get()));
+            }
         }
 
         // Resolução por unidade (carteira compartilhada); exclui soft-deleted. MAX+1 só para o texto do "há mais".
@@ -107,6 +135,29 @@ public class Cliente360Tool implements AiTool {
         return Cliente360Result.ok(build360(scope, candidates.get(0)));
     }
 
+    private Cliente360Result byCustomerId(DataScope scope, String raw) {
+        UUID id;
+        try {
+            id = UUID.fromString(raw);
+        } catch (IllegalArgumentException e) {
+            return Cliente360Result.notFound("Id de associado inválido.");
+        }
+        // Carteira compartilhada: o cadastro é resolvido por unidade, como na busca por termo.
+        return customerRepository.findByIdAndUnitId(id, scope.unitId())
+                .filter(c -> c.getDeletedAt() == null)
+                .map(c -> Cliente360Result.ok(build360(scope, c)))
+                .orElseGet(() -> Cliente360Result.notFound("Não encontrei esse associado no seu escopo."));
+    }
+
+    /** Dono do contrato, se o contrato está no escopo — SELLER só enxerga contrato próprio (como o navegar). */
+    private Optional<Customer> ownerOfContract(DataScope scope, String contractNumber) {
+        return contractRepository.findByContractNumberAndUnitId(contractNumber, scope.unitId())
+                .filter(c -> !scope.isSellerScoped()
+                        || (c.getSeller() != null && scope.sellerId().equals(c.getSeller().getId())))
+                .map(Contract::getCustomer)
+                .filter(c -> c.getDeletedAt() == null);
+    }
+
     private Cliente360Result.Customer360 build360(DataScope scope, Customer customer) {
         Sort recent = Sort.by(Sort.Direction.DESC, "createdAt");
         PageRequest limit = PageRequest.of(0, MAX_PER_LIST, recent);
@@ -129,7 +180,8 @@ public class Cliente360Tool implements AiTool {
                 .toList();
         List<Cliente360Result.SinistroRef> sinistroRefs = sinistros.stream()
                 .map(s -> new Cliente360Result.SinistroRef(
-                        s.getId().toString(), s.getClaimNumber(), s.getStatus().name()))
+                        s.getId().toString(), s.getClaimNumber(), s.getStatus().name(),
+                        s.getContract() != null ? s.getContract().getContractNumber() : null))
                 .toList();
 
         Cliente360Result.FinancialPosition financeiro = financialPosition(scope, customer.getId());
@@ -149,7 +201,7 @@ public class Cliente360Tool implements AiTool {
     }
 
     /** inUnit + withCustomerId, e — só para SELLER — o filtro de posse (own seller / via contract). */
-    private <T> Specification<T> scopedSpec(DataScope scope, Specification<T> ownedBy, java.util.UUID customerId) {
+    private <T> Specification<T> scopedSpec(DataScope scope, Specification<T> ownedBy, UUID customerId) {
         Specification<T> spec = DataScopeSpecs.<T>inUnit(scope.unitId())
                 .and(DataScopeSpecs.withCustomerId(customerId));
         if (scope.isSellerScoped()) {
@@ -165,7 +217,7 @@ public class Cliente360Tool implements AiTool {
      * <p>Só o lado RECEITA atravessa: no retrato de um associado, "recebido/a receber/vencido" é o que
      * ele deve à operadora. As despesas da unidade não são dele.
      */
-    private Cliente360Result.FinancialPosition financialPosition(DataScope scope, java.util.UUID customerId) {
+    private Cliente360Result.FinancialPosition financialPosition(DataScope scope, UUID customerId) {
         FinancialPosition position = financialPositionService.ofCustomer(scope, customerId);
 
         return new Cliente360Result.FinancialPosition(
