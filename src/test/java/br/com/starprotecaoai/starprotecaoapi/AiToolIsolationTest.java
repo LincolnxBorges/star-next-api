@@ -48,6 +48,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -480,6 +481,29 @@ class AiToolIsolationTest {
     private void renameCustomer(Customer customer, String name) {
         customer.setName(name);
         customerRepository.save(customer);
+    }
+
+    // ---- /ai/capabilities: o catálogo REAL filtrado por papel — o que mata o ai-catalog.ts do front ----
+    @Test
+    void capabilitiesDoCatalogoRealPorPapel() {
+        UUID tenant = UUID.randomUUID();
+        UUID unit = UUID.randomUUID();
+        java.util.function.Function<String, List<String>> toolsOf = role -> registry.availableTo(
+                        new AiRequestScope(tenant, unit, ScopeKind.UNIT, UUID.randomUUID(), role,
+                                "SELLER".equals(role) ? UUID.randomUUID() : null))
+                .stream().map(t -> t.spec().name()).toList();
+
+        java.util.Set<String> gestaoOnly = java.util.Set.of(
+                "indice_de_sinistralidade", "registrar_pagamento", "avancar_status_sinistro");
+        for (String role : List.of("OWNER", "ADMIN", "MANAGER")) {
+            assertThat(toolsOf.apply(role)).as(role).hasSize(registry.all().size()).containsAll(gestaoOnly);
+        }
+        assertThat(toolsOf.apply("SELLER"))
+                .hasSize(registry.all().size() - gestaoOnly.size())
+                .doesNotContainAnyElementsOf(gestaoOnly)
+                .contains("converter_cotacao", "cliente_360", "navegar");
+        // Papel fora do catálogo (ex.: PLATFORM_ADMIN) não recebe nada — fail-closed.
+        assertThat(toolsOf.apply("PLATFORM_ADMIN")).isEmpty();
     }
 
     // ---- Guarda de autor (checklist item 2): nenhum record de params carrega identidade/escopo ----

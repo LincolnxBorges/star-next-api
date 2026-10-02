@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.application;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -36,5 +37,17 @@ public class AiToolRegistry {
 
     public List<AiTool> all() {
         return List.copyOf(byName.values());
+    }
+
+    /**
+     * Tools que este escopo pode invocar, na ordem do catálogo — os MESMOS predicados que o {@link ToolGateway}
+     * checa antes de executar (papel, depois tipo de escopo). Quem lista por aqui nunca oferece uma tool que
+     * tomaria DENIED por RBAC/escopo. A quota não entra: é estado da janela, não permissão.
+     */
+    public List<AiTool> availableTo(AiRequestScope scope) {
+        return byName.values().stream()
+                .filter(tool -> tool.spec().allowsRole(scope.role()))
+                .filter(tool -> tool.spec().supportsScope(scope.scopeKind()))
+                .toList();
     }
 }
