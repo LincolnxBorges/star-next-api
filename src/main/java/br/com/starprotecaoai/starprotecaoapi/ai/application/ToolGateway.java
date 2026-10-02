@@ -78,8 +78,7 @@ public class ToolGateway {
         if (quotaGuard.isExceeded(scope)) {
             return finish(scope, toolName, AiInvocationOutcome.DENIED, startNanos,
                     "Quota do tenant excedida na janela",
-                    ToolResult.denied(toolName,
-                            "O limite de uso do assistente foi atingido. Tente novamente mais tarde.",
+                    ToolResult.denied(toolName, AiQuotaGuard.EXCEEDED_MESSAGE,
                             AiSseEvent.NoticeCode.QUOTA_EXCEEDED));
         }
 

@@ -1,5 +1,6 @@
 package br.com.starprotecaoai.starprotecaoapi.ai.infrastructure;
 
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiQuotaGuard;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSystemPrompt;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolCallbackFactory;
@@ -10,6 +11,7 @@ import br.com.starprotecaoai.starprotecaoapi.ai.application.AssistantRuntime;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.ConversationStore;
 import br.com.starprotecaoai.starprotecaoapi.ai.domain.AiRequestScope;
 import io.micrometer.observation.ObservationRegistry;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -46,15 +48,17 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Gateado por {@code @ConditionalOnExpression}: sem {@code ANTHROPIC_API_KEY}, o bean não existe.
  */
 @Component
+@Slf4j
 @ConditionalOnExpression("T(org.springframework.util.StringUtils).hasText('${spring.ai.anthropic.api-key:}')")
 public class SpringAiAssistantRuntime implements AssistantRuntime {
 
     private final ChatClient chatClient;
     private final AiToolCallbackFactory callbackFactory;
     private final ConversationStore conversationStore;
+    private final AiQuotaGuard quotaGuard;
 
     public SpringAiAssistantRuntime(ChatModel chatModel, AiToolCallbackFactory callbackFactory,
-                                    ConversationStore conversationStore) {
+                                    ConversationStore conversationStore, AiQuotaGuard quotaGuard) {
         ToolExecutionExceptionProcessor rethrowRoundLimit = DefaultToolExecutionExceptionProcessor.builder()
                 .rethrowExceptions(List.of(AiToolRoundLimitException.class))
                 .build();
@@ -71,10 +75,23 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
                 .build();
         this.callbackFactory = callbackFactory;
         this.conversationStore = conversationStore;
+        this.quotaGuard = quotaGuard;
     }
 
     @Override
     public Flux<AiSseEvent> stream(AiRequestScope scope, String conversationId, String userMessage) {
+        // Tenant que JÁ estourou a quota não chega ao modelo: toda tool seria recusada pelo gateway e o turno
+        // só gastaria tokens para narrar a recusa. Responde direto (banner + mensagem fixa) e NÃO grava o turno
+        // no histórico — ele não aconteceu. A checagem do gateway continua: a quota pode estourar no meio de um
+        // turno que passou daqui. Fail-open como no gateway (falha na contagem ⇒ segue normal).
+        if (quotaGuard.isExceeded(scope)) {
+            log.info("Quota de IA do tenant {} excedida — turno respondido sem chamar o modelo", scope.tenantId());
+            return Flux.just(
+                    new AiSseEvent.Notice(AiSseEvent.NoticeCode.QUOTA_EXCEEDED),
+                    new AiSseEvent.Token(AiQuotaGuard.EXCEEDED_MESSAGE),
+                    new AiSseEvent.Done(conversationId));
+        }
+
         // As tools rodam noutra thread (executor do gateway) — elas NÃO escrevem no emitter, empurram para este
         // sink. O Flux.merge abaixo drena sink+tokens serializando o onNext para o assinante único (contrato
         // Reactive Streams) ⇒ a escrita no SseEmitter sai de uma thread por vez, sem lock e sem framing corrompido.

@@ -378,7 +378,7 @@ Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa tran
 
 | Limite | Valor default | Efeito | Como surge para o usuário |
 |---|---|---|---|
-| Quota por tenant | 500 invocações/24h (`app.ai.quota.*`) | tool recusada (`DENIED`) | `event: notice` `QUOTA_EXCEEDED` (banner) **e** o modelo narra "limite de uso atingido…" |
+| Quota por tenant | 500 invocações/24h (`app.ai.quota.*`) | já estourada no início do turno: **o modelo nem é chamado**; estourada no meio: tool recusada (`DENIED`) | `event: notice` `QUOTA_EXCEEDED` (banner) **e** o texto "limite de uso atingido…" (fixo, ou narrado pelo modelo) |
 | Rodadas de tool por turno | 5 (freio duro) | aborta o loop | narra "atingiu o limite de ações desta mensagem…" |
 | Tamanho da mensagem | 2000 chars (`@Size`) | 400 na validação | erro de validação (Bean Validation) |
 | Timeout do SSE | 300s (total do turno) | `event: error` `TIMEOUT` | mostrar aviso; manter o que já chegou |
@@ -387,6 +387,11 @@ Máquina de estados: `ABERTO→EM_ANALISE→APROVADO/NEGADO→PAGO`. Recusa tran
 **Importante:** erros/recusas chegam ao front **como narração de texto** (o modelo explica) — invocações
 `DENIED`/`ERROR` **não** emitem `event: tool`. A exceção é a **quota**, que além da narração emite `event: notice`
 (`QUOTA_EXCEEDED`) para o front mostrar um banner.
+
+**Quota já estourada no início do turno:** o backend checa a quota **antes** de chamar o modelo. Acima do limite,
+o turno sai pronto, sem gastar token: `notice QUOTA_EXCEEDED` → um `token` com a mensagem fixa → `done`. O front
+não precisa de tratamento especial (é a mesma sequência de eventos de sempre). Esse turno **não** entra no
+histórico da conversa — quando a quota liberar, o modelo não vê a recusa como contexto.
 
 ---
 
