@@ -25,6 +25,13 @@ import java.time.OffsetDateTime;
 @Slf4j
 public class AiQuotaGuard {
 
+    /**
+     * O que o usuário lê quando a quota estourou — na recusa da tool (narrada pelo modelo) e no turno cortado
+     * antes do modelo. Uma constante só, para os dois caminhos não divergirem.
+     */
+    public static final String EXCEEDED_MESSAGE =
+            "O limite de uso do assistente foi atingido. Tente novamente mais tarde.";
+
     private final AiToolInvocationRepository invocationRepository;
 
     @Value("${app.ai.quota.enabled:true}")
