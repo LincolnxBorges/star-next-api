@@ -14,6 +14,8 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     Optional<Unit> findByIdAndTenantId(UUID id, UUID tenantId);
     boolean existsByIdAndTenantId(UUID id, UUID tenantId);
     Page<Unit> findAllByTenantIdAndActive(UUID tenantId, boolean active, Pageable pageable);
+    // Tela de gestão de unidades (OWNER/ADMIN): inclui as desativadas para permitir reativá-las.
+    Page<Unit> findAllByTenantId(UUID tenantId, Pageable pageable);
     // Listagem escopada às unidades do usuário (unit_ids do JWT) para roles MANAGER/SELLER.
     Page<Unit> findAllByTenantIdAndActiveAndIdIn(UUID tenantId, boolean active, Collection<UUID> ids, Pageable pageable);
     Optional<Unit> findBySlugAndTenantId(String slug, UUID tenantId);

@@ -52,13 +52,21 @@ public class UnitController {
     @GetMapping
     public ResponseEntity<Page<UnitResponse>> list(
             @PathVariable UUID tenantId, Pageable pageable,
+            @RequestParam(defaultValue = "false") boolean includeInactive,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         tenantAccessValidator.validateAccess(tenantId);
         // OWNER/ADMIN/PLATFORM_ADMIN enxergam todas as unidades do tenant; MANAGER/SELLER só as suas
         // (claim unit_ids do JWT), conforme o invariante de escopo por unidade.
-        Page<UnitResponse> units = seesAllUnits(userDetails)
-                ? unitService.listByTenant(tenantId, pageable)
-                : unitService.listByTenantScoped(tenantId, userDetails.getUnitIds(), pageable);
+        // includeInactive só vale para quem gerencia unidades (tela de gestão, para reativar);
+        // para MANAGER/SELLER é ignorado — eles nunca veem unidades desativadas.
+        Page<UnitResponse> units;
+        if (seesAllUnits(userDetails)) {
+            units = includeInactive
+                    ? unitService.listByTenantIncludingInactive(tenantId, pageable)
+                    : unitService.listByTenant(tenantId, pageable);
+        } else {
+            units = unitService.listByTenantScoped(tenantId, userDetails.getUnitIds(), pageable);
+        }
         return ResponseEntity.ok(units);
     }
 
