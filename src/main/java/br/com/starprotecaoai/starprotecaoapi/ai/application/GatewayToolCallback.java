@@ -89,21 +89,25 @@ public class GatewayToolCallback implements ToolCallback {
             }
             return result.payloadJson();
         }
-        // DENIED/ERROR: devolve a recusa curta e genérica ao modelo (sem detalhe interno).
+        // DENIED/ERROR não viram card. Se o gateway pediu banner (quota), ele sai além da narração.
+        if (result.notice() != null && context.get(AiToolContextKeys.EVENT_SINK) instanceof AiToolEventEmitter events) {
+            emitBestEffort(events, new AiSseEvent.Notice(result.notice()));
+        }
+        // Devolve a recusa curta e genérica ao modelo (sem detalhe interno).
         return result.message() != null ? result.message() : "Ação não realizada.";
     }
 
     /**
-     * O evento é transporte para o front; o que importa ao turno é o resultado devolvido ao modelo. Como
+     * O evento ({@code tool} ou {@code notice}) é transporte para o front; o que importa ao turno é o resultado devolvido ao modelo. Como
      * qualquer RuntimeException neste callback aborta o turno inteiro (o manager não a captura), uma falha de
      * emissão — p.ex. {@code Sinks.EmissionException} numa corrida com o fechamento do sink — vira só um WARN.
      */
-    private void emitBestEffort(AiToolEventEmitter events, AiSseEvent.Tool event) {
+    private void emitBestEffort(AiToolEventEmitter events, AiSseEvent event) {
         try {
             events.emit(event);
         } catch (RuntimeException e) {
-            log.warn("Falha ao emitir o evento 'tool' de '{}' para o SSE — o turno segue sem o card",
-                    tool.spec().name(), e);
+            log.warn("Falha ao emitir o evento '{}' de '{}' para o SSE — o turno segue sem ele",
+                    event.name(), tool.spec().name(), e);
         }
     }
 

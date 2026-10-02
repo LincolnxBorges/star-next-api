@@ -66,6 +66,16 @@ class AiChatSseMappingTest {
     }
 
     @Test
+    void noticeViraEventoNoticeSoComOCodigo() throws IOException {
+        AiChatController.sendEvent(emitter, new AiSseEvent.Notice(AiSseEvent.NoticeCode.QUOTA_EXCEEDED), finished);
+
+        String frame = captureFrame();
+        assertThat(frame).contains("event:notice");
+        assertThat(frame).contains("{\"code\":\"QUOTA_EXCEEDED\"}");
+        verify(emitter, never()).complete(); // não é terminal: o turno segue até o 'done'
+    }
+
+    @Test
     void doneViraEventoDoneComOIdDaConversa() throws IOException {
         AiChatController.sendEvent(emitter, new AiSseEvent.Done("c-8f3a"), finished);
 

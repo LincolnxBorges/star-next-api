@@ -1,6 +1,7 @@
 package br.com.starprotecaoai.starprotecaoapi.ai;
 
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiQuotaGuard;
+import br.com.starprotecaoai.starprotecaoapi.ai.application.AiSseEvent;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiTool;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolAuditor;
 import br.com.starprotecaoai.starprotecaoapi.ai.application.AiToolRegistry;
@@ -99,6 +100,7 @@ class ToolGatewayTest {
 
         assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.DENIED);
         assertThat(result.payloadJson()).isNull();
+        assertThat(result.notice()).isNull(); // recusa de permissão é só narrada — não vira banner
         assertThat(tool.executed).isFalse();
         verifyAudited(AiInvocationOutcome.DENIED);
     }
@@ -110,6 +112,7 @@ class ToolGatewayTest {
         ToolResult result = gatewayWith(tool).invoke(scope("MANAGER"), "stub", "{}");
 
         assertThat(result.outcome()).isEqualTo(AiInvocationOutcome.DENIED);
+        assertThat(result.notice()).isEqualTo(AiSseEvent.NoticeCode.QUOTA_EXCEEDED); // vira banner no front
         assertThat(tool.executed).isFalse();
         verifyAudited(AiInvocationOutcome.DENIED);
     }

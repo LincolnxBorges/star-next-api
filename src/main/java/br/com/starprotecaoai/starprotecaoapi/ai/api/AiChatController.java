@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Endpoint de chat do assistente, SSE. Fino: captura e VALIDA o escopo na thread do request (via
  * {@link AiScopeFactory}), abre o {@link SseEmitter} e assina o {@code Flux} do runtime, traduzindo cada
- * {@link AiSseEvent} num frame SSE <b>nomeado</b> ({@code token} | {@code tool} | {@code done} | {@code error}) —
+ * {@link AiSseEvent} num frame SSE <b>nomeado</b> ({@code token} | {@code tool} | {@code notice} | {@code done} | {@code error}) —
  * o front roteia o render pelo campo {@code event:}.
  *
  * <p><b>Erro depois do primeiro byte nunca vira {@code completeWithError}.</b> Ao devolver o emitter, o Spring já

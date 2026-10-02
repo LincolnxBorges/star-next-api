@@ -79,13 +79,14 @@ public class SpringAiAssistantRuntime implements AssistantRuntime {
         // sink. O Flux.merge abaixo drena sink+tokens serializando o onNext para o assinante único (contrato
         // Reactive Streams) ⇒ a escrita no SseEmitter sai de uma thread por vez, sem lock e sem framing corrompido.
         Sinks.Many<AiSseEvent> toolSink = Sinks.many().unicast().onBackpressureBuffer();
-        AiToolEventEmitter events = event ->
-                toolSink.emitNext(event, Sinks.EmitFailureHandler.busyLooping(Duration.ofMillis(50)));
+        // Um emissor por turno ⇒ a deduplicação de 'notice' vale para o turno, não para a conversa.
+        AiToolEventEmitter events = AiToolEventEmitter.dedupingNotices(event ->
+                toolSink.emitNext(event, Sinks.EmitFailureHandler.busyLooping(Duration.ofMillis(50))));
 
         Map<String, Object> toolContext = new HashMap<>();
         toolContext.put(AiToolContextKeys.SCOPE, scope);            // escopo congelado — nunca vai ao modelo
         toolContext.put(AiToolContextKeys.ROUNDS, new AtomicInteger()); // teto de rodadas por turno
-        toolContext.put(AiToolContextKeys.EVENT_SINK, events);      // ponte dos payloads estruturados p/ o SSE
+        toolContext.put(AiToolContextKeys.EVENT_SINK, events);      // ponte dos eventos tool/notice p/ o SSE
 
         List<Message> history = toMessages(conversationStore.history(scope, conversationId));
         StringBuilder assistantBuffer = new StringBuilder(); // acumula a narração p/ virar histórico no fim

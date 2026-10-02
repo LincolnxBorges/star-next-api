@@ -73,11 +73,14 @@ public class ToolGateway {
         }
 
         // Quota/custo por tenant (cost-guard fail-open): teto agregado na janela, além do teto por turno.
+        // Única recusa que também vira banner: as outras são pontuais (uma tool, um papel); esta trava o
+        // assistente inteiro até a janela andar, e o usuário precisa ver isso fora da narração.
         if (quotaGuard.isExceeded(scope)) {
             return finish(scope, toolName, AiInvocationOutcome.DENIED, startNanos,
                     "Quota do tenant excedida na janela",
                     ToolResult.denied(toolName,
-                            "O limite de uso do assistente foi atingido. Tente novamente mais tarde."));
+                            "O limite de uso do assistente foi atingido. Tente novamente mais tarde.",
+                            AiSseEvent.NoticeCode.QUOTA_EXCEEDED));
         }
 
         Object params;

@@ -17,7 +17,7 @@ public final class AiToolContextKeys {
     public static final String ROUNDS = "ai.tool.rounds";
 
     /**
-     * {@link AiToolEventEmitter} — emissor dos payloads estruturados de tool para o SSE.
+     * {@link AiToolEventEmitter} — emissor dos eventos {@code tool}/{@code notice} para o SSE.
      * Ausente ⇒ a tool não emite nada (eval/testes/chamadas não-SSE).
      */
     public static final String EVENT_SINK = "ai.event.sink";
