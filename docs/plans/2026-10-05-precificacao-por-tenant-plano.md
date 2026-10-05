@@ -207,9 +207,10 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 ## Ao fechar
 
 - **star-next-admin#34**: rodar de novo o CI (cancelado pelo incidente do GitHub Actions) e mergear.
-- **Significado de negócio da participação**: o `product_info.md` diz "contribuição ao rateio do
-  mutualismo"; o uso comum no setor é o valor arcado no sinistro. Decidir e fechar a definição no
-  `CONTEXT.md`.
-- **Chave do Resend versionada** em `application-dev.properties:39` (achada ao reproduzir o E2E):
-  rotacionar no Resend, deixar o default vazio e injetar via `.env`/secret do CI. Combinado para
-  depois deste plano.
+- ✅ **Significado de negócio da participação** — decidido (2026-10-05): é o valor que o associado
+  paga no sinistro. `CONTEXT.md`, `product_info.md` e a skill `star-produto-protecao-veicular`
+  corrigidos (os dois últimos diziam "contribuição ao rateio do mutualismo").
+- ✅ **Chave do Resend versionada** em `application-dev.properties:39` — removida; o
+  `NoSecretDefaultsTest` quebra o build se uma propriedade sensível voltar a ter default. ⚠️ As duas
+  chaves que já passaram pelo histórico (`re_WG7n…` e `re_DBtB…`) precisam ser **revogadas no painel
+  da Resend** — tirar do código não as invalida.

@@ -71,10 +71,9 @@ O valor mensal que o associado paga pela proteção. Vem da regra de preço.
 _Avoid_: parcela, prêmio, taxa mensal
 
 **Participação**:
-O valor fixo — não um percentual — que a regra de preço associa à proteção do veículo e que a cotação
-mostra ao associado. Pode não existir. ⚠️ Significado de negócio em aberto: o material de produto a
-descreve como contribuição ao rateio do mutualismo, e o uso corrente no setor é o valor arcado no
-sinistro; o sistema hoje só a exibe, sem usá-la em nenhum cálculo.
+O valor que o associado paga quando aciona a proteção num sinistro. É fixo — não um percentual —,
+vem da regra de preço e pode não existir. Hoje a cotação só a exibe: nenhum cálculo do sinistro a usa.
+_Avoid_: franquia (termo de seguro), contribuição ao rateio
 
 **Adesão**:
 O valor cobrado uma vez, na entrada do associado: um percentual do valor FIPE do veículo — a **taxa de
