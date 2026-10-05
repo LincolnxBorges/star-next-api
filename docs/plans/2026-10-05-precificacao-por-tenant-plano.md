@@ -1,7 +1,7 @@
 # Precificação configurável por tenant + correções do motor de preço
 
 > Status: **aprovado** (2026-10-05). D4 = opção A, D5 = aceita desconto 100% (lançamento de adesão
-> R$ 0,00 é gerado normalmente). Fase 1 em andamento na branch `fix/pricing-fase1`.
+> R$ 0,00 é gerado normalmente). Fase 1 mergeada (#77); Fase 2 na branch `feat/pricing-settings-tenant`.
 
 ## Contexto
 
@@ -87,7 +87,7 @@ lançamento `ADESAO` de valor zero no financeiro — **decidido: aceitar**, o li
 Cada fase é uma PR. **Migrations: próxima livre hoje é V56 — confirmar no diretório na hora**, a ordem
 abaixo assume que as PRs entram em sequência.
 
-### Fase 1 — Rede de segurança e correções pequenas ✅ implementada (branch `fix/pricing-fase1`, não mergeada)
+### Fase 1 — Rede de segurança e correções pequenas ✅ mergeada (#77)
 
 1. **Teste de caracterização de `calculatePricing`** (B3), antes de qualquer mudança:
    - FIPE 40.109,00 → adesão 802,18 / com desconto 641,74 (o caso da tela);
@@ -100,7 +100,11 @@ abaixo assume que as PRs entram em sequência.
    em prod — se houver linha, a migration falha no deploy.
 3. Teste `@WebMvcTest` do 400 para participação negativa no create.
 
-### Fase 2 — Taxa de adesão e desconto por tenant (backend)
+### Fase 2 — Taxa de adesão e desconto por tenant (backend) ✅ implementada (branch `feat/pricing-settings-tenant`)
+
+> Como ficou: `PricingDefaults` virou classe de constantes; quem resolve as taxas é o
+> `TenantPricingSettingsService.ratesFor(tenantId)` (um SELECT por cálculo), consumido pelo
+> `PricingRuleService`. Guarda `validateTenantWideAccess`, como os templates HSM.
 
 Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 

@@ -1,21 +1,19 @@
 package br.com.starprotecaoai.starprotecaoapi.pricing.application.service;
 
-import org.springframework.stereotype.Component;
-
 import java.math.BigDecimal;
-import java.util.UUID;
 
-@Component
-public class PricingDefaults {
+/**
+ * Taxas de adesão de quem não tem linha em {@code tenant_pricing_settings} (V57). Eram as únicas
+ * taxas até a precificação por tenant; mudar estes valores muda o preço de todo tenant não customizado.
+ */
+public final class PricingDefaults {
 
-    private static final BigDecimal TAXA_ADESAO = new BigDecimal("2.0");
-    private static final BigDecimal DESCONTO = new BigDecimal("20.0");
+    /** Percentual da FIPE cobrado como adesão. */
+    public static final BigDecimal ADHESION_RATE = new BigDecimal("2.00");
 
-    public BigDecimal getTaxaAdesao(UUID tenantId) {
-        return TAXA_ADESAO;
-    }
+    /** Percentual de desconto sobre a adesão. */
+    public static final BigDecimal ADHESION_DISCOUNT = new BigDecimal("20.00");
 
-    public BigDecimal getDesconto(UUID tenantId) {
-        return DESCONTO;
+    private PricingDefaults() {
     }
 }

@@ -4,6 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.AdhesionRates;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.CreatePricingRuleRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
@@ -37,7 +38,7 @@ class PricingRuleServiceTest {
     @Mock PricingRuleRepository pricingRuleRepository;
     @Mock TenantRepository tenantRepository;
     @Mock UnitRepository unitRepository;
-    @Mock PricingDefaults pricingDefaults;
+    @Mock TenantPricingSettingsService tenantPricingSettingsService;
 
     @InjectMocks PricingRuleService service;
 
@@ -103,8 +104,8 @@ class PricingRuleServiceTest {
     }
 
     private void stubDefaultRates() {
-        when(pricingDefaults.getTaxaAdesao(tenantId)).thenReturn(new BigDecimal("2.0"));
-        when(pricingDefaults.getDesconto(tenantId)).thenReturn(new BigDecimal("20.0"));
+        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
+                PricingDefaults.ADHESION_RATE, PricingDefaults.ADHESION_DISCOUNT, false));
     }
 
     @Test
@@ -145,10 +146,33 @@ class PricingRuleServiceTest {
     }
 
     @Test
-    void pricingDefaults_areTwoPercentAdesaoAndTwentyPercentDiscount() {
-        PricingDefaults defaults = new PricingDefaults();
+    void calculatePricing_usesTheTenantRates() {
+        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
+                new BigDecimal("3.50"), new BigDecimal("10.00"), true));
 
-        assertThat(defaults.getTaxaAdesao(tenantId)).isEqualByComparingTo("2");
-        assertThat(defaults.getDesconto(tenantId)).isEqualByComparingTo("20");
+        // 40109.00 × 3.5% = 1403.815 → 1403.82; × 0.9 = 1263.438 → 1263.44
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+
+        assertThat(result.adesao()).isEqualByComparingTo("1403.82");
+        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("1263.44");
+    }
+
+    @Test
+    void calculatePricing_fullDiscountZeroesAdesaoComDesconto() {
+        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
+                new BigDecimal("2.00"), new BigDecimal("100.00"), true));
+
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+
+        assertThat(result.adesao()).isEqualByComparingTo("802.18");
+        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void pricingDefaults_areTwoPercentAdesaoAndTwentyPercentDiscount() {
+        assertThat(PricingDefaults.ADHESION_RATE).isEqualByComparingTo("2");
+        assertThat(PricingDefaults.ADHESION_DISCOUNT).isEqualByComparingTo("20");
     }
 }
