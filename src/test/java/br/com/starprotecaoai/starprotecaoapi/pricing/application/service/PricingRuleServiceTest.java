@@ -5,6 +5,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.CreatePricingRuleRequest;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
@@ -27,6 +28,8 @@ import static org.mockito.Mockito.*;
 /**
  * Faixas de pricing: sobreposição é rejeitada com 400 no create/update, e findMatchingRule é resiliente
  * a faixas ativas ambíguas (dado legado) — pega a primeira em vez de estourar 500 na cotação.
+ * calculatePricing: mensalidade e participação saem da regra; adesão = FIPE × taxa, com desconto por
+ * cima, ambas arredondadas em 2 casas HALF_UP.
  */
 @ExtendWith(MockitoExtension.class)
 class PricingRuleServiceTest {
@@ -87,5 +90,65 @@ class PricingRuleServiceTest {
         Optional<PricingRule> match = service.findMatchingRule(unitId, VehicleCategory.NORMAL, new BigDecimal("40000"));
 
         assertThat(match).contains(first);
+    }
+
+    private PricingRule rule(String monthlyFee, String participationQuota) {
+        return PricingRule.builder()
+                .category(VehicleCategory.NORMAL)
+                .rangeMin(BigDecimal.ZERO)
+                .rangeMax(new BigDecimal("50000"))
+                .monthlyFee(new BigDecimal(monthlyFee))
+                .participationQuota(participationQuota == null ? null : new BigDecimal(participationQuota))
+                .build();
+    }
+
+    private void stubDefaultRates() {
+        when(pricingDefaults.getTaxaAdesao(tenantId)).thenReturn(new BigDecimal("2.0"));
+        when(pricingDefaults.getDesconto(tenantId)).thenReturn(new BigDecimal("20.0"));
+    }
+
+    @Test
+    void calculatePricing_adesaoIsFipeTimesRate_andDiscountAppliesOnTop() {
+        stubDefaultRates();
+
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+
+        assertThat(result.monthlyFee()).isEqualByComparingTo("190.00");
+        assertThat(result.participationQuota()).isEqualByComparingTo("10.00");
+        assertThat(result.adesao()).isEqualByComparingTo("802.18");
+        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("641.74");
+    }
+
+    @Test
+    void calculatePricing_roundsAdesaoHalfUp() {
+        stubDefaultRates();
+
+        // 40109.25 × 2% = 802.185 → 802.19; × 0.8 = 641.752 → 641.75
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.25"));
+
+        assertThat(result.adesao()).isEqualByComparingTo("802.19");
+        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("641.75");
+        assertThat(result.adesao().scale()).isEqualTo(2);
+        assertThat(result.adesaoComDesconto().scale()).isEqualTo(2);
+    }
+
+    @Test
+    void calculatePricing_nullParticipationQuotaPropagatesNull() {
+        stubDefaultRates();
+
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", null), new BigDecimal("40109.00"));
+
+        assertThat(result.participationQuota()).isNull();
+    }
+
+    @Test
+    void pricingDefaults_areTwoPercentAdesaoAndTwentyPercentDiscount() {
+        PricingDefaults defaults = new PricingDefaults();
+
+        assertThat(defaults.getTaxaAdesao(tenantId)).isEqualByComparingTo("2");
+        assertThat(defaults.getDesconto(tenantId)).isEqualByComparingTo("20");
     }
 }

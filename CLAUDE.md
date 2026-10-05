@@ -140,9 +140,9 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   sempre — foi assim que quatro clientes ficaram sem timeout. O `HttpClientTimeoutArchitectureTest`
   (ArchUnit) quebra se alguém usar o estático.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; **próxima após V55** — financeiro entrou em V37, IA em V46,
-  a landing de cotação pública em V48–V51, a notificação v2 em V53–V54 e o opt-out do associado em
-  V55). Confira sempre lendo o diretório, nunca este arquivo.
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V56** — financeiro entrou em V37, IA em V46,
+  a landing de cotação pública em V48–V51, a notificação v2 em V53–V54, o opt-out do associado em
+  V55 e o `CHECK` da participação em V56). Confira sempre lendo o diretório, nunca este arquivo.
   `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
