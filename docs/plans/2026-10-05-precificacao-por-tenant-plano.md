@@ -157,7 +157,17 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 3. Verificar que landing e WhatsApp continuam iguais (testes existentes em
    `PublicQuotationServiceTest` cobrem o caminho público).
 
-### Fase 4 — Front (`star-protecao-admin`, outro repo)
+### Fase 4 — Front (`star-protecao-admin`, outro repo) ✅ implementada (branch `feat/pricing-por-tenant` do admin)
+
+> Como ficou: tela `/~/configuracoes/precificacao` (OWNER/ADMIN, menu Configurações → Precificação) com
+> selo "Padrão da plataforma" e exemplo ao vivo; o form de cotação deixou de mandar
+> `monthlyFee`/`adesao`/`adesaoComDesconto` e mostra o preço só leitura; o detalhe da cotação exibe a
+> taxa aplicada quando há snapshot. **Correção do plano:** o form já bloqueava salvar sem lookup de
+> placa bem-sucedido — o "fallback manual" do item 2 não existia na UI, então o 400 do SELLER sem regra
+> não aparece no fluxo do painel. Bônus: a tela de resultado da landing mostrava "Participação R$ 0,00"
+> para regra sem participação (`formatCurrency(null)`) — agora a linha some.
+> ⚠️ **Ordem de deploy:** o front só pode ir para produção **depois** da #79 — o backend anterior exige
+> `monthlyFee`/`adesao`/`adesaoComDesconto` `@NotNull` e devolveria 400 na criação de cotação do painel.
 
 1. Tela de configuração de precificação do tenant (OWNER/ADMIN): taxa de adesão e desconto, mostrando
    "padrão" quando `customized = false` e um exemplo calculado ao vivo ("FIPE R$ 40.000 → adesão
@@ -169,7 +179,9 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 
 - `star-protecao-api/CLAUDE.md`: trocar "adesão 2%, desconto 20% — hardcoded em `PricingDefaults`"
   pela regra nova; atualizar "próxima migration".
-- `CONTEXT.md`: termos *taxa de adesão*, *desconto de adesão*, *participação*.
+- ✅ `CONTEXT.md`: seção **Preço** (categoria declarada × categoria de preço, regra de preço,
+  mensalidade, participação, adesão/taxa/desconto) — entrou na #79. ⚠️ O significado de negócio da
+  **participação** ficou em aberto (product_info: rateio do mutualismo × setor: valor no sinistro).
 
 ## Sugestões fora do escopo (backlog)
 
