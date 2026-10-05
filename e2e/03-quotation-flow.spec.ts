@@ -9,12 +9,80 @@ import {
   authHeaders,
 } from "./helpers";
 
+// Veículo das cotações do painel. O preço NÃO vem do corpo: o servidor usa a regra de preço da
+// unidade (categoria + faixa FIPE) e calcula a adesão com a taxa do tenant (Fase 3 do plano de
+// precificação). Por isso a suíte garante uma regra cobrindo esta FIPE antes de cotar.
+const FIPE = 19811;
+// FIPE dentro do limite NORMAL e fora de qualquer regra: cenário "sem regra de preço".
+const FIPE_SEM_REGRA = 179000;
+
+type Rule = { category: string; rangeMin: number; rangeMax: number; monthlyFee: number; active: boolean };
+
+function pricingRulesUrl() {
+  return `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/pricing-rules`;
+}
+
+function covers(rule: Rule, fipe: number) {
+  return rule.active && rule.category === "NORMAL"
+    && Number(rule.rangeMin) <= fipe && fipe < Number(rule.rangeMax);
+}
+
+function quotationPayload(fipeValue: number, extra: Record<string, unknown> = {}) {
+  return {
+    customerName: "Cliente E2E",
+    customerEmail: `quote.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@test.com`,
+    customerPhone: "91999222333",
+    customerAddress: {
+      cep: "68501000", street: "Rua", number: "1",
+      neighborhood: "Centro", city: "Parauapebas", state: "PA",
+    },
+    plate: "LOM7050", brand: "VW", model: "GOL", year: "2003",
+    fipeValue, fipeCode: "005348-6",
+    category: "NORMAL", usageType: "PARTICULAR",
+    ...extra,
+  };
+}
+
 test.describe("Quotation Flow", () => {
   let ownerToken: string;
+  let rule: Rule;
+  let adhesionRate: number;
+  let rules: Rule[];
 
   test.beforeAll(async ({ request }) => {
     ownerToken = await loginAsOwner(request);
+
+    const list = await request.get(pricingRulesUrl(), { headers: authHeaders(ownerToken) });
+    expect(list.status()).toBe(200);
+    rules = await list.json();
+    const existing = rules.find((r) => covers(r, FIPE));
+    if (existing) {
+      rule = existing;
+    } else {
+      const created = await request.post(pricingRulesUrl(), {
+        headers: authHeaders(ownerToken),
+        data: { category: "NORMAL", rangeMin: 15000, rangeMax: 25000, monthlyFee: 189.9, participationQuota: 1500 },
+      });
+      expect(created.status()).toBe(201);
+      rule = await created.json();
+      rules.push(rule);
+    }
+
+    const settings = await request.get(
+      `${API_URL}/api/v1/tenants/${TENANT_ID}/pricing-settings`, { headers: authHeaders(ownerToken) });
+    expect(settings.status()).toBe(200);
+    adhesionRate = Number((await settings.json()).adhesionRate);
   });
+
+  async function createSeller(request: import("@playwright/test").APIRequestContext, name: string) {
+    const email = `seller.${name.toLowerCase().replace(/\s+/g, ".")}.${Date.now()}@example.com`;
+    const res = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/sellers`, {
+      headers: authHeaders(ownerToken),
+      data: { name, email, password: "Test123456", cargo: "Vendedor" },
+    });
+    expect(res.status()).toBe(201);
+    return loginAsSeller(request, email, "Test123456");
+  }
 
   test("lookup veículo com LEVE retorna NORMAL como VehicleCategory", async ({ request }) => {
     test.skip(SKIP_WITHOUT_EXTERNAL_APIS.condition, SKIP_WITHOUT_EXTERNAL_APIS.reason);
@@ -87,80 +155,68 @@ test.describe("Quotation Flow", () => {
   });
 
   test("seller cria cotação e fica atribuída a ele mesmo", async ({ request }) => {
-    // Criar seller
-    const email = `seller.quotation.${Date.now()}@example.com`;
-    const createRes = await request.post(
-      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/sellers`,
-      {
-        headers: authHeaders(ownerToken),
-        data: { name: "Quotation Seller", email, password: "Test123456", cargo: "Vendedor" },
-      }
-    );
-    expect(createRes.status()).toBe(201);
-    const seller = await createRes.json();
+    const sellerToken = await createSeller(request, "Quotation Seller");
 
-    // Login como seller
-    const sellerToken = await loginAsSeller(request, email, "Test123456");
-
-    // Criar cotação como seller
-    const res = await request.post(
-      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`,
-      {
-        headers: authHeaders(sellerToken),
-        data: {
-          customerName: "Cliente do Seller E2E",
-          customerEmail: `seller.client.${Date.now()}@test.com`,
-          customerPhone: "91999222333",
-          customerAddress: {
-            cep: "68501000", street: "Rua", number: "1",
-            neighborhood: "Centro", city: "Parauapebas", state: "PA",
-          },
-          plate: "LOM7050", brand: "VW", model: "GOL", year: "2003",
-          fipeValue: 19811, fipeCode: "005348-6",
-          category: "NORMAL", usageType: "PARTICULAR",
-          monthlyFee: 150, adesao: 300, adesaoComDesconto: 250,
-        },
-      }
-    );
+    const res = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`, {
+      headers: authHeaders(sellerToken),
+      data: quotationPayload(FIPE),
+    });
     expect(res.status()).toBe(201);
     const body = await res.json();
     expect(body.seller.name).toBe("Quotation Seller");
   });
 
-  test("seller pode atualizar status de cotação", async ({ request }) => {
-    // Criar seller + cotação
-    const email = `seller.status.${Date.now()}@example.com`;
-    await request.post(
-      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/sellers`,
-      {
-        headers: authHeaders(ownerToken),
-        data: { name: "Status Seller", email, password: "Test123456", cargo: "Vendedor" },
-      }
-    );
-    const sellerToken = await loginAsSeller(request, email, "Test123456");
+  test("seller não define o preço: mensalidade da regra e adesão do servidor", async ({ request }) => {
+    const sellerToken = await createSeller(request, "Forged Price Seller");
 
-    const createRes = await request.post(
-      `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`,
-      {
-        headers: authHeaders(sellerToken),
-        data: {
-          customerName: "Status Test",
-          customerEmail: `status.${Date.now()}@test.com`,
-          customerPhone: "91999333444",
-          customerAddress: {
-            cep: "68501000", street: "Rua", number: "1",
-            neighborhood: "Centro", city: "Parauapebas", state: "PA",
-          },
-          plate: "LOM7050", brand: "VW", model: "GOL", year: "2003",
-          fipeValue: 19811, fipeCode: "005348-6",
-          category: "NORMAL", usageType: "PARTICULAR",
-          monthlyFee: 150, adesao: 300, adesaoComDesconto: 250,
-        },
-      }
-    );
+    // Preço forjado no corpo — `adesao` nem é mais campo do request; o Jackson ignora.
+    const res = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`, {
+      headers: authHeaders(sellerToken),
+      data: quotationPayload(FIPE, { monthlyFee: 1, participationQuota: 0, adesao: 0, adesaoComDesconto: 0 }),
+    });
+    expect(res.status()).toBe(201);
+    const { pricing } = await res.json();
+    expect(Number(pricing.monthlyFee)).toBeCloseTo(Number(rule.monthlyFee), 2);
+    expect(Number(pricing.adesao)).toBeCloseTo((FIPE * adhesionRate) / 100, 2);
+    expect(Number(pricing.adhesionRate)).toBeCloseTo(adhesionRate, 2);
+  });
+
+  test("seller sem regra de preço para o veículo recebe 400", async ({ request }) => {
+    test.skip(rules.some((r) => covers(r, FIPE_SEM_REGRA)),
+      `Há regra NORMAL ativa cobrindo FIPE ${FIPE_SEM_REGRA} nesta unidade`);
+    const sellerToken = await createSeller(request, "No Rule Seller");
+
+    const res = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`, {
+      headers: authHeaders(sellerToken),
+      data: quotationPayload(FIPE_SEM_REGRA, { monthlyFee: 150 }),
+    });
+    expect(res.status()).toBe(400);
+  });
+
+  test("owner sem regra de preço informa a mensalidade manualmente", async ({ request }) => {
+    test.skip(rules.some((r) => covers(r, FIPE_SEM_REGRA)),
+      `Há regra NORMAL ativa cobrindo FIPE ${FIPE_SEM_REGRA} nesta unidade`);
+
+    const res = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`, {
+      headers: authHeaders(ownerToken),
+      data: quotationPayload(FIPE_SEM_REGRA, { monthlyFee: 420 }),
+    });
+    expect(res.status()).toBe(201);
+    const { pricing } = await res.json();
+    expect(Number(pricing.monthlyFee)).toBeCloseTo(420, 2);
+    expect(Number(pricing.adesao)).toBeCloseTo((FIPE_SEM_REGRA * adhesionRate) / 100, 2);
+  });
+
+  test("seller pode atualizar status de cotação", async ({ request }) => {
+    const sellerToken = await createSeller(request, "Status Seller");
+
+    const createRes = await request.post(`${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations`, {
+      headers: authHeaders(sellerToken),
+      data: quotationPayload(FIPE),
+    });
+    expect(createRes.status()).toBe(201);
     const quotation = await createRes.json();
 
-    // Seller atualiza status
     const res = await request.put(
       `${API_URL}/api/v1/tenants/${TENANT_ID}/units/${UNIT_ID}/quotations/${quotation.id}/status`,
       {
