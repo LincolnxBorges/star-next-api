@@ -1,7 +1,7 @@
 # Precificação configurável por tenant + correções do motor de preço
 
 > Status: **aprovado** (2026-10-05). D4 = opção A, D5 = aceita desconto 100% (lançamento de adesão
-> R$ 0,00 é gerado normalmente). Fase 1 mergeada (#77); Fase 2 na branch `feat/pricing-settings-tenant`.
+> R$ 0,00 é gerado normalmente). Fase 1 mergeada (#77); Fase 2 mergeada (#78); Fase 3 na branch `feat/pricing-snapshot-server-side`.
 
 ## Contexto
 
@@ -100,7 +100,7 @@ abaixo assume que as PRs entram em sequência.
    em prod — se houver linha, a migration falha no deploy.
 3. Teste `@WebMvcTest` do 400 para participação negativa no create.
 
-### Fase 2 — Taxa de adesão e desconto por tenant (backend) ✅ implementada (branch `feat/pricing-settings-tenant`)
+### Fase 2 — Taxa de adesão e desconto por tenant (backend) ✅ mergeada (#78)
 
 > Como ficou: `PricingDefaults` virou classe de constantes; quem resolve as taxas é o
 > `TenantPricingSettingsService.ratesFor(tenantId)` (um SELECT por cálculo), consumido pelo
@@ -137,7 +137,14 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
    400 fora da faixa); teste de isolamento (tenant A não lê/grava o de B).
 6. Rodar `star-multitenant-review` no diff antes da PR.
 
-### Fase 3 — Snapshot e correção do B1 (depende de D3/D4)
+### Fase 3 — Snapshot e correção do B1 ✅ implementada (branch `feat/pricing-snapshot-server-side`)
+
+> Como ficou: a decisão de preço mora em `QuotationService.resolvePricing`, chamada **antes** de criar
+> associado/veículo, e vale para os três canais. `create` ganhou `manualPricingAllowed` (controller:
+> OWNER/ADMIN/MANAGER/PLATFORM_ADMIN; landing e WhatsApp: `false`). `adesao`/`adesaoComDesconto` saíram
+> do `CreateQuotationRequest`; `monthlyFee` ficou opcional (`@PositiveOrZero`), `fipeValue` `@Positive`.
+> ⚠️ O E2E `03-quotation-flow` (cenário SELLER) depende de a unidade de E2E ter regra NORMAL cobrindo
+> FIPE 19.811 — sem ela, o SELLER passa a receber 400.
 
 1. **Migration `V58`**: `ALTER TABLE quotations ADD COLUMN adhesion_rate NUMERIC(5,2), ADD COLUMN
    adhesion_discount NUMERIC(5,2)` (nuláveis). `PricingCalculationResult` ganha os dois campos;

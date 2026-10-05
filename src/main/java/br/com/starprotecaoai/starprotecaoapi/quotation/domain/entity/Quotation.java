@@ -62,6 +62,14 @@ public class Quotation extends BaseEntity {
     @Column(name = "fipe_value", nullable = false, precision = 12, scale = 2)
     private BigDecimal fipeValue;
 
+    /** Taxa de adesão (% da FIPE) usada no cálculo. {@code null} em cotações anteriores à V58. */
+    @Column(name = "adhesion_rate", precision = 5, scale = 2)
+    private BigDecimal adhesionRate;
+
+    /** Desconto (%) sobre a adesão usado no cálculo. {@code null} em cotações anteriores à V58. */
+    @Column(name = "adhesion_discount", precision = 5, scale = 2)
+    private BigDecimal adhesionDiscount;
+
     private String notes;
 
     @Column(name = "rejection_reason")

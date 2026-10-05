@@ -24,6 +24,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -35,6 +36,8 @@ public class QuotationController {
     private final QuotationService quotationService;
     private final TenantAccessValidator tenantAccessValidator;
     private final DataScopeResolver dataScopeResolver;
+
+    private static final Set<String> MANUAL_PRICING_ROLES = Set.of("OWNER", "ADMIN", "MANAGER");
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'SELLER')")
@@ -49,7 +52,16 @@ public class QuotationController {
                 // Origem é decidida aqui, não no corpo: cotação criada por um humano no painel é MANUAL,
         // e nenhum payload pode alegar o contrário.
         .body(quotationService.create(tenantId, unitId, userDetails.getUserId(), request,
-                        TrafficOrigin.manual()));
+                        TrafficOrigin.manual(), canPriceManually(userDetails)));
+    }
+
+    /**
+     * Preço manual (sem regra de preço para o veículo) é decisão de gestão: SELLER não define o
+     * próprio preço. Com regra, o preço vem dela para todos os papéis.
+     */
+    static boolean canPriceManually(CustomUserDetails userDetails) {
+        return userDetails.isPlatformAdmin()
+                || MANUAL_PRICING_ROLES.contains(userDetails.getRole());
     }
 
     @GetMapping

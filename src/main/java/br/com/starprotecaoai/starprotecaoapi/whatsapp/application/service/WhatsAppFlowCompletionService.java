@@ -83,7 +83,7 @@ public class WhatsAppFlowCompletionService {
         try {
             CreateQuotationRequest request = buildQuotationRequest(data, fromPhone, unit, tenant);
             quotation = quotationService.create(tenant.getId(), unit.getId(), null, request,
-                    TrafficOrigin.whatsappFlow());
+                    TrafficOrigin.whatsappFlow(), false);
             log.info("Cotação criada via WhatsApp Flow: id={}, cliente={}", quotation.id(), fromPhone);
         } catch (Exception e) {
             log.error("Falha ao criar cotação do Flow para {}: {}", fromPhone, e.getMessage(), e);
@@ -136,7 +136,6 @@ public class WhatsAppFlowCompletionService {
                 vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
                 vehicle.category(), parseUsageType(data.tipoUso()),
                 pricing.monthlyFee(), pricing.participationQuota(),
-                pricing.adesao(), pricing.adesaoComDesconto(),
                 null,   // sellerId — round-robin
                 "Lead captado via WhatsApp Flow",
                 // Sem opt-in de WhatsApp (V55), apesar de a cotação ter sido preenchida DENTRO do

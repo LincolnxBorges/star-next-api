@@ -107,6 +107,15 @@ public class PricingRuleService {
     }
 
     public PricingCalculationResult calculatePricing(UUID tenantId, PricingRule rule, BigDecimal fipeValue) {
+        return calculatePricing(tenantId, rule.getMonthlyFee(), rule.getParticipationQuota(), fipeValue);
+    }
+
+    /**
+     * Mensalidade e participação informadas (regra ou entrada manual de gestor); a adesão é sempre
+     * derivada da FIPE com as taxas do tenant.
+     */
+    public PricingCalculationResult calculatePricing(UUID tenantId, BigDecimal monthlyFee,
+                                                     BigDecimal participationQuota, BigDecimal fipeValue) {
         AdhesionRates rates = tenantPricingSettingsService.ratesFor(tenantId);
         BigDecimal taxaAdesao = rates.adhesionRate();
         BigDecimal desconto = rates.adhesionDiscount();
@@ -117,10 +126,12 @@ public class PricingRuleService {
         ).setScale(2, RoundingMode.HALF_UP);
 
         return new PricingCalculationResult(
-                rule.getMonthlyFee(),
-                rule.getParticipationQuota(),
+                monthlyFee,
+                participationQuota,
                 adesao,
-                adesaoComDesconto
+                adesaoComDesconto,
+                taxaAdesao,
+                desconto
         );
     }
 
