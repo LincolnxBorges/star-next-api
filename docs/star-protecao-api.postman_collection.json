@@ -797,7 +797,7 @@
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/vehicles/lookup", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","vehicles","lookup"] },
-            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PESSOAL\"\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PARTICULAR\"\n}" }
           }
         }
       ]
@@ -817,7 +817,7 @@
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules"] },
-            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 80000,\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0\n}" }
           }
         },
         {
@@ -839,7 +839,7 @@
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules/{{pricingRuleId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules","{{pricingRuleId}}"] },
-            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 80000,\n  \"monthlyFee\": 160.00,\n  \"participationQuota\": 12.0\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 160.00,\n  \"participationQuota\": 12.0\n}" }
           }
         },
         {
@@ -850,6 +850,33 @@
           "request": {
             "method": "DELETE",
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules/{{pricingRuleId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules","{{pricingRuleId}}"] }
+          }
+        },
+        {
+          "name": "Consultar Taxa de Adesão (tenant)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Taxas retornadas', () => pm.expect(pm.response.code).to.equal(200));",
+            "const b = pm.response.json();",
+            "console.log('[PricingSettings] adesão=' + b.adhesionRate + '% desconto=' + b.adhesionDiscount + '% customized=' + b.customized);"
+          ]}}],
+          "request": {
+            "method": "GET",
+            "description": "Taxa de adesão (% da FIPE) e desconto da operadora inteira — sem unitId. OWNER/ADMIN. Sem configuração própria devolve os defaults (2% / 20%) com customized=false.",
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/pricing-settings", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","pricing-settings"] }
+          }
+        },
+        {
+          "name": "Definir Taxa de Adesão (tenant)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Taxas salvas', () => pm.expect(pm.response.code).to.equal(200));",
+            "pm.test('Marcado como customizado', () => pm.expect(pm.response.json().customized).to.be.true);"
+          ]}}],
+          "request": {
+            "method": "PUT",
+            "description": "Upsert. Percentuais de 0 a 100 com até 2 casas; desconto 100 isenta a adesão. Vale para as próximas cotações — as já emitidas guardam a taxa usada (pricing.adhesionRate/adhesionDiscount).",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/pricing-settings", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","pricing-settings"] },
+            "body": { "mode": "raw", "raw": "{\n  \"adhesionRate\": 2.00,\n  \"adhesionDiscount\": 20.00\n}" }
           }
         }
       ]
@@ -868,8 +895,9 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "description": "Sem campos de preço: mensalidade e participação vêm da regra de preço da unidade (categoria + faixa FIPE) e a adesão é FIPE × taxa da operadora. Sem regra, só OWNER/ADMIN/MANAGER podem informar monthlyFee/participationQuota; SELLER recebe 400. Rode antes 'Criar Regra de Preço' (a faixa de exemplo cobre este FIPE).",
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations"] },
-            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Maria Protegida\",\n  \"customerEmail\": \"maria.protegida@email.com\",\n  \"customerPhone\": \"(11) 99111-2233\",\n  \"customerCpf\": \"529.982.247-25\",\n  \"customerAddress\": {\n    \"cep\": \"01310-100\",\n    \"street\": \"Av. Paulista\",\n    \"number\": \"500\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  },\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": \"2022\",\n  \"color\": \"Prata\",\n  \"fuel\": \"FLEX\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PESSOAL\",\n  \"fipeValue\": 120000.00,\n  \"fipeCode\": \"005004-9\",\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0,\n  \"adesao\": 600.00,\n  \"adesaoComDesconto\": 540.00,\n  \"notes\": \"Cliente indicado por parceiro\"\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Maria Protegida\",\n  \"customerEmail\": \"maria.protegida@email.com\",\n  \"customerPhone\": \"(11) 99111-2233\",\n  \"customerCpf\": \"529.982.247-25\",\n  \"customerAddress\": {\n    \"cep\": \"01310-100\",\n    \"street\": \"Av. Paulista\",\n    \"number\": \"500\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  },\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": \"2022\",\n  \"color\": \"Prata\",\n  \"fuel\": \"FLEX\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PARTICULAR\",\n  \"fipeValue\": 120000.00,\n  \"fipeCode\": \"005004-9\",\n  \"notes\": \"Cliente indicado por parceiro\"\n}" }
           }
         },
         {
@@ -1281,7 +1309,7 @@
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/public/units/{{unitId}}/vehicles/lookup", "host": ["{{baseUrl}}"], "path": ["api","v1","public","units","{{unitId}}","vehicles","lookup"] },
-            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PESSOAL\"\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"plate\": \"ABC1D23\",\n  \"usageType\": \"PARTICULAR\"\n}" }
           }
         },
         {
@@ -1294,7 +1322,7 @@
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/public/units/{{unitId}}/quotations", "host": ["{{baseUrl}}"], "path": ["api","v1","public","units","{{unitId}}","quotations"] },
-            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Cliente Público\",\n  \"customerEmail\": \"cliente.publico@email.com\",\n  \"customerPhone\": \"(11) 91234-5678\",\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Honda\",\n  \"model\": \"Civic\",\n  \"year\": \"2021\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PESSOAL\",\n  \"fipeValue\": 95000.00,\n  \"fipeCode\": \"026013-0\",\n  \"monthlyFee\": 140.00,\n  \"participationQuota\": 10.0,\n  \"adesao\": 475.00,\n  \"adesaoComDesconto\": 427.50\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Cliente Público\",\n  \"customerEmail\": \"cliente.publico@email.com\",\n  \"customerPhone\": \"(11) 91234-5678\",\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Honda\",\n  \"model\": \"Civic\",\n  \"year\": \"2021\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PARTICULAR\",\n  \"fipeValue\": 95000.00,\n  \"fipeCode\": \"026013-0\"\n}" }
           }
         }
       ]
