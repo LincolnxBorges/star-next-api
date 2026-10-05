@@ -26,7 +26,7 @@ public class PricingRuleService {
     private final PricingRuleRepository pricingRuleRepository;
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
-    private final PricingDefaults pricingDefaults;
+    private final TenantPricingSettingsService tenantPricingSettingsService;
 
     @Transactional(readOnly = true)
     public List<PricingRuleResponse> listActive(UUID unitId) {
@@ -107,8 +107,9 @@ public class PricingRuleService {
     }
 
     public PricingCalculationResult calculatePricing(UUID tenantId, PricingRule rule, BigDecimal fipeValue) {
-        BigDecimal taxaAdesao = pricingDefaults.getTaxaAdesao(tenantId);
-        BigDecimal desconto = pricingDefaults.getDesconto(tenantId);
+        AdhesionRates rates = tenantPricingSettingsService.ratesFor(tenantId);
+        BigDecimal taxaAdesao = rates.adhesionRate();
+        BigDecimal desconto = rates.adhesionDiscount();
 
         BigDecimal adesao = fipeValue.multiply(taxaAdesao).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         BigDecimal adesaoComDesconto = adesao.multiply(

@@ -140,16 +140,18 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   sempre — foi assim que quatro clientes ficaram sem timeout. O `HttpClientTimeoutArchitectureTest`
   (ArchUnit) quebra se alguém usar o estático.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; **próxima após V56** — financeiro entrou em V37, IA em V46,
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V57** — financeiro entrou em V37, IA em V46,
   a landing de cotação pública em V48–V51, a notificação v2 em V53–V54, o opt-out do associado em
-  V55 e o `CHECK` da participação em V56). Confira sempre lendo o diretório, nunca este arquivo.
+  V55, o `CHECK` da participação em V56 e as taxas de adesão por tenant em V57). Confira sempre lendo o diretório, nunca este arquivo.
   `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
 
 - **FIPE + pricing** (`vehicle/application/service/VehicleLookupService`): placa → PowerCRM →
   WDAPI FIPE → blacklist → categoria → limite FIPE → `PricingRuleService.calculatePricing`
-  (adesão 2%, desconto 20% — hardcoded em `PricingDefaults`, ponto de extensão por tenant).
+  (adesão = FIPE × taxa, desconto por cima; taxas **por tenant** em `tenant_pricing_settings` (V57),
+  via `TenantPricingSettingsService.ratesFor` — sem linha, valem os defaults de `PricingDefaults`, 2% e
+  20%. Cadastro em `GET|PUT /tenants/{t}/pricing-settings`, OWNER/ADMIN, tenant-wide).
 - **Round-robin de vendedores** (`seller/.../RoundRobinService`): atribui vendedor na criação da
   cotação (respeita `sellerId` explícito → self-assign → rodízio pelo menos-recente).
 - **Notificação persistida** (`notification/`): todo aviso é uma linha em `notifications` (V53) —
