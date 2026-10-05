@@ -138,14 +138,13 @@ public class PublicQuotationService {
                 vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
                 vehicle.category(), request.usageType(),
                 pricing.monthlyFee(), pricing.participationQuota(),
-                pricing.adesao(), pricing.adesaoComDesconto(),
                 null, null,
                 request.whatsappOptIn()
         );
 
         return PublicFunnelResponse.ofQuotation(
                 quotationService.create(resolvedTenantId, unitId, null, quotationRequest,
-                        landingOrigin(request)));
+                        landingOrigin(request), false));
     }
 
     /**

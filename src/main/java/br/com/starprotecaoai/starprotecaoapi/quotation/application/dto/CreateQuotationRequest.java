@@ -10,6 +10,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -27,18 +29,22 @@ public record CreateQuotationRequest(
     @NotBlank String brand,
     @NotBlank String model,
     @NotBlank String year,
-    @NotNull BigDecimal fipeValue,
+    @NotNull @Positive BigDecimal fipeValue,
     @NotBlank String fipeCode,
     String fuel,
     String color,
     @NotNull VehicleCategory category,
     @NotNull UsageType usageType,
 
-    // Pricing data (from lookup)
-    @NotNull BigDecimal monthlyFee,
-    BigDecimal participationQuota,
-    @NotNull BigDecimal adesao,
-    @NotNull BigDecimal adesaoComDesconto,
+    /*
+     * Preço. O servidor decide, não o corpo: quando existe PricingRule para unidade + categoria + FIPE,
+     * mensalidade e participação vêm dela e estes dois campos são ignorados. Só sem regra, e só para
+     * OWNER/ADMIN/MANAGER, eles valem como entrada manual (fallback do painel quando o lookup falha).
+     * A adesão não é campo: é sempre FIPE x taxa do tenant — se o front ainda mandar `adesao`, o
+     * Jackson ignora.
+     */
+    @PositiveOrZero BigDecimal monthlyFee,
+    @PositiveOrZero BigDecimal participationQuota,
 
     // Optional
     UUID sellerId,

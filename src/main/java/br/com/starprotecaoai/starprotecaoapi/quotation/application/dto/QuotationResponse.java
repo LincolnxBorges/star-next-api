@@ -26,8 +26,10 @@ public record QuotationResponse(
     public record VehicleSummary(String plate, String brand, String model, String year,
                                   BigDecimal fipeValue, String fipeCode, VehicleCategory category) {}
 
+    /** {@code adhesionRate}/{@code adhesionDiscount} são {@code null} em cotações anteriores à V58. */
     public record PricingSummary(BigDecimal monthlyFee, BigDecimal participationQuota,
-                                  BigDecimal adesao, BigDecimal adesaoComDesconto) {}
+                                  BigDecimal adesao, BigDecimal adesaoComDesconto,
+                                  BigDecimal adhesionRate, BigDecimal adhesionDiscount) {}
 
     public record SellerSummary(UUID id, String name) {}
 

@@ -35,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
@@ -82,23 +83,23 @@ class PublicQuotationServiceTest {
                 VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
                 new BigDecimal("189.90"), new BigDecimal("1000.00"),
-                new BigDecimal("850.80"), new BigDecimal("680.64"));
+                new BigDecimal("850.80"), new BigDecimal("680.64"),
+                new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
-        when(quotationService.create(any(), any(), any(), any(), any())).thenReturn(null);
+        when(quotationService.create(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(null);
 
         service.createQuotation(tenantId, unitId, request());
 
         ArgumentCaptor<CreateQuotationRequest> captor = ArgumentCaptor.forClass(CreateQuotationRequest.class);
         ArgumentCaptor<TrafficOrigin> originCaptor = ArgumentCaptor.forClass(TrafficOrigin.class);
-        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture(), originCaptor.capture());
+        verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture(), originCaptor.capture(),
+                eq(false));
         CreateQuotationRequest sent = captor.getValue();
 
         // Valores autoritativos do lookup — não do payload
         assertThat(sent.fipeValue()).isEqualByComparingTo("42540.00");
         assertThat(sent.monthlyFee()).isEqualByComparingTo("189.90");
-        assertThat(sent.adesao()).isEqualByComparingTo("850.80");
-        assertThat(sent.adesaoComDesconto()).isEqualByComparingTo("680.64");
         assertThat(sent.participationQuota()).isEqualByComparingTo("1000.00");
         assertThat(sent.category()).isEqualTo(VehicleCategory.NORMAL);
         assertThat(sent.brand()).isEqualTo("VW");
@@ -124,10 +125,11 @@ class PublicQuotationServiceTest {
                 VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
                 new BigDecimal("189.90"), new BigDecimal("1000.00"),
-                new BigDecimal("850.80"), new BigDecimal("680.64"));
+                new BigDecimal("850.80"), new BigDecimal("680.64"),
+                new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
-        when(quotationService.create(any(), any(), any(), any(), any())).thenReturn(null);
+        when(quotationService.create(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(null);
 
         service.createQuotation(tenantId, unitId, requestWithEmail(""));
         service.createQuotation(tenantId, unitId, requestWithEmail("   "));
@@ -135,7 +137,7 @@ class PublicQuotationServiceTest {
 
         ArgumentCaptor<CreateQuotationRequest> captor = ArgumentCaptor.forClass(CreateQuotationRequest.class);
         verify(quotationService, times(3))
-                .create(eq(tenantId), eq(unitId), isNull(), captor.capture(), any());
+                .create(eq(tenantId), eq(unitId), isNull(), captor.capture(), any(), eq(false));
 
         assertThat(captor.getAllValues())
                 .extracting(CreateQuotationRequest::customerEmail)

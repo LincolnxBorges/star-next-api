@@ -57,13 +57,15 @@ class WhatsAppFlowCompletionPricingTest {
         VehicleResponse vehicle = new VehicleResponse("ABC1234", "Fiat", "Uno", "2020",
                 new BigDecimal("50000.00"), "001", "Flex", "Prata", VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
-                new BigDecimal("189.90"), new BigDecimal("5000"), new BigDecimal("1000"), new BigDecimal("800"));
+                new BigDecimal("189.90"), new BigDecimal("5000"), new BigDecimal("1000"), new BigDecimal("800"),
+                new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
 
         QuotationResponse created = mock(QuotationResponse.class);
         when(created.id()).thenReturn(UUID.randomUUID());
-        when(quotationService.create(eq(tenantId), eq(unitId), isNull(), any(), any())).thenReturn(created);
+        when(quotationService.create(eq(tenantId), eq(unitId), isNull(), any(), any(), eq(false)))
+                .thenReturn(created);
 
         service.process(unit, tenant, "5511999998888", responseJson);
 
@@ -71,13 +73,12 @@ class WhatsAppFlowCompletionPricingTest {
         var originCaptor = org.mockito.ArgumentCaptor.forClass(
                 br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.TrafficOrigin.class);
         verify(quotationService).create(eq(tenantId), eq(unitId), isNull(), captor.capture(),
-                originCaptor.capture());
+                originCaptor.capture(), eq(false));
         CreateQuotationRequest req = captor.getValue();
 
         // usa os valores do servidor, não os 1.00 / 0.01 forjados
         assertThat(req.fipeValue()).isEqualByComparingTo("50000.00");
         assertThat(req.monthlyFee()).isEqualByComparingTo("189.90");
-        assertThat(req.adesao()).isEqualByComparingTo("1000");
         verify(vehicleLookupService).lookup(eq(tenantId), eq(unitId), any());
         // Cotação vinda do Flow é carimbada na entrada, não pelo payload do Flow.
         assertThat(originCaptor.getValue().source()).isEqualTo(
@@ -102,6 +103,6 @@ class WhatsAppFlowCompletionPricingTest {
 
         service.process(unit, tenant, "5511999998888", responseJson);
 
-        verify(quotationService, never()).create(any(), any(), any(), any(), any());
+        verify(quotationService, never()).create(any(), any(), any(), any(), any(), anyBoolean());
     }
 }

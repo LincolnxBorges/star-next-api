@@ -13,6 +13,9 @@ import br.com.starprotecaoai.starprotecaoapi.customer.application.service.Custom
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.entity.Customer;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.enums.InteractionType;
 import br.com.starprotecaoai.starprotecaoapi.customer.domain.repository.CustomerRepository;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.service.PricingRuleService;
+import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.CreateQuotationRequest;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse;
 import br.com.starprotecaoai.starprotecaoapi.quotation.application.dto.QuotationResponse.*;
@@ -46,6 +49,7 @@ import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationCre
 import br.com.starprotecaoai.starprotecaoapi.quotation.domain.event.QuotationStatusChangedEvent;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -65,17 +69,25 @@ public class QuotationService {
     private final TenantRepository tenantRepository;
     private final UnitRepository unitRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final PricingRuleService pricingRuleService;
 
     /**
      * @param origin de onde veio a cotação. Vem do <b>ponto de entrada</b>, nunca do corpo — ver
      *               {@link TrafficOrigin}. Sem isso, cotação da landing, do WhatsApp Flows e digitada no
      *               painel ficam indistinguíveis, e um funil que zera passa despercebido.
+     * @param manualPricingAllowed se o autor pode informar mensalidade/participação quando não há
+     *                             regra de preço (gestão no painel). Landing e WhatsApp passam
+     *                             {@code false} — ver {@link #resolvePricing}.
      */
     @Transactional
     public QuotationResponse create(UUID tenantId, UUID unitId, UUID authorId,
-                                    CreateQuotationRequest request, TrafficOrigin origin) {
+                                    CreateQuotationRequest request, TrafficOrigin origin,
+                                    boolean manualPricingAllowed) {
         Tenant tenant = findTenantOrThrow(tenantId);
         Unit unit = findUnitOrThrow(unitId, tenantId);
+
+        // Antes de qualquer escrita: preço inválido não deve criar associado nem veículo.
+        PricingCalculationResult pricing = resolvePricing(tenantId, unitId, request, manualPricingAllowed);
 
         // Find or create customer
         CreateCustomerRequest customerRequest = new CreateCustomerRequest(
@@ -124,10 +136,12 @@ public class QuotationService {
                 .customer(findCustomerOrThrow(customerResponse.id(), tenantId))
                 .vehicle(vehicle)
                 .seller(seller)
-                .monthlyFee(request.monthlyFee())
-                .participationQuota(request.participationQuota())
-                .adesao(request.adesao())
-                .adesaoComDesconto(request.adesaoComDesconto())
+                .monthlyFee(pricing.monthlyFee())
+                .participationQuota(pricing.participationQuota())
+                .adesao(pricing.adesao())
+                .adesaoComDesconto(pricing.adesaoComDesconto())
+                .adhesionRate(pricing.adhesionRate())
+                .adhesionDiscount(pricing.adhesionDiscount())
                 .fipeValue(request.fipeValue())
                 .notes(request.notes())
                 .expiresAt(OffsetDateTime.now().plusDays(EXPIRATION_DAYS))
@@ -251,6 +265,42 @@ public class QuotationService {
     // --- Private helpers ---
 
     /** Vendedor elegível para receber a cotação nesta unidade: ativo e vinculado à unidade. */
+    /**
+     * O preço da cotação é decidido aqui, para os três canais (painel, landing, WhatsApp Flows).
+     *
+     * <ul>
+     *   <li><b>Adesão:</b> sempre FIPE × taxa do tenant, nunca do corpo. Antes, o painel gravava a
+     *       adesão que o front mandasse — um SELLER conseguia zerá-la, e o financeiro cobrava isso.</li>
+     *   <li><b>Com regra</b> para unidade + categoria + FIPE: mensalidade e participação da regra; o que
+     *       vier no corpo é ignorado.</li>
+     *   <li><b>Sem regra:</b> só gestão ({@code manualPricingAllowed}) informa a mensalidade — é o
+     *       fallback do painel quando o lookup de placa falha. Landing e WhatsApp sempre têm regra (o
+     *       lookup já exigiu), então para eles a falta de regra é erro.</li>
+     * </ul>
+     *
+     * <p>O {@code fipeValue} continua vindo do corpo (decisão D4 do plano de precificação).
+     */
+    private PricingCalculationResult resolvePricing(UUID tenantId, UUID unitId,
+                                                    CreateQuotationRequest request,
+                                                    boolean manualPricingAllowed) {
+        Optional<PricingRule> rule = pricingRuleService.findMatchingRule(
+                unitId, request.category(), request.fipeValue());
+        if (rule.isPresent()) {
+            return pricingRuleService.calculatePricing(tenantId, rule.get(), request.fipeValue());
+        }
+        if (!manualPricingAllowed) {
+            throw new IllegalArgumentException(
+                    "Nenhuma regra de preço para esta categoria e valor FIPE. Peça a um gestor para "
+                            + "cadastrar a regra ou criar a cotação com preço manual.");
+        }
+        if (request.monthlyFee() == null) {
+            throw new IllegalArgumentException(
+                    "Sem regra de preço para esta categoria e valor FIPE: informe a mensalidade");
+        }
+        return pricingRuleService.calculatePricing(
+                tenantId, request.monthlyFee(), request.participationQuota(), request.fipeValue());
+    }
+
     private boolean isSellerEligibleForUnit(Seller seller, UUID unitId) {
         return seller.getStatus() == SellerStatus.ACTIVE
                 && sellerUnitAssignmentRepository.existsBySellerIdAndUnitId(seller.getId(), unitId);
@@ -332,7 +382,9 @@ public class QuotationService {
                         q.getMonthlyFee(),
                         q.getParticipationQuota(),
                         q.getAdesao(),
-                        q.getAdesaoComDesconto()
+                        q.getAdesaoComDesconto(),
+                        q.getAdhesionRate(),
+                        q.getAdhesionDiscount()
                 ),
                 new SellerSummary(
                         q.getSeller().getId(),

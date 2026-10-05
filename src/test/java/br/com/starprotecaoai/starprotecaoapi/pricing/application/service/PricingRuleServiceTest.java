@@ -156,6 +156,9 @@ class PricingRuleServiceTest {
 
         assertThat(result.adesao()).isEqualByComparingTo("1403.82");
         assertThat(result.adesaoComDesconto()).isEqualByComparingTo("1263.44");
+        // as taxas usadas vão junto, para o snapshot na cotação (V58)
+        assertThat(result.adhesionRate()).isEqualByComparingTo("3.50");
+        assertThat(result.adhesionDiscount()).isEqualByComparingTo("10.00");
     }
 
     @Test
