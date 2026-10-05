@@ -1,7 +1,9 @@
 # Precificação configurável por tenant + correções do motor de preço
 
-> Status: **aprovado** (2026-10-05). D4 = opção A, D5 = aceita desconto 100% (lançamento de adesão
-> R$ 0,00 é gerado normalmente). Fase 1 mergeada (#77); Fase 2 mergeada (#78); Fase 3 na branch `feat/pricing-snapshot-server-side`.
+> Status: **concluído no backend** (2026-10-05). D4 = opção A, D5 = aceita desconto 100% (lançamento de
+> adesão R$ 0,00 é gerado normalmente). Fases 1–3 mergeadas e em produção (#77, #78, #79); Fase 4 na
+> star-next-admin#34 (aberta — CI cancelado pelo incidente do GitHub Actions de 2026-10-05, falta rodar
+> de novo e mergear); Fase 5 nesta PR. Pendências em **Ao fechar**, no fim.
 
 ## Contexto
 
@@ -137,14 +139,15 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
    400 fora da faixa); teste de isolamento (tenant A não lê/grava o de B).
 6. Rodar `star-multitenant-review` no diff antes da PR.
 
-### Fase 3 — Snapshot e correção do B1 ✅ implementada (branch `feat/pricing-snapshot-server-side`)
+### Fase 3 — Snapshot e correção do B1 ✅ mergeada (#79)
 
 > Como ficou: a decisão de preço mora em `QuotationService.resolvePricing`, chamada **antes** de criar
 > associado/veículo, e vale para os três canais. `create` ganhou `manualPricingAllowed` (controller:
 > OWNER/ADMIN/MANAGER/PLATFORM_ADMIN; landing e WhatsApp: `false`). `adesao`/`adesaoComDesconto` saíram
 > do `CreateQuotationRequest`; `monthlyFee` ficou opcional (`@PositiveOrZero`), `fipeValue` `@Positive`.
-> ⚠️ O E2E `03-quotation-flow` (cenário SELLER) depende de a unidade de E2E ter regra NORMAL cobrindo
-> FIPE 19.811 — sem ela, o SELLER passa a receber 400.
+> O E2E `03-quotation-flow` quebrou no CI exatamente por isso (banco efêmero sem regra → SELLER 400);
+> corrigido no próprio spec (`e473cbb`): o `beforeAll` garante a regra, e entraram cenários de preço
+> forjado, SELLER sem regra e OWNER com preço manual.
 
 1. **Migration `V58`**: `ALTER TABLE quotations ADD COLUMN adhesion_rate NUMERIC(5,2), ADD COLUMN
    adhesion_discount NUMERIC(5,2)` (nuláveis). `PricingCalculationResult` ganha os dois campos;
@@ -157,7 +160,18 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 3. Verificar que landing e WhatsApp continuam iguais (testes existentes em
    `PublicQuotationServiceTest` cobrem o caminho público).
 
-### Fase 4 — Front (`star-protecao-admin`, outro repo)
+### Fase 4 — Front (`star-protecao-admin`, outro repo) ✅ implementada (star-next-admin#34, aberta)
+
+> Como ficou: tela `/~/configuracoes/precificacao` (OWNER/ADMIN, menu Configurações → Precificação) com
+> selo "Padrão da plataforma" e exemplo ao vivo; o form de cotação deixou de mandar
+> `monthlyFee`/`adesao`/`adesaoComDesconto` e mostra o preço só leitura; o detalhe da cotação exibe a
+> taxa aplicada quando há snapshot. **Correção do plano:** o form já bloqueava salvar sem lookup de
+> placa bem-sucedido — o "fallback manual" do item 2 não existia na UI, então o 400 do SELLER sem regra
+> não aparece no fluxo do painel. Bônus: a tela de resultado da landing mostrava "Participação R$ 0,00"
+> para regra sem participação (`formatCurrency(null)`) — agora a linha some.
+> A tabela de preços passou a dizer **"Categoria de preço"**, com a descrição de cada uma (Especial =
+> carro de uso comercial): o cliente declara carro/utilitário/moto e o uso, e o sistema calcula.
+> Ordem de deploy (front só depois da #79) já satisfeita — a #79 está em produção.
 
 1. Tela de configuração de precificação do tenant (OWNER/ADMIN): taxa de adesão e desconto, mostrando
    "padrão" quando `customized = false` e um exemplo calculado ao vivo ("FIPE R$ 40.000 → adesão
@@ -165,11 +179,19 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 2. Formulário de cotação: com a Fase 3, adesão vira só leitura sempre (vem do servidor).
 3. Detalhe da cotação: exibir a taxa/desconto aplicados quando o snapshot existir.
 
-### Fase 5 — Documentação
+### Fase 5 — Documentação ✅ (esta PR)
 
-- `star-protecao-api/CLAUDE.md`: trocar "adesão 2%, desconto 20% — hardcoded em `PricingDefaults`"
-  pela regra nova; atualizar "próxima migration".
-- `CONTEXT.md`: termos *taxa de adesão*, *desconto de adesão*, *participação*.
+- ✅ `star-protecao-api/CLAUDE.md`: fluxo FIPE + pricing com a taxa por tenant e o preço decidido no
+  servidor; próxima migration após V58 (feito junto das Fases 2 e 3).
+- ✅ `CONTEXT.md`: seção **Preço** (categoria declarada × categoria de preço, regra de preço,
+  mensalidade, participação, adesão/taxa/desconto). Commitado na branch da #79 depois de ela já ter sido
+  mergeada com o topo anterior (incidente do GitHub) — entra na `main` por esta PR.
+- ✅ Coleção Postman: `GET|PUT /tenants/{t}/pricing-settings` na pasta 12; "Criar Cotação" sem campos de
+  preço; `usageType: "PESSOAL"` → `PARTICULAR` (4 corpos davam 400 por enum inválido desde antes deste
+  plano); faixa das regras de exemplo cobrindo o FIPE do exemplo de cotação.
+- Fora de qualquer repositório git (`star-multi-tenant/` não é versionado), atualizados à parte:
+  `SOP/sop-onboarding-cliente.md` (checklist de precificação) e `context/product_info.md` (módulo
+  Cotação).
 
 ## Sugestões fora do escopo (backlog)
 
@@ -179,3 +201,15 @@ Skills: `star-jpa-entity` → `star-jpa-repository` → `star-rest-controller`.
 | S2 | Limites FIPE por categoria configuráveis por tenant | Hoje fixos em `VehicleLookupService.FIPE_LIMITS` (180k/190k/450k/90k) — mesmo problema da taxa. Cabe na `tenant_pricing_settings`. |
 | S3 | Participação como percentual da FIPE (opção por regra) | Decisão de produto: hoje é valor fixo da faixa; muitas operadoras cobram % da FIPE com piso. Não fazer sem validar com cliente. |
 | S4 | Auditar alterações de taxa | Mudança de preço é sensível; verificar se o `audit` atual aceita eventos fora de transição de status. |
+| S5 | Lock no `RoundRobinService.assignNextSeller` | O E2E `07-leads` deu 409 (optimistic lock em `sellers`) numa de quatro rodadas locais — concorrência no rodízio, não preço. Já era follow-up conhecido. |
+| S6 | `fipeValue` e `category` do painel ainda vêm do corpo | Escopo da D4. Fechar exigiria refazer o lookup no `create` (custo: chamada externa por cotação). |
+
+## Ao fechar
+
+- **star-next-admin#34**: rodar de novo o CI (cancelado pelo incidente do GitHub Actions) e mergear.
+- **Significado de negócio da participação**: o `product_info.md` diz "contribuição ao rateio do
+  mutualismo"; o uso comum no setor é o valor arcado no sinistro. Decidir e fechar a definição no
+  `CONTEXT.md`.
+- **Chave do Resend versionada** em `application-dev.properties:39` (achada ao reproduzir o E2E):
+  rotacionar no Resend, deixar o default vazio e injetar via `.env`/secret do CI. Combinado para
+  depois deste plano.
