@@ -1,7 +1,8 @@
 # Correção: adesão e participação com significados trocados
 
-> Status: **Fases 1 e 2 implementadas** (2026-10-05) — api #82 (inclui a parte de docs do repo da Fase 3)
-> e star-next-admin#35. Falta: merge/deploy coordenado, docs fora do git e Fase 4. Decisões D1–D8 tomadas com o
+> Status: **concluído e em produção** (2026-10-06) — api #82 (`43a51d0`, Fly release v38) e
+> star-next-admin#35 (`3fcb996`), deploy coordenado em 2026-10-05; teste manual em prod aprovado pelo
+> usuário. Pendências: ver **Ao fechar**. Decisões D1–D8 tomadas com o
 > usuário nesta data. Sucede o [plano de precificação por tenant](2026-10-05-precificacao-por-tenant-plano.md),
 > cujo modelo (taxa por tenant, snapshot na cotação, preço decidido no servidor) é mantido — muda o
 > **significado** dos valores e **onde o desconto incide**.
@@ -224,7 +225,12 @@ regra só existe na API), então ali é só exibição — ganhou o campo de par
 - Fora do git (como no plano anterior): `SOP/sop-onboarding-cliente.md`, `context/product_info.md`,
   skill `star-produto-protecao-veicular`, `docs/manual_configuracao_whatsapp.md` (republicar o Flow).
 
-### Fase 4 — Verificação em produção
+### Fase 4 — Verificação em produção ✅
+
+Feito em 2026-10-05/06: health e smoke dos workflows de deploy verdes nos dois repos; as 2 máquinas da API
+na release v38 (o boot com `ddl-auto=validate` confirma a V59); teste manual do usuário em prod pelo
+painel e pela landing (taxas da operadora, faixa com e sem adesão, e-mail de aprovação, lançamento `ADESAO`
+na conversão). O WhatsApp Flow não foi testado — ninguém o usa em produção (D7).
 
 1. Após o deploy da api: `curl /actuator/health`; `flyway_schema_history` com V59 `success`.
 2. Após o deploy do admin: criar uma cotação de teste por cada canal (painel, landing, e se houver
@@ -252,8 +258,12 @@ regra só existe na API), então ali é só exibição — ganhou o campo de par
 
 ## Ao fechar
 
-- [ ] Fase 1 mergeada e deployada (V59 aplicada) — implementada, PR pendente
-- [ ] Fase 2 mergeada e deployada — implementada (star-next-admin#35)
+- [x] Fase 1 mergeada e deployada (V59 aplicada) — #82, `43a51d0`
+- [x] Fase 2 mergeada e deployada — star-next-admin#35, `3fcb996`
 - [x] Fase 3 (docs do repo) — aviso do `CONTEXT.md` removido (na PR da Fase 1)
-- [ ] Fase 4 — smoke em prod nos três canais
-- [ ] Docs fora do git atualizados
+- [x] Fase 4 — smoke em prod: painel e landing ok; Flow não testado (sem uso em prod, D7)
+- [x] Docs fora do git atualizados (2026-10-06): `SOP/sop-onboarding-cliente.md`, `SOP/sop-cotacao.md`,
+      `context/product_info.md`, skill e command `star-produto-protecao-veicular`
+- [ ] Ao ativar o WhatsApp Flow para uma operadora: republicar o `flow-template.json` na WABA dela
+- [ ] "Participação de quota" ainda aparece no léxico de marketing (`context/brand_guidelines.md`, skills
+      `star-marca-voz` e `star-icp-empresas-protecao`) — decidir se vira só "participação"
