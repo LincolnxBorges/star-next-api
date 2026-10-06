@@ -61,26 +61,32 @@ moto); depois o uso comercial, que torna **especial** o carro de aplicativo, tá
 tudo isso, **normal**. É ela que define também o valor FIPE máximo aceito.
 _Avoid_: categoria (sozinha), tipo de veículo, classe
 
+> ⚠️ O código ainda usa **adesão** e **participação** com os significados trocados: o que ele chama de
+> `participationQuota` (valor fixo da regra) é a adesão abaixo, e o que chama de `adesao` (FIPE ×
+> `adhesionRate`) é a participação. O desconto (`adhesionDiscount`, `adesaoComDesconto`) hoje incide
+> sobre esse percentual da FIPE; no alvo, incide sobre a adesão fixa. Este glossário é o alvo; a correção
+> do código tem plano próprio.
+
 **Regra de preço**:
 A linha da tabela de preços de uma unidade que, para uma categoria de preço e uma faixa de valor FIPE,
-fixa a mensalidade e a participação. Uma cotação sem regra que a cubra não tem preço.
+fixa a mensalidade e a adesão. Uma cotação sem regra que a cubra não tem preço.
 _Avoid_: tabela (para a linha), faixa, plano
 
 **Mensalidade**:
 O valor mensal que o associado paga pela proteção. Vem da regra de preço.
 _Avoid_: parcela, prêmio, taxa mensal
 
-**Participação**:
-O valor fixo — não um percentual — que a regra de preço associa à proteção do veículo e que a cotação
-mostra ao associado. Pode não existir. ⚠️ Significado de negócio em aberto: o material de produto a
-descreve como contribuição ao rateio do mutualismo, e o uso corrente no setor é o valor arcado no
-sinistro; o sistema hoje só a exibe, sem usá-la em nenhum cálculo.
-
 **Adesão**:
-O valor cobrado uma vez, na entrada do associado: um percentual do valor FIPE do veículo — a **taxa de
-adesão** — com o **desconto de adesão** aplicado por cima. As duas taxas são da operadora, valem para
-todas as suas unidades, e a cotação guarda as que estavam em vigor quando foi feita.
+O valor cobrado uma vez, na entrada do associado. É fixo — não um percentual —, vem da regra de preço
+e pode não existir. Sobre ele se aplica o **desconto de adesão**, um percentual da operadora que vale
+para todas as suas unidades; a cotação guarda o desconto em vigor quando foi feita.
 _Avoid_: taxa de entrada, matrícula, inscrição
+
+**Participação**:
+O valor que o associado paga quando aciona a proteção num sinistro: um percentual do valor FIPE do
+veículo — a **taxa de participação**, da operadora, valendo para todas as suas unidades; a cotação
+guarda a taxa em vigor quando foi feita.
+_Avoid_: franquia (termo de seguro), contribuição ao rateio
 
 ### Escopo
 
