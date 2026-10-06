@@ -1,7 +1,7 @@
 # Correção: adesão e participação com significados trocados
 
-> Status: **Fase 1 implementada** (2026-10-05, branch `fix/adesao-participacao-backend`) — inclui a parte
-> de docs do repo da Fase 3. Falta: Fase 2 (front), docs fora do git e Fase 4. Decisões D1–D8 tomadas com o
+> Status: **Fases 1 e 2 implementadas** (2026-10-05) — api #82 (inclui a parte de docs do repo da Fase 3)
+> e star-next-admin#35. Falta: merge/deploy coordenado, docs fora do git e Fase 4. Decisões D1–D8 tomadas com o
 > usuário nesta data. Sucede o [plano de precificação por tenant](2026-10-05-precificacao-por-tenant-plano.md),
 > cujo modelo (taxa por tenant, snapshot na cotação, preço decidido no servidor) é mantido — muda o
 > **significado** dos valores e **onde o desconto incide**.
@@ -187,7 +187,12 @@ Sem `UPDATE` (D1/D6). Comentário no topo explicando que linhas anteriores à V5
 **Revisão antes da PR:** `star-multitenant-review` (sem endpoint novo — esperado limpo) e
 `/code-review`.
 
-### Fase 2 — Front (`star-next-admin`, uma PR, merge **depois** do deploy da Fase 1)
+### Fase 2 — Front (`star-next-admin`, uma PR, merge **depois** do deploy da Fase 1) ✅ implementada (#35)
+
+**O que ficou diferente do previsto:** o form de cotação do painel não tem preço manual (o fallback sem
+regra só existe na API), então ali é só exibição — ganhou o campo de participação estimada. Na landing,
+"Adesão com desconto" só aparece quando há desconto. `formatPercent`/`formatParticipation` foram para
+`lib/formatters` (havia duas cópias locais). 419 testes verdes.
 
 - **Tipos**: `star_protecao/types.ts` (3 blocos: lookup, cotação/contrato, settings),
   `star_web/lib/public-api.ts`, `star_protecao/ai-types.ts`, `api.ts`, `use-pricing-settings.ts`.
@@ -248,7 +253,7 @@ Sem `UPDATE` (D1/D6). Comentário no topo explicando que linhas anteriores à V5
 ## Ao fechar
 
 - [ ] Fase 1 mergeada e deployada (V59 aplicada) — implementada, PR pendente
-- [ ] Fase 2 mergeada e deployada
+- [ ] Fase 2 mergeada e deployada — implementada (star-next-admin#35)
 - [x] Fase 3 (docs do repo) — aviso do `CONTEXT.md` removido (na PR da Fase 1)
 - [ ] Fase 4 — smoke em prod nos três canais
 - [ ] Docs fora do git atualizados
