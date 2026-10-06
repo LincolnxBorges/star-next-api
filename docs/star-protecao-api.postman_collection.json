@@ -286,7 +286,7 @@
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}"] },
-            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Star Proteção\",\n  \"taxaAdesao\": 0.5,\n  \"desconto\": 10,\n  \"cnpj\": \"12.345.678/0001-90\",\n  \"phone\": \"(11) 99999-9999\",\n  \"email\": \"contato@starprotecao.com.br\",\n  \"address\": \"Av. Paulista, 1000 - Bela Vista, São Paulo/SP\"\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Star Proteção\",\n  \"cnpj\": \"12.345.678/0001-90\",\n  \"phone\": \"(11) 99999-9999\",\n  \"email\": \"contato@starprotecao.com.br\",\n  \"address\": \"Av. Paulista, 1000 - Bela Vista, São Paulo/SP\"\n}" }
           }
         }
       ]
@@ -790,7 +790,7 @@
             "pm.test('Lookup retornado', () => pm.expect(pm.response.code).to.equal(200));",
             "const b = pm.response.json();",
             "if (b.pricing) {",
-            "  console.log('[Lookup] monthlyFee=' + b.pricing.monthlyFee + ' adesao=' + b.pricing.adesao);",
+            "  console.log('[Lookup] monthlyFee=' + b.pricing.monthlyFee + ' adesaoComDesconto=' + b.pricing.adhesionFeeDiscounted + ' participacao=' + b.pricing.participationAmount);",
             "}"
           ]}}],
           "request": {
@@ -817,7 +817,7 @@
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules"] },
-            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 150.00,\n  \"participationQuota\": 10.0\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 150.00,\n  \"adhesionFee\": 400.00\n}" }
           }
         },
         {
@@ -839,7 +839,7 @@
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/pricing-rules/{{pricingRuleId}}", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","pricing-rules","{{pricingRuleId}}"] },
-            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 160.00,\n  \"participationQuota\": 12.0\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"category\": \"NORMAL\",\n  \"rangeMin\": 20000,\n  \"rangeMax\": 150000,\n  \"monthlyFee\": 160.00,\n  \"adhesionFee\": 450.00\n}" }
           }
         },
         {
@@ -853,30 +853,30 @@
           }
         },
         {
-          "name": "Consultar Taxa de Adesão (tenant)",
+          "name": "Consultar Taxa de Participação e Desconto da Adesão (tenant)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('Taxas retornadas', () => pm.expect(pm.response.code).to.equal(200));",
             "const b = pm.response.json();",
-            "console.log('[PricingSettings] adesão=' + b.adhesionRate + '% desconto=' + b.adhesionDiscount + '% customized=' + b.customized);"
+            "console.log('[PricingSettings] participação=' + b.participationRate + '% desconto da adesão=' + b.adhesionDiscount + '% customized=' + b.customized);"
           ]}}],
           "request": {
             "method": "GET",
-            "description": "Taxa de adesão (% da FIPE) e desconto da operadora inteira — sem unitId. OWNER/ADMIN. Sem configuração própria devolve os defaults (2% / 20%) com customized=false.",
+            "description": "Taxa de participação (% da FIPE, paga pelo associado no sinistro) e desconto sobre a adesão fixa da regra, da operadora inteira — sem unitId. OWNER/ADMIN. Sem configuração própria devolve os defaults (2% / 0%) com customized=false.",
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/pricing-settings", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","pricing-settings"] }
           }
         },
         {
-          "name": "Definir Taxa de Adesão (tenant)",
+          "name": "Definir Taxa de Participação e Desconto da Adesão (tenant)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('Taxas salvas', () => pm.expect(pm.response.code).to.equal(200));",
             "pm.test('Marcado como customizado', () => pm.expect(pm.response.json().customized).to.be.true);"
           ]}}],
           "request": {
             "method": "PUT",
-            "description": "Upsert. Percentuais de 0 a 100 com até 2 casas; desconto 100 isenta a adesão. Vale para as próximas cotações — as já emitidas guardam a taxa usada (pricing.adhesionRate/adhesionDiscount).",
+            "description": "Upsert. Percentuais de 0 a 100 com até 2 casas; desconto 100 isenta a adesão. Vale para as próximas cotações — as já emitidas guardam as taxas usadas (pricing.participationRate/adhesionDiscount).",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/pricing-settings", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","pricing-settings"] },
-            "body": { "mode": "raw", "raw": "{\n  \"adhesionRate\": 2.00,\n  \"adhesionDiscount\": 20.00\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"participationRate\": 2.00,\n  \"adhesionDiscount\": 20.00\n}" }
           }
         }
       ]
@@ -895,7 +895,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "description": "Sem campos de preço: mensalidade e participação vêm da regra de preço da unidade (categoria + faixa FIPE) e a adesão é FIPE × taxa da operadora. Sem regra, só OWNER/ADMIN/MANAGER podem informar monthlyFee/participationQuota; SELLER recebe 400. Rode antes 'Criar Regra de Preço' (a faixa de exemplo cobre este FIPE).",
+            "description": "Sem campos de preço: mensalidade e adesão vêm da regra de preço da unidade (categoria + faixa FIPE), o desconto da operadora incide sobre a adesão e a participação é FIPE × taxa da operadora. Sem regra, só OWNER/ADMIN/MANAGER podem informar monthlyFee/adhesionFee; SELLER recebe 400. Rode antes 'Criar Regra de Preço' (a faixa de exemplo cobre este FIPE).",
             "url": { "raw": "{{baseUrl}}/api/v1/tenants/{{tenantId}}/units/{{unitId}}/quotations", "host": ["{{baseUrl}}"], "path": ["api","v1","tenants","{{tenantId}}","units","{{unitId}}","quotations"] },
             "body": { "mode": "raw", "raw": "{\n  \"customerName\": \"Maria Protegida\",\n  \"customerEmail\": \"maria.protegida@email.com\",\n  \"customerPhone\": \"(11) 99111-2233\",\n  \"customerCpf\": \"529.982.247-25\",\n  \"customerAddress\": {\n    \"cep\": \"01310-100\",\n    \"street\": \"Av. Paulista\",\n    \"number\": \"500\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  },\n  \"plate\": \"ABC1D23\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": \"2022\",\n  \"color\": \"Prata\",\n  \"fuel\": \"FLEX\",\n  \"category\": \"NORMAL\",\n  \"usageType\": \"PARTICULAR\",\n  \"fipeValue\": 120000.00,\n  \"fipeCode\": \"005004-9\",\n  \"notes\": \"Cliente indicado por parceiro\"\n}" }
           }

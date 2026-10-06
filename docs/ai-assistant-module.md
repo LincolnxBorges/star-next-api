@@ -315,8 +315,9 @@ chama o endpoint REST validado de sempre** (a escrita real). Quando `cannot_<x>`
 ```json
 { "status": "draft_ready", "reason": null,
   "draft": { "action": "convert_quotation", "quotationId": "uuid", "customerName": "João",
-             "vehiclePlate": "ABC1D23", "monthlyFee": 100.00, "adesao": 200.00, "confirmVia": "ChangeQuotationStatusDialog" } }
+             "vehiclePlate": "ABC1D23", "monthlyFee": 100.00, "adhesionFeeDiscounted": 160.00, "confirmVia": "ChangeQuotationStatusDialog" } }
 ```
+`adhesionFeeDiscounted` é a adesão que será lançada na conversão; `null` quando a cotação não tem adesão.
 Confirmação (front) → `PUT /api/v1/tenants/{t}/units/{u}/quotations/{quotationId}/status` com status **`CONVERTED`**
 (dispara a criação do contrato + lançamentos financeiros). Params: `{ "quotationId": "uuid" }`. Recusa se a cotação
 não está `APPROVED` ou está expirada.
