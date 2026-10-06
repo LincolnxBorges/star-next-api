@@ -28,8 +28,13 @@ public record ContractResponse(
     public record VehicleSummary(String plate, String brand, String model, String year,
                                   BigDecimal fipeValue, String fipeCode, VehicleCategory category) {}
 
-    public record PricingSummary(BigDecimal monthlyFee, BigDecimal participationQuota,
-                                  BigDecimal adesao, BigDecimal adesaoComDesconto) {}
+    /**
+     * Valores da cotação de origem ({@code Contract} não tem campos monetários). Adesão nula = sem
+     * adesão; {@code participationRate} nulo em cotações anteriores à V58.
+     */
+    public record PricingSummary(BigDecimal monthlyFee, BigDecimal adhesionFee,
+                                  BigDecimal adhesionFeeDiscounted, BigDecimal participationAmount,
+                                  BigDecimal participationRate) {}
 
     public record SellerSummary(UUID id, String name) {}
 }

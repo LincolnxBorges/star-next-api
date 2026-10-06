@@ -38,13 +38,13 @@ public record CreateQuotationRequest(
 
     /*
      * Preço. O servidor decide, não o corpo: quando existe PricingRule para unidade + categoria + FIPE,
-     * mensalidade e participação vêm dela e estes dois campos são ignorados. Só sem regra, e só para
-     * OWNER/ADMIN/MANAGER, eles valem como entrada manual (fallback do painel quando o lookup falha).
-     * A adesão não é campo: é sempre FIPE x taxa do tenant — se o front ainda mandar `adesao`, o
-     * Jackson ignora.
+     * mensalidade e adesão vêm dela e estes dois campos são ignorados. Só sem regra, e só para
+     * OWNER/ADMIN/MANAGER, eles valem como entrada manual (fallback do painel quando o lookup falha);
+     * `adhesionFee` nulo = sem adesão. O desconto do tenant é aplicado sobre a adesão no servidor, e a
+     * participação não é campo: é sempre FIPE x taxa do tenant.
      */
     @PositiveOrZero BigDecimal monthlyFee,
-    @PositiveOrZero BigDecimal participationQuota,
+    @PositiveOrZero BigDecimal adhesionFee,
 
     // Optional
     UUID sellerId,

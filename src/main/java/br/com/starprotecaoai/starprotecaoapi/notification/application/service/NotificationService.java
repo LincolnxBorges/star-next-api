@@ -79,12 +79,13 @@ public class NotificationService {
      * Cotação aprovada ou rejeitada — o momento em que o associado está esperando resposta.
      *
      * <p>Recebe o evento pelo mesmo motivo de {@link #notifySinistroStatusChange}: o e-mail mostra a
-     * proposta inteira (adesão, mensalidade, participação de quota, validade e consultor).
+     * proposta inteira (adesão, mensalidade, participação, validade e consultor).
      */
     public void notifyQuotationDecision(QuotationStatusChangedEvent event) {
         NotificationContent content = QuotationMessages.decision(
                 event.customerName(), event.vehiclePlate(), event.vehicleDescription(), event.newStatus(),
-                event.monthlyFee(), event.adesao(), event.adesaoComDesconto(), event.participationQuota(),
+                event.monthlyFee(), event.adhesionFeeDiscounted(), event.participationAmount(),
+                event.participationRate(),
                 event.expiresAt(), event.sellerName());
         enqueueBoth(event.tenantId(), event.unitId(), NotificationType.QUOTATION_DECISION,
                 NotificationSourceType.QUOTATION, event.quotationId(), event.customerId(),

@@ -71,8 +71,8 @@ Módulos: `account` (Tenant/Unit/User/roles), `auth`, `customer`, `seller`, `veh
 `notification`, `whatsapp`, `financial`, `ai`, e `shared` (transversais).
 
 - **`financial`** — contas a receber/pagar (`FinancialEntry`). Lançamentos gerados
-  automaticamente por eventos: `ContractFinancialListener` (adesão + 1ª mensalidade na
-  conversão da cotação, mesma transação) e `SinistroFinancialListener` (despesa quando
+  automaticamente por eventos: `ContractFinancialListener` (adesão com desconto + 1ª mensalidade na
+  conversão da cotação, mesma transação; cotação sem adesão lança só a mensalidade) e `SinistroFinancialListener` (despesa quando
   sinistro vira PAGO). `FinancialOverdueJob` marca `VENCIDO` diariamente (03:30).
 - **`ai`** — assistente operacional agêntico sobre **Spring AI 2.0 + Anthropic Claude**
   (`claude-sonnet-5`). Chat SSE (`/ai/chat`), gateado por `ANTHROPIC_API_KEY` (sem chave,
@@ -140,23 +140,28 @@ Customer + Vehicle + Seller → Quotation → Contract → Sinistro
   sempre — foi assim que quatro clientes ficaram sem timeout. O `HttpClientTimeoutArchitectureTest`
   (ArchUnit) quebra se alguém usar o estático.
 - **Persistência:** `ddl-auto=validate` — **toda mudança de schema exige nova migration Flyway**
-  (`V{N}__descricao.sql`, N sequencial; **próxima após V58** — financeiro entrou em V37, IA em V46,
+  (`V{N}__descricao.sql`, N sequencial; **próxima após V59** — financeiro entrou em V37, IA em V46,
   a landing de cotação pública em V48–V51, a notificação v2 em V53–V54, o opt-out do associado em
-  V55, o `CHECK` da participação em V56, as taxas de adesão por tenant em V57 e o snapshot delas
-  na cotação em V58). Confira sempre lendo o diretório, nunca este arquivo.
+  V55, o `CHECK` do valor fixo da regra em V56, as taxas por tenant em V57, o snapshot delas
+  na cotação em V58 e a troca adesão ↔ participação em V59). Confira sempre lendo o diretório, nunca este arquivo.
   `open-in-view=false` (cuidado com LAZY fora de transação).
 
 ## Fluxos que valem conhecer
 
 - **FIPE + pricing** (`vehicle/application/service/VehicleLookupService`): placa → PowerCRM →
   WDAPI FIPE → blacklist → categoria → limite FIPE → `PricingRuleService.calculatePricing`
-  (adesão = FIPE × taxa, desconto por cima; taxas **por tenant** em `tenant_pricing_settings` (V57),
-  via `TenantPricingSettingsService.ratesFor` — sem linha, valem os defaults de `PricingDefaults`, 2% e
-  20%. Cadastro em `GET|PUT /tenants/{t}/pricing-settings`, OWNER/ADMIN, tenant-wide).
+  (**adesão** = valor fixo da regra, `adhesionFee`, nulável = sem adesão; **adesão com desconto** =
+  adesão × (1 − desconto do tenant), é o que se cobra na entrada; **participação** = FIPE × taxa de
+  participação do tenant, sem desconto, paga pelo associado no sinistro — a cotação guarda só a
+  estimativa. Taxas **por tenant** em `tenant_pricing_settings` (V57), via
+  `TenantPricingSettingsService.ratesFor` — sem linha, valem os defaults de `PricingDefaults`: 2% de
+  participação e 0% de desconto. Cadastro em `GET|PUT /tenants/{t}/pricing-settings`, OWNER/ADMIN,
+  tenant-wide). Até a V59 o código tinha adesão e participação **trocadas** — ver
+  `docs/plans/2026-10-05-adesao-participacao-correcao-plano.md`.
   **O preço da cotação é decidido no servidor**, em `QuotationService.create` → `resolvePricing`, para
-  os três canais: adesão sempre FIPE × taxa do tenant (o corpo não tem mais `adesao`); com regra, a
-  mensalidade/participação vêm dela; sem regra, só OWNER/ADMIN/MANAGER informam (fallback manual do
-  painel) e SELLER recebe 400. As taxas usadas ficam gravadas na cotação (`adhesion_rate`/
+  os três canais: participação e desconto sempre do tenant; com regra, mensalidade/adesão vêm dela;
+  sem regra, só OWNER/ADMIN/MANAGER informam `monthlyFee`/`adhesionFee` (fallback manual do painel) e
+  SELLER recebe 400. As taxas usadas ficam gravadas na cotação (`participation_rate`/
   `adhesion_discount`, V58; `NULL` em cotações antigas).
 - **Round-robin de vendedores** (`seller/.../RoundRobinService`): atribui vendedor na criação da
   cotação (respeita `sellerId` explícito → self-assign → rodízio pelo menos-recente).

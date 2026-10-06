@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 
 /**
- * Taxa de adesão e desconto da adesão do tenant.
+ * Taxa de participação e desconto da adesão do tenant.
  *
  * <h3>Escopo tenant-wide, não por unidade</h3>
  * A taxa vale para todas as unidades da operadora, então a rota não tem {@code unitId} e o guarda é
@@ -25,7 +25,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants/{tenantId}/pricing-settings")
 @RequiredArgsConstructor
-@Tag(name = "Configuração de Preço", description = "Taxa de adesão e desconto da adesão por tenant")
+@Tag(name = "Configuração de Preço", description = "Taxa de participação e desconto da adesão por tenant")
 public class TenantPricingSettingsController {
 
     private final TenantPricingSettingsService settingsService;
@@ -33,7 +33,7 @@ public class TenantPricingSettingsController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
-    @Operation(summary = "Consultar as taxas de adesão do tenant",
+    @Operation(summary = "Consultar a taxa de participação e o desconto da adesão do tenant",
             description = "Sem configuração própria, devolve os defaults da plataforma com customized=false.")
     public ResponseEntity<TenantPricingSettingsResponse> get(@PathVariable UUID tenantId) {
         tenantAccessValidator.validateTenantWideAccess(tenantId);
@@ -42,7 +42,7 @@ public class TenantPricingSettingsController {
 
     @PutMapping
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
-    @Operation(summary = "Definir as taxas de adesão do tenant",
+    @Operation(summary = "Definir a taxa de participação e o desconto da adesão do tenant",
             description = "Cria ou substitui a configuração. Vale para as próximas cotações; as já emitidas "
                     + "mantêm os valores calculados na época.")
     public ResponseEntity<TenantPricingSettingsResponse> upsert(

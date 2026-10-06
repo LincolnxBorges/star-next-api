@@ -90,7 +90,7 @@ public class ConverterCotacaoTool implements AiTool {
                 quotation.getCustomer().getName(),
                 quotation.getVehicle().getPlate(),
                 quotation.getMonthlyFee(),
-                quotation.getAdesao(),
+                quotation.getAdhesionFeeDiscounted(),
                 "ChangeQuotationStatusDialog"));
     }
 

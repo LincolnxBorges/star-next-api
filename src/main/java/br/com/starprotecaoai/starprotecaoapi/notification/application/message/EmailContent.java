@@ -84,8 +84,8 @@ public final class EmailContent {
     /**
      * Descarta as linhas cujo valor não existe.
      *
-     * <p>Campo nulo é comum ({@code participationQuota} é nulável, veículo pode não ter marca/modelo
-     * resolvidos pelo FIPE) e uma linha "Participação de quota — —" no e-mail do associado é pior que
+     * <p>Campo nulo é comum (a adesão é nulável, veículo pode não ter marca/modelo
+     * resolvidos pelo FIPE) e uma linha "Adesão — —" no e-mail do associado é pior que
      * a ausência dela: parece defeito.
      */
     @SafeVarargs

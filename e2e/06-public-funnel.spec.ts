@@ -225,8 +225,9 @@ test.describe("Funil público — isolamento entre tenants", () => {
           // Campos que o PublicQuotationRequest não tem. Se um dia alguém os adicionar ao DTO sem
           // reautorizar no servidor, este teste quebra — que é o ponto.
           monthlyFee: 0.01,
-          adesao: 0.01,
-          adesaoComDesconto: 0.01,
+          adhesionFee: 0.01,
+          adhesionFeeDiscounted: 0.01,
+          participationAmount: 0.01,
           fipeValue: 1,
         },
       }
@@ -237,7 +238,7 @@ test.describe("Funil público — isolamento entre tenants", () => {
     expect(body.outcome).toBe("COTACAO");
     expect(body.quotation.status).toBe("PENDING");
     expect(Number(body.quotation.pricing.monthlyFee)).toBeGreaterThan(1);
-    expect(Number(body.quotation.pricing.adesao)).toBeGreaterThan(1);
+    expect(Number(body.quotation.pricing.participationAmount)).toBeGreaterThan(1);
     expect(Number(body.quotation.vehicle.fipeValue)).toBeGreaterThan(1);
   });
 

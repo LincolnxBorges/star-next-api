@@ -26,6 +26,7 @@ public record ConverterCotacaoResult(String status, String reason, Draft draft) 
     /**
      * Ação proposta de conversão. Os números vêm do JSON (render determinístico no front); o modelo só narra.
      * {@code confirmVia} diz ao front qual componente já existente abrir para a confirmação humana.
+     * {@code adhesionFeeDiscounted} é a adesão que será lançada na conversão; {@code null} = sem adesão.
      */
     public record Draft(
             String action,
@@ -33,7 +34,7 @@ public record ConverterCotacaoResult(String status, String reason, Draft draft) 
             String customerName,
             String vehiclePlate,
             BigDecimal monthlyFee,
-            BigDecimal adesao,
+            BigDecimal adhesionFeeDiscounted,
             String confirmVia
     ) {
     }

@@ -69,8 +69,8 @@ class EmailPreviewDump {
 
         dump("1-cotacao-aprovada", NotificationType.QUOTATION_DECISION,
                 QuotationMessages.decision("Ricardo Alves de Souza", "RKA2B47", "Honda Civic EXL 2021",
-                        QuotationStatus.APPROVED, new BigDecimal("189.90"), new BigDecimal("612.50"),
-                        new BigDecimal("490.00"), new BigDecimal("250.00"), now.plusDays(7), "Camila Andrade"));
+                        QuotationStatus.APPROVED, new BigDecimal("189.90"), new BigDecimal("490.00"),
+                        new BigDecimal("802.18"), new BigDecimal("2.00"), now.plusDays(7), "Camila Andrade"));
 
         dump("2-cotacao-rejeitada", NotificationType.QUOTATION_DECISION,
                 QuotationMessages.decision("Ricardo Alves", "RKA2B47", "Honda Civic EXL 2021",

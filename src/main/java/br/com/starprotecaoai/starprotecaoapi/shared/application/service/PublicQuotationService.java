@@ -137,7 +137,7 @@ public class PublicQuotationService {
                 vehicle.plate(), vehicle.brand(), vehicle.model(), vehicle.year(),
                 vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
                 vehicle.category(), request.usageType(),
-                pricing.monthlyFee(), pricing.participationQuota(),
+                pricing.monthlyFee(), pricing.adhesionFee(),
                 null, null,
                 request.whatsappOptIn()
         );

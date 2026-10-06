@@ -206,9 +206,10 @@ public class ContractService {
                 ),
                 new PricingSummary(
                         q.getMonthlyFee(),
-                        q.getParticipationQuota(),
-                        q.getAdesao(),
-                        q.getAdesaoComDesconto()
+                        q.getAdhesionFee(),
+                        q.getAdhesionFeeDiscounted(),
+                        q.getParticipationAmount(),
+                        q.getParticipationRate()
                 ),
                 new SellerSummary(
                         c.getSeller().getId(),

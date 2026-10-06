@@ -11,6 +11,7 @@ import br.com.starprotecaoai.starprotecaoapi.sinistro.application.dto.UpdateSini
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroStatus;
 import br.com.starprotecaoai.starprotecaoapi.sinistro.domain.enums.SinistroType;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.UsageType;
+import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -59,17 +60,21 @@ class RequestValidationTest {
     @Test
     void pricingRule_negativeValues_areRejected() {
         var negativeFee = new UpdatePricingRuleRequest(
-                null, null, null, new BigDecimal("-100"), null);
+                VehicleCategory.NORMAL, BigDecimal.ZERO, new BigDecimal("50000"), new BigDecimal("-100"), null);
         assertThat(validator.validate(negativeFee)).isNotEmpty();
 
-        var negativeQuota = new UpdatePricingRuleRequest(
-                null, null, null, null, new BigDecimal("-500"));
-        assertThat(validator.validate(negativeQuota)).isNotEmpty();
+        var negativeAdhesion = new UpdatePricingRuleRequest(
+                VehicleCategory.NORMAL, BigDecimal.ZERO, new BigDecimal("50000"), new BigDecimal("189.90"),
+                new BigDecimal("-500"));
+        assertThat(validator.validate(negativeAdhesion)).isNotEmpty();
 
-        // update parcial válido: campos null são permitidos (ignorados no service)
-        var partialValid = new UpdatePricingRuleRequest(
-                null, null, null, new BigDecimal("189.90"), null);
-        assertThat(validator.validate(partialValid)).isEmpty();
+        // PUT é substituição completa: só a adesão é opcional (nula = regra sem adesão)
+        var withoutAdhesion = new UpdatePricingRuleRequest(
+                VehicleCategory.NORMAL, BigDecimal.ZERO, new BigDecimal("50000"), new BigDecimal("189.90"), null);
+        assertThat(validator.validate(withoutAdhesion)).isEmpty();
+
+        var partial = new UpdatePricingRuleRequest(null, null, null, new BigDecimal("189.90"), null);
+        assertThat(validator.validate(partial)).isNotEmpty();
     }
 
     @Test

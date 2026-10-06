@@ -135,7 +135,7 @@ public class WhatsAppFlowCompletionService {
                 vehicle.plate(), vehicle.brand(), vehicle.model(), vehicle.year(),
                 vehicle.fipeValue(), vehicle.fipeCode(), vehicle.fuel(), vehicle.color(),
                 vehicle.category(), parseUsageType(data.tipoUso()),
-                pricing.monthlyFee(), pricing.participationQuota(),
+                pricing.monthlyFee(), pricing.adhesionFee(),
                 null,   // sellerId — round-robin
                 "Lead captado via WhatsApp Flow",
                 // Sem opt-in de WhatsApp (V55), apesar de a cotação ter sido preenchida DENTRO do

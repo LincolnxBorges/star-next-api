@@ -37,8 +37,8 @@ class ContractCreationListenerTest {
                 // Campos materializados que a v2 do módulo de notificação acrescentou para o e-mail
                 // ao associado. Este listener é síncrono e usa só quotationId/status — enriquecer um
                 // record é aditivo para quem já o lê.
-                "Honda Civic 2021", new BigDecimal("189.90"), new BigDecimal("612.50"),
-                new BigDecimal("490.00"), new BigDecimal("250.00"),
+                "Honda Civic 2021", new BigDecimal("189.90"), new BigDecimal("490.00"),
+                new BigDecimal("802.18"), new BigDecimal("2.00"),
                 OffsetDateTime.now().plusDays(7), "João Vendedor");
     }
 

@@ -186,15 +186,13 @@ public class WhatsAppFlowsExchangeService {
         data.put("categoria",          categoriaStr);
         data.put("tipo_uso",           tipoUso);
         // Valores calculados (display)
+        // Só exibição: na conclusão do Flow o servidor recalcula o preço (QuotationService.resolvePricing),
+        // então nenhum valor monetário viaja de volta como dado.
         data.put("mensalidade_display",    formatBRL(pricing.monthlyFee()));
-        data.put("adesao_display",         formatBRL(pricing.adesao()));
-        data.put("adesao_desconto_display",formatBRL(pricing.adesaoComDesconto()));
-        // Valores brutos (levados adiante para criação da cotação na Etapa 6)
-        data.put("mensalidade_raw",        pricing.monthlyFee().toPlainString());
-        data.put("participacao_raw",       pricing.participationQuota() != null
-                ? pricing.participationQuota().toPlainString() : "0");
-        data.put("adesao_raw",             pricing.adesao().toPlainString());
-        data.put("adesao_desconto_raw",    pricing.adesaoComDesconto().toPlainString());
+        data.put("adesao_desconto_display", pricing.adhesionFeeDiscounted() != null
+                ? formatBRL(pricing.adhesionFeeDiscounted()) : "Sem adesão");
+        data.put("participacao_display",   formatPercent(pricing.participationRate()) + " da FIPE (≈ "
+                + formatBRL(pricing.participationAmount()) + ")");
         data.put("error_message",          "");
 
         return FlowExchangeResponse.navigateTo(SCREEN_DADOS_PESSOAIS, data);
@@ -234,12 +232,8 @@ public class WhatsAppFlowsExchangeService {
         data.put("categoria",             request.dataAsString("categoria"));
         data.put("tipo_uso",              request.dataAsString("tipo_uso"));
         data.put("mensalidade_display",   request.dataAsString("mensalidade_display"));
-        data.put("adesao_display",        request.dataAsString("adesao_display"));
         data.put("adesao_desconto_display", request.dataAsString("adesao_desconto_display"));
-        data.put("mensalidade_raw",       request.dataAsString("mensalidade_raw"));
-        data.put("participacao_raw",      request.dataAsString("participacao_raw"));
-        data.put("adesao_raw",            request.dataAsString("adesao_raw"));
-        data.put("adesao_desconto_raw",   request.dataAsString("adesao_desconto_raw"));
+        data.put("participacao_display",  request.dataAsString("participacao_display"));
 
         return FlowExchangeResponse.navigateTo(SCREEN_RESUMO, data);
     }
@@ -270,5 +264,10 @@ public class WhatsAppFlowsExchangeService {
     private String formatBRL(BigDecimal value) {
         if (value == null) return "R$ 0,00";
         return NumberFormat.getCurrencyInstance(Locale.of("pt", "BR")).format(value);
+    }
+
+    /** {@code 2.00} → {@code "2%"}, {@code 2.50} → {@code "2,5%"}. */
+    private String formatPercent(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString().replace('.', ',') + "%";
     }
 }

@@ -61,12 +61,6 @@ moto); depois o uso comercial, que torna **especial** o carro de aplicativo, tá
 tudo isso, **normal**. É ela que define também o valor FIPE máximo aceito.
 _Avoid_: categoria (sozinha), tipo de veículo, classe
 
-> ⚠️ O código ainda usa **adesão** e **participação** com os significados trocados: o que ele chama de
-> `participationQuota` (valor fixo da regra) é a adesão abaixo, e o que chama de `adesao` (FIPE ×
-> `adhesionRate`) é a participação. O desconto (`adhesionDiscount`, `adesaoComDesconto`) hoje incide
-> sobre esse percentual da FIPE; no alvo, incide sobre a adesão fixa. Este glossário é o alvo; a correção
-> do código tem plano próprio.
-
 **Regra de preço**:
 A linha da tabela de preços de uma unidade que, para uma categoria de preço e uma faixa de valor FIPE,
 fixa a mensalidade e a adesão. Uma cotação sem regra que a cubra não tem preço.

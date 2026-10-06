@@ -83,7 +83,7 @@ class PublicQuotationServiceTest {
                 VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
                 new BigDecimal("189.90"), new BigDecimal("1000.00"),
-                new BigDecimal("850.80"), new BigDecimal("680.64"),
+                new BigDecimal("800.00"), new BigDecimal("850.80"),
                 new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
@@ -100,7 +100,7 @@ class PublicQuotationServiceTest {
         // Valores autoritativos do lookup — não do payload
         assertThat(sent.fipeValue()).isEqualByComparingTo("42540.00");
         assertThat(sent.monthlyFee()).isEqualByComparingTo("189.90");
-        assertThat(sent.participationQuota()).isEqualByComparingTo("1000.00");
+        assertThat(sent.adhesionFee()).isEqualByComparingTo("1000.00");
         assertThat(sent.category()).isEqualTo(VehicleCategory.NORMAL);
         assertThat(sent.brand()).isEqualTo("VW");
 
@@ -125,7 +125,7 @@ class PublicQuotationServiceTest {
                 VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
                 new BigDecimal("189.90"), new BigDecimal("1000.00"),
-                new BigDecimal("850.80"), new BigDecimal("680.64"),
+                new BigDecimal("800.00"), new BigDecimal("850.80"),
                 new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));

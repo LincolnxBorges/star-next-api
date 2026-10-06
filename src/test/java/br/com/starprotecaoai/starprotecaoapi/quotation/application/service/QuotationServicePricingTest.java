@@ -47,9 +47,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * O preço da cotação é decidido no servidor (decisão D4, opção A do plano de precificação): adesão
- * sempre FIPE × taxa do tenant; mensalidade e participação da regra quando existe; sem regra, só
- * gestão informa preço. Antes, o {@code create} gravava o que viesse no corpo.
+ * O preço da cotação é decidido no servidor (decisão D4, opção A do plano de precificação): participação
+ * sempre FIPE × taxa do tenant e desconto sempre do tenant; mensalidade e adesão da regra quando existe;
+ * sem regra, só gestão informa preço. Antes, o {@code create} gravava o que viesse no corpo.
  */
 @ExtendWith(MockitoExtension.class)
 class QuotationServicePricingTest {
@@ -73,8 +73,8 @@ class QuotationServicePricingTest {
     private final UUID unitId = UUID.randomUUID();
     private static final BigDecimal FIPE = new BigDecimal("40109.00");
 
-    /** Corpo com preço forjado: mensalidade R$ 1,00 e participação R$ 0,00. */
-    private static CreateQuotationRequest request(String monthlyFee, String participationQuota) {
+    /** Corpo com preço forjado: mensalidade R$ 1,00 e adesão R$ 0,00. */
+    private static CreateQuotationRequest request(String monthlyFee, String adhesionFee) {
         return new CreateQuotationRequest(
                 "Fulano", "fulano@example.com", "11999998888", null,
                 new CreateCustomerAddressRequest("01001000", "Rua A", "1", null, "Centro", "São Paulo", "SP"),
@@ -82,14 +82,17 @@ class QuotationServicePricingTest {
                 FIPE, "002120-3", "FLEX", "Prata",
                 VehicleCategory.NORMAL, UsageType.PARTICULAR,
                 monthlyFee == null ? null : new BigDecimal(monthlyFee),
-                participationQuota == null ? null : new BigDecimal(participationQuota),
+                adhesionFee == null ? null : new BigDecimal(adhesionFee),
                 null, null, null);
     }
 
-    private static PricingCalculationResult pricing(String monthlyFee, String participation) {
+    /** Adesão com 20% de desconto; participação = FIPE × 2% (802,18). */
+    private static PricingCalculationResult pricing(String monthlyFee, String adhesionFee) {
+        BigDecimal fee = adhesionFee == null ? null : new BigDecimal(adhesionFee);
         return new PricingCalculationResult(
-                new BigDecimal(monthlyFee), participation == null ? null : new BigDecimal(participation),
-                new BigDecimal("802.18"), new BigDecimal("641.74"),
+                new BigDecimal(monthlyFee), fee,
+                fee == null ? null : fee.multiply(new BigDecimal("0.80")).setScale(2),
+                new BigDecimal("802.18"),
                 new BigDecimal("2.00"), new BigDecimal("20.00"));
     }
 
@@ -116,7 +119,7 @@ class QuotationServicePricingTest {
     }
 
     @Test
-    void comRegra_mensalidadeEParticipacaoVemDaRegra_eOCorpoEIgnorado() {
+    void comRegra_mensalidadeEAdesaoVemDaRegra_eOCorpoEIgnorado() {
         stubTenantAndUnit();
         stubRestOfCreate();
         PricingRule rule = mock(PricingRule.class);
@@ -128,9 +131,9 @@ class QuotationServicePricingTest {
 
         Quotation q = savedQuotation();
         assertThat(q.getMonthlyFee()).isEqualByComparingTo("190.00");
-        assertThat(q.getParticipationQuota()).isEqualByComparingTo("1500.00");
-        assertThat(q.getAdesao()).isEqualByComparingTo("802.18");
-        assertThat(q.getAdesaoComDesconto()).isEqualByComparingTo("641.74");
+        assertThat(q.getAdhesionFee()).isEqualByComparingTo("1500.00");
+        assertThat(q.getParticipationAmount()).isEqualByComparingTo("802.18");
+        assertThat(q.getAdhesionFeeDiscounted()).isEqualByComparingTo("1200.00");
         verify(pricingRuleService, never()).calculatePricing(any(), any(BigDecimal.class), any(), any());
     }
 
@@ -145,9 +148,9 @@ class QuotationServicePricingTest {
         var response = service.create(tenantId, unitId, null, request(null, null), TrafficOrigin.manual(), true);
 
         Quotation q = savedQuotation();
-        assertThat(q.getAdhesionRate()).isEqualByComparingTo("2.00");
+        assertThat(q.getParticipationRate()).isEqualByComparingTo("2.00");
         assertThat(q.getAdhesionDiscount()).isEqualByComparingTo("20.00");
-        assertThat(response.pricing().adhesionRate()).isEqualByComparingTo("2.00");
+        assertThat(response.pricing().participationRate()).isEqualByComparingTo("2.00");
         assertThat(response.pricing().adhesionDiscount()).isEqualByComparingTo("20.00");
     }
 
@@ -178,7 +181,7 @@ class QuotationServicePricingTest {
     }
 
     @Test
-    void semRegra_gestaoInformaMensalidade_eAAdesaoAindaECalculadaPeloServidor() {
+    void semRegra_gestaoInformaMensalidadeEAdesao_eAParticipacaoAindaECalculadaPeloServidor() {
         stubTenantAndUnit();
         stubRestOfCreate();
         when(pricingRuleService.findMatchingRule(unitId, VehicleCategory.NORMAL, FIPE)).thenReturn(Optional.empty());
@@ -189,8 +192,9 @@ class QuotationServicePricingTest {
 
         Quotation q = savedQuotation();
         assertThat(q.getMonthlyFee()).isEqualByComparingTo("210.00");
-        assertThat(q.getParticipationQuota()).isEqualByComparingTo("1200.00");
-        assertThat(q.getAdesao()).isEqualByComparingTo("802.18");
+        assertThat(q.getAdhesionFee()).isEqualByComparingTo("1200.00");
+        assertThat(q.getAdhesionFeeDiscounted()).isEqualByComparingTo("960.00");
+        assertThat(q.getParticipationAmount()).isEqualByComparingTo("802.18");
     }
 
     @Test
@@ -201,11 +205,11 @@ class QuotationServicePricingTest {
             assertThat(validator.validate(request("-1.00", null)))
                     .extracting(v -> v.getPropertyPath().toString()).contains("monthlyFee");
             assertThat(validator.validate(request("190.00", "-0.01")))
-                    .extracting(v -> v.getPropertyPath().toString()).contains("participationQuota");
+                    .extracting(v -> v.getPropertyPath().toString()).contains("adhesionFee");
             // Sem regra, mensalidade nula é decisão do service (400 com mensagem), não do Bean Validation.
             assertThat(validator.validate(request(null, null)))
                     .extracting(v -> v.getPropertyPath().toString())
-                    .doesNotContain("monthlyFee", "participationQuota");
+                    .doesNotContain("monthlyFee", "adhesionFee");
         }
     }
 }

@@ -68,7 +68,7 @@ class TenantPricingSettingsIntegrationTest {
                 .rangeMin(BigDecimal.ZERO)
                 .rangeMax(new BigDecimal("50000"))
                 .monthlyFee(new BigDecimal("190.00"))
-                .participationQuota(new BigDecimal("10.00"))
+                .adhesionFee(new BigDecimal("500.00"))
                 .build();
     }
 
@@ -78,8 +78,9 @@ class TenantPricingSettingsIntegrationTest {
 
         var pricing = pricingRuleService.calculatePricing(tenantId, regra(), new BigDecimal("40109.00"));
 
-        assertThat(pricing.adesao()).isEqualByComparingTo("802.18");
-        assertThat(pricing.adesaoComDesconto()).isEqualByComparingTo("641.74");
+        assertThat(pricing.participationAmount()).isEqualByComparingTo("802.18");
+        // default sem desconto: a adesão fixa sai cheia
+        assertThat(pricing.adhesionFeeDiscounted()).isEqualByComparingTo("500.00");
     }
 
     @Test
@@ -93,8 +94,8 @@ class TenantPricingSettingsIntegrationTest {
 
         assertThat(settingsRepository.findByTenantId(tenantId).orElseThrow().getId()).isEqualTo(linha);
         var pricing = pricingRuleService.calculatePricing(tenantId, regra(), new BigDecimal("40109.00"));
-        assertThat(pricing.adesao()).isEqualByComparingTo("1403.82");
-        assertThat(pricing.adesaoComDesconto()).isEqualByComparingTo("0.00");
+        assertThat(pricing.participationAmount()).isEqualByComparingTo("1403.82");
+        assertThat(pricing.adhesionFeeDiscounted()).isEqualByComparingTo("0.00");
     }
 
     @Test
@@ -104,7 +105,7 @@ class TenantPricingSettingsIntegrationTest {
         service.upsert(tenantId, req("5.00", "0.00"));
 
         assertThat(service.get(outro).customized()).isFalse();
-        assertThat(service.ratesFor(outro).adhesionRate()).isEqualByComparingTo("2");
+        assertThat(service.ratesFor(outro).participationRate()).isEqualByComparingTo("2");
         assertThat(settingsRepository.findByTenantId(outro)).isEmpty();
     }
 
@@ -115,7 +116,7 @@ class TenantPricingSettingsIntegrationTest {
 
         var duplicata = TenantPricingSettings.builder()
                 .tenant(tenantRepository.findById(tenantId).orElseThrow())
-                .adhesionRate(new BigDecimal("4.00"))
+                .participationRate(new BigDecimal("4.00"))
                 .adhesionDiscount(new BigDecimal("0.00"))
                 .build();
 
@@ -128,7 +129,7 @@ class TenantPricingSettingsIntegrationTest {
     void osChecksDePercentualValemNoBanco() {
         var foraDaFaixa = TenantPricingSettings.builder()
                 .tenant(tenantRepository.findById(tenantId).orElseThrow())
-                .adhesionRate(new BigDecimal("2.00"))
+                .participationRate(new BigDecimal("2.00"))
                 .adhesionDiscount(new BigDecimal("100.01"))
                 .build();
 

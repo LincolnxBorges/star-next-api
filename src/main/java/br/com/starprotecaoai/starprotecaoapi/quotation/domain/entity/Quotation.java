@@ -50,21 +50,27 @@ public class Quotation extends BaseEntity {
     @Column(name = "monthly_fee", nullable = false, precision = 10, scale = 2)
     private BigDecimal monthlyFee;
 
-    @Column(name = "participation_quota", precision = 10, scale = 2)
-    private BigDecimal participationQuota;
+    /** Adesão cheia (valor fixo da regra ou do preço manual). {@code null} = cotação sem adesão. */
+    @Column(name = "adhesion_fee", precision = 10, scale = 2)
+    private BigDecimal adhesionFee;
 
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal adesao;
+    /**
+     * Adesão com o desconto do tenant — o que se cobra na entrada (lançamento {@code ADESAO}).
+     * {@code null} junto com {@code adhesionFee}. Antes da V59 guardava FIPE x taxa x (1 - desconto).
+     */
+    @Column(name = "adhesion_fee_discounted", precision = 10, scale = 2)
+    private BigDecimal adhesionFeeDiscounted;
 
-    @Column(name = "adesao_com_desconto", nullable = false, precision = 10, scale = 2)
-    private BigDecimal adesaoComDesconto;
+    /** Participação estimada: FIPE da cotação x {@code participationRate}. Paga no sinistro, sem desconto. */
+    @Column(name = "participation_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal participationAmount;
 
     @Column(name = "fipe_value", nullable = false, precision = 12, scale = 2)
     private BigDecimal fipeValue;
 
-    /** Taxa de adesão (% da FIPE) usada no cálculo. {@code null} em cotações anteriores à V58. */
-    @Column(name = "adhesion_rate", precision = 5, scale = 2)
-    private BigDecimal adhesionRate;
+    /** Taxa de participação (% da FIPE) usada no cálculo. {@code null} em cotações anteriores à V58. */
+    @Column(name = "participation_rate", precision = 5, scale = 2)
+    private BigDecimal participationRate;
 
     /** Desconto (%) sobre a adesão usado no cálculo. {@code null} em cotações anteriores à V58. */
     @Column(name = "adhesion_discount", precision = 5, scale = 2)

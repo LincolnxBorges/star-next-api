@@ -49,7 +49,7 @@ class WhatsAppFlowCompletionPricingTest {
         // payload com valores ADULTERADOS pelo cliente
         String responseJson = """
                 {"flow_token":"tok","nome":"João","placa":"ABC1234","categoria":"NORMAL","tipo_uso":"PARTICULAR",
-                 "fipe_value":"1.00","mensalidade_raw":"0.01","adesao_raw":"0.01"}""";
+                 "fipe_value":"1.00","mensalidade_raw":"0.01","adesao_desconto_display":"R$ 0,01"}""";
 
         when(sessionService.claimForCompletion(eq("tok"), eq(unitId), any())).thenReturn(true);
 
@@ -57,7 +57,7 @@ class WhatsAppFlowCompletionPricingTest {
         VehicleResponse vehicle = new VehicleResponse("ABC1234", "Fiat", "Uno", "2020",
                 new BigDecimal("50000.00"), "001", "Flex", "Prata", VehicleCategory.NORMAL, UsageType.PARTICULAR);
         PricingCalculationResult pricing = new PricingCalculationResult(
-                new BigDecimal("189.90"), new BigDecimal("5000"), new BigDecimal("1000"), new BigDecimal("800"),
+                new BigDecimal("189.90"), new BigDecimal("500.00"), new BigDecimal("400.00"), new BigDecimal("1000.00"),
                 new BigDecimal("2.00"), new BigDecimal("20.00"));
         when(vehicleLookupService.lookup(eq(tenantId), eq(unitId), any()))
                 .thenReturn(VehicleLookupResponse.success(vehicle, pricing));
@@ -79,6 +79,7 @@ class WhatsAppFlowCompletionPricingTest {
         // usa os valores do servidor, não os 1.00 / 0.01 forjados
         assertThat(req.fipeValue()).isEqualByComparingTo("50000.00");
         assertThat(req.monthlyFee()).isEqualByComparingTo("189.90");
+        assertThat(req.adhesionFee()).isEqualByComparingTo("500.00");
         verify(vehicleLookupService).lookup(eq(tenantId), eq(unitId), any());
         // Cotação vinda do Flow é carimbada na entrada, não pelo payload do Flow.
         assertThat(originCaptor.getValue().source()).isEqualTo(

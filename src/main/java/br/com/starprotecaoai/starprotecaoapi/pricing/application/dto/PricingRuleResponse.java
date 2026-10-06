@@ -12,7 +12,7 @@ public record PricingRuleResponse(
         BigDecimal rangeMin,
         BigDecimal rangeMax,
         BigDecimal monthlyFee,
-        BigDecimal participationQuota,
+        BigDecimal adhesionFee,
         boolean active,
         OffsetDateTime createdAt
 ) {}

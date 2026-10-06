@@ -23,8 +23,8 @@ public final class QuotationMessages {
      */
     public static NotificationContent decision(String customerName, String vehiclePlate,
                                                String vehicleDescription, QuotationStatus newStatus,
-                                               BigDecimal monthlyFee, BigDecimal adesao,
-                                               BigDecimal adesaoComDesconto, BigDecimal participationQuota,
+                                               BigDecimal monthlyFee, BigDecimal adhesionFeeDiscounted,
+                                               BigDecimal participationAmount, BigDecimal participationRate,
                                                OffsetDateTime expiresAt, String sellerName) {
         boolean approved = newStatus == QuotationStatus.APPROVED;
         String firstName = firstName(customerName);
@@ -41,27 +41,43 @@ public final class QuotationMessages {
         vars.put("intro", intro(approved, vehicle));
 
         if (approved) {
-            // adesaoComDesconto é o que ele paga de fato; adesao é o valor cheio. Mostrar o cheio
-            // ao lado do com desconto viraria comparação de preço no e-mail — é o vendedor quem
-            // conduz isso. Aqui vai só o que será cobrado.
+            // A adesão com desconto é o que ele paga de fato; mostrar o valor cheio ao lado viraria
+            // comparação de preço no e-mail — é o vendedor quem conduz isso. Aqui vai só o que será
+            // cobrado. Sem adesão, a linha e o destaque somem (rows descarta valor nulo).
             vars.put("rows", EmailContent.rows(
-                    EmailContent.row("Adesão", EmailContent.money(adesaoComDesconto)),
+                    EmailContent.row("Adesão", EmailContent.money(adhesionFeeDiscounted)),
                     EmailContent.row("Mensalidade", EmailContent.money(monthlyFee), "/mês"),
-                    EmailContent.row("Participação de quota", EmailContent.money(participationQuota)),
-                    EmailContent.highlight("Para começar hoje", EmailContent.money(adesaoComDesconto))));
+                    EmailContent.row("Participação em caso de sinistro",
+                            participation(participationAmount, participationRate)),
+                    EmailContent.highlight("Para começar hoje", EmailContent.money(adhesionFeeDiscounted))));
             vars.put("ctaLabel", "Falar com a minha unidade");
         }
 
         vars.put("footnote", footnote(approved, expiresAt, sellerName));
 
         String body = approved
-                ? "Sua cotação foi aprovada. Adesão " + EmailContent.money(adesaoComDesconto)
-                        + " e mensalidade " + EmailContent.money(monthlyFee) + "."
+                ? (adhesionFeeDiscounted != null
+                        ? "Sua cotação foi aprovada. Adesão " + EmailContent.money(adhesionFeeDiscounted)
+                                + " e mensalidade " + EmailContent.money(monthlyFee) + "."
+                        : "Sua cotação foi aprovada. Mensalidade " + EmailContent.money(monthlyFee) + ".")
                 : "Não foi possível seguir com a sua cotação neste momento. Fale com a sua unidade.";
         vars.put("statusMessage", body);
 
         return new NotificationContent(
                 approved ? "Sua cotação foi aprovada" : "Atualização sobre a sua cotação", body, vars);
+    }
+
+    /**
+     * {@code "2% da FIPE (≈ R$ 802,18)"}. O valor é estimativa: a participação é cobrada sobre a FIPE da
+     * data do sinistro, não da cotação. Sem taxa (cotação anterior à V58), só o valor.
+     */
+    private static String participation(BigDecimal amount, BigDecimal rate) {
+        String money = EmailContent.money(amount);
+        if (money == null || rate == null) {
+            return money;
+        }
+        String percent = rate.stripTrailingZeros().toPlainString().replace('.', ',');
+        return percent + "% da FIPE (≈ " + money + ")";
     }
 
     private static String intro(boolean approved, String vehicle) {
