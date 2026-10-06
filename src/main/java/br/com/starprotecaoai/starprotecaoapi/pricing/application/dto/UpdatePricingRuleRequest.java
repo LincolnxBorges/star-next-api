@@ -11,5 +11,5 @@ public record UpdatePricingRuleRequest(
         @PositiveOrZero BigDecimal rangeMin,
         @PositiveOrZero BigDecimal rangeMax,
         @PositiveOrZero BigDecimal monthlyFee,
-        @PositiveOrZero BigDecimal participationQuota
+        @PositiveOrZero BigDecimal adhesionFee
 ) {}

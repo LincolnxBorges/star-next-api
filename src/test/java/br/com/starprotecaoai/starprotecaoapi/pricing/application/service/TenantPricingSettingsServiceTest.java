@@ -2,7 +2,7 @@ package br.com.starprotecaoai.starprotecaoapi.pricing.application.service;
 
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
-import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.AdhesionRates;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.TenantPricingRates;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.TenantPricingSettingsRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.TenantPricingSettings;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.TenantPricingSettingsRepository;
@@ -36,7 +36,7 @@ class TenantPricingSettingsServiceTest {
 
     private static TenantPricingSettings settings(String rate, String discount) {
         return TenantPricingSettings.builder()
-                .adhesionRate(new BigDecimal(rate))
+                .participationRate(new BigDecimal(rate))
                 .adhesionDiscount(new BigDecimal(discount))
                 .build();
     }
@@ -49,9 +49,9 @@ class TenantPricingSettingsServiceTest {
     void ratesFor_semConfiguracao_devolveOsDefaults() {
         when(settingsRepository.findByTenantId(tenantId)).thenReturn(Optional.empty());
 
-        AdhesionRates rates = service.ratesFor(tenantId);
+        TenantPricingRates rates = service.ratesFor(tenantId);
 
-        assertThat(rates.adhesionRate()).isEqualByComparingTo(PricingDefaults.ADHESION_RATE);
+        assertThat(rates.participationRate()).isEqualByComparingTo(PricingDefaults.PARTICIPATION_RATE);
         assertThat(rates.adhesionDiscount()).isEqualByComparingTo(PricingDefaults.ADHESION_DISCOUNT);
         assertThat(rates.customized()).isFalse();
     }
@@ -60,9 +60,9 @@ class TenantPricingSettingsServiceTest {
     void ratesFor_comConfiguracao_devolveAsTaxasDoTenant() {
         when(settingsRepository.findByTenantId(tenantId)).thenReturn(Optional.of(settings("3.50", "10.00")));
 
-        AdhesionRates rates = service.ratesFor(tenantId);
+        TenantPricingRates rates = service.ratesFor(tenantId);
 
-        assertThat(rates.adhesionRate()).isEqualByComparingTo("3.50");
+        assertThat(rates.participationRate()).isEqualByComparingTo("3.50");
         assertThat(rates.adhesionDiscount()).isEqualByComparingTo("10.00");
         assertThat(rates.customized()).isTrue();
     }
@@ -74,7 +74,7 @@ class TenantPricingSettingsServiceTest {
         var response = service.get(tenantId);
 
         assertThat(response.customized()).isFalse();
-        assertThat(response.adhesionRate()).isEqualByComparingTo("2");
+        assertThat(response.participationRate()).isEqualByComparingTo("2");
         assertThat(response.updatedAt()).isNull();
     }
 
@@ -90,7 +90,7 @@ class TenantPricingSettingsServiceTest {
         ArgumentCaptor<TenantPricingSettings> saved = ArgumentCaptor.forClass(TenantPricingSettings.class);
         verify(settingsRepository).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getTenant()).isSameAs(tenant);
-        assertThat(response.adhesionRate()).isEqualByComparingTo("3.00");
+        assertThat(response.participationRate()).isEqualByComparingTo("3.00");
         assertThat(response.adhesionDiscount()).isEqualByComparingTo("100.00");
         assertThat(response.customized()).isTrue();
     }
@@ -103,7 +103,7 @@ class TenantPricingSettingsServiceTest {
 
         service.upsert(tenantId, request("2.50", "15.00"));
 
-        assertThat(existing.getAdhesionRate()).isEqualByComparingTo("2.50");
+        assertThat(existing.getParticipationRate()).isEqualByComparingTo("2.50");
         assertThat(existing.getAdhesionDiscount()).isEqualByComparingTo("15.00");
         verifyNoInteractions(tenantRepository);
     }

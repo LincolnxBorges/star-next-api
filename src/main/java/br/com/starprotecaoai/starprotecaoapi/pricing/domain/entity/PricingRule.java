@@ -38,8 +38,9 @@ public class PricingRule extends BaseEntity {
     @Column(name = "monthly_fee", nullable = false, precision = 10, scale = 2)
     private BigDecimal monthlyFee;
 
-    @Column(name = "participation_quota", precision = 10, scale = 2)
-    private BigDecimal participationQuota;
+    /** Adesão: valor fixo cobrado uma vez na entrada. Nulo = regra sem adesão. */
+    @Column(name = "adhesion_fee", precision = 10, scale = 2)
+    private BigDecimal adhesionFee;
 
     @Column(name = "is_active", nullable = false)
     @Builder.Default

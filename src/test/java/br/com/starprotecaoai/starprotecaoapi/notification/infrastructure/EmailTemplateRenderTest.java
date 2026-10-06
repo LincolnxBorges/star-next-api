@@ -94,8 +94,8 @@ class EmailTemplateRenderTest {
 
     private NotificationContent approvedQuotation() {
         return QuotationMessages.decision("Ricardo Alves de Souza", "RKA2B47", "Honda Civic EXL 2021",
-                QuotationStatus.APPROVED, new BigDecimal("189.90"), new BigDecimal("612.50"),
-                new BigDecimal("490.00"), new BigDecimal("250.00"),
+                QuotationStatus.APPROVED, new BigDecimal("189.90"), new BigDecimal("490.00"),
+                new BigDecimal("802.18"), new BigDecimal("2.00"),
                 OffsetDateTime.parse("2026-08-05T12:00:00-03:00"), "Camila Andrade");
     }
 
@@ -155,9 +155,9 @@ class EmailTemplateRenderTest {
                 .contains("Boa notícia, Ricardo!")                 // primeiro nome, não o nome completo
                 .contains("Honda Civic EXL 2021")
                 .contains("Placa RKA2B47")
-                .contains("Adesão").contains("R$ 490,00")          // adesaoComDesconto, o que ele paga
+                .contains("Adesão").contains("R$ 490,00")          // adhesionFeeDiscounted, o que ele paga
                 .contains("Mensalidade").contains("R$ 189,90").contains("/mês")
-                .contains("Participação de quota").contains("R$ 250,00")
+                .contains("Participação em caso de sinistro").contains("2% da FIPE (≈ R$ 802,18)")
                 .contains("Para começar hoje")
                 .contains("Cotação válida até 05/08/2026")
                 .contains("Fale com seu consultor Camila Andrade");
@@ -175,16 +175,21 @@ class EmailTemplateRenderTest {
         assertThat(html).contains("COTAÇÃO NÃO APROVADA").contains("alternativas");
     }
 
-    /** Campo nulo some: "Participação de quota — —" no e-mail do associado parece defeito. */
+    /**
+     * Cotação sem adesão: a linha e o destaque "Para começar hoje" somem — "Adesão — —" no e-mail do
+     * associado parece defeito — e o texto curto (WhatsApp) fala só da mensalidade.
+     */
     @Test
     void rowsWithoutAValueAreOmittedEntirely() {
         NotificationContent content = QuotationMessages.decision("Ricardo", "RKA2B47", "Honda Civic",
-                QuotationStatus.APPROVED, new BigDecimal("189.90"), new BigDecimal("612.50"),
-                new BigDecimal("490.00"), null, null, null);
+                QuotationStatus.APPROVED, new BigDecimal("189.90"), null,
+                new BigDecimal("802.18"), new BigDecimal("2.00"), null, null);
 
         String html = render(NotificationType.QUOTATION_DECISION, content, context());
 
-        assertThat(html).doesNotContain("Participação de quota");
+        assertThat(html).doesNotContain("Adesão").doesNotContain("Para começar hoje");
+        assertThat(html).contains("2% da FIPE (≈ R$ 802,18)");
+        assertThat(content.body()).isEqualTo("Sua cotação foi aprovada. Mensalidade R$ 189,90.");
         assertThat(html).contains("Mensalidade");
         // Sem expiresAt nem vendedor, o rodapé fino cai para o convite genérico.
         assertThat(html).contains("Fale com a sua unidade");

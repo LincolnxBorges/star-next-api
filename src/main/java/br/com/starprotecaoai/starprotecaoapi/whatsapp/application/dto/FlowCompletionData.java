@@ -30,11 +30,7 @@ public record FlowCompletionData(
         @JsonProperty("fipe_value")       String fipeValue,
         @JsonProperty("fipe_codigo")      String fipeCodigo,
         String categoria,
-        @JsonProperty("tipo_uso")         String tipoUso,
+        @JsonProperty("tipo_uso")         String tipoUso
 
-        // Valores calculados (TELA_VEICULO → pricing)
-        @JsonProperty("mensalidade_raw")      String mensalidadeRaw,
-        @JsonProperty("participacao_raw")     String participacaoRaw,
-        @JsonProperty("adesao_raw")           String adesaoRaw,
-        @JsonProperty("adesao_desconto_raw")  String adesaoDescontoRaw
+        // Sem valores de preço: o servidor recalcula na criação da cotação (QuotationService.resolvePricing).
 ) {}

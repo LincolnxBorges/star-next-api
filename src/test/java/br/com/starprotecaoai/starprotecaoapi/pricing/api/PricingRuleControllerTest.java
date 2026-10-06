@@ -46,14 +46,14 @@ class PricingRuleControllerTest {
                 .build();
     }
 
-    private static String corpo(String participationQuota) {
+    private static String corpo(String adhesionFee) {
         return """
-                {"category":"NORMAL","rangeMin":0,"rangeMax":50000,"monthlyFee":190.00,"participationQuota":%s}
-                """.formatted(participationQuota);
+                {"category":"NORMAL","rangeMin":0,"rangeMax":50000,"monthlyFee":190.00,"adhesionFee":%s}
+                """.formatted(adhesionFee);
     }
 
     @Test
-    void criarComParticipacaoNegativaRetorna400() throws Exception {
+    void criarComAdesaoNegativaRetorna400() throws Exception {
         mockMvc.perform(post(basePath).contentType(MediaType.APPLICATION_JSON).content(corpo("-1")))
                 .andExpect(status().isBadRequest());
 
@@ -61,7 +61,7 @@ class PricingRuleControllerTest {
     }
 
     @Test
-    void criarSemParticipacaoRetorna201() throws Exception {
+    void criarSemAdesaoRetorna201() throws Exception {
         when(pricingRuleService.create(any(), any(), any())).thenReturn(new PricingRuleResponse(
                 UUID.randomUUID(), VehicleCategory.NORMAL, BigDecimal.ZERO, new BigDecimal("50000"),
                 new BigDecimal("190.00"), null, true, OffsetDateTime.now()));

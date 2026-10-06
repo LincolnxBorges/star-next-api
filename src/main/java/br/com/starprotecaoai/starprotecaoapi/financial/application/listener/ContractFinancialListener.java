@@ -27,7 +27,8 @@ import java.time.OffsetDateTime;
  * <p>Os valores vêm da cotação vinculada ({@code Contract} não tem campos monetários). MVP: só a 1ª
  * mensalidade; a recorrência mensal fica para um job de faturamento futuro. Comissão não é gerada
  * (sem regra de comissão definida). As datas de vencimento são premissa de negócio — ponto de extensão
- * futuro por tenant, como as taxas de adesão já são ({@code TenantPricingSettings}).
+ * futuro por tenant, como a taxa de participação e o desconto da adesão já são
+ * ({@code TenantPricingSettings}). A participação não gera receita aqui: o associado a paga no sinistro.
  */
 @Component
 @RequiredArgsConstructor
@@ -43,13 +44,16 @@ public class ContractFinancialListener {
         Quotation quotation = contract.getQuotation();
         OffsetDateTime startedAt = contract.getStartedAt();
 
-        // Adesão: cobrada na abertura (valor com desconto efetivamente praticado).
-        financialEntryRepository.save(baseEntry(contract)
-                .type(FinancialEntryType.ADESAO)
-                .amount(quotation.getAdesaoComDesconto())
-                .dueDate(startedAt)
-                .description("Adesão do contrato " + contract.getContractNumber())
-                .build());
+        // Adesão: cobrada na abertura (valor com desconto efetivamente praticado). Cotação sem adesão
+        // não lança nada — não há o que receber. Desconto 100% lança R$ 0,00: a adesão existe.
+        if (quotation.getAdhesionFeeDiscounted() != null) {
+            financialEntryRepository.save(baseEntry(contract)
+                    .type(FinancialEntryType.ADESAO)
+                    .amount(quotation.getAdhesionFeeDiscounted())
+                    .dueDate(startedAt)
+                    .description("Adesão do contrato " + contract.getContractNumber())
+                    .build());
+        }
 
         // 1ª mensalidade: vence um mês após o início do contrato.
         financialEntryRepository.save(baseEntry(contract)

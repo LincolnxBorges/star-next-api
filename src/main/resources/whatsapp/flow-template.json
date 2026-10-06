@@ -150,12 +150,8 @@
         "categoria":               { "type": "string", "__example__": "NORMAL" },
         "tipo_uso":                { "type": "string", "__example__": "PARTICULAR" },
         "mensalidade_display":     { "type": "string", "__example__": "R$ 189,90" },
-        "adesao_display":          { "type": "string", "__example__": "R$ 950,00" },
-        "adesao_desconto_display": { "type": "string", "__example__": "R$ 760,00" },
-        "mensalidade_raw":         { "type": "string", "__example__": "189.90" },
-        "participacao_raw":        { "type": "string", "__example__": "0" },
-        "adesao_raw":              { "type": "string", "__example__": "950.00" },
-        "adesao_desconto_raw":     { "type": "string", "__example__": "760.00" },
+        "adesao_desconto_display": { "type": "string", "__example__": "R$ 400,00" },
+        "participacao_display":    { "type": "string", "__example__": "2% da FIPE (≈ R$ 1.360,00)" },
         "error_message":           { "type": "string", "__example__": "" }
       },
       "layout": {
@@ -169,6 +165,10 @@
           {
             "type": "TextBody",
             "text": "Mensalidade: ${data.mensalidade_display}   |   Adesão: ${data.adesao_desconto_display}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Participação em caso de sinistro: ${data.participacao_display}"
           },
           {
             "type": "TextBody",
@@ -228,12 +228,8 @@
                     "categoria":               "${data.categoria}",
                     "tipo_uso":                "${data.tipo_uso}",
                     "mensalidade_display":     "${data.mensalidade_display}",
-                    "adesao_display":          "${data.adesao_display}",
                     "adesao_desconto_display": "${data.adesao_desconto_display}",
-                    "mensalidade_raw":         "${data.mensalidade_raw}",
-                    "participacao_raw":        "${data.participacao_raw}",
-                    "adesao_raw":              "${data.adesao_raw}",
-                    "adesao_desconto_raw":     "${data.adesao_desconto_raw}"
+                    "participacao_display":    "${data.participacao_display}"
                   }
                 }
               }
@@ -262,12 +258,8 @@
         "categoria":               { "type": "string", "__example__": "NORMAL" },
         "tipo_uso":                { "type": "string", "__example__": "PARTICULAR" },
         "mensalidade_display":     { "type": "string", "__example__": "R$ 189,90" },
-        "adesao_display":          { "type": "string", "__example__": "R$ 950,00" },
-        "adesao_desconto_display": { "type": "string", "__example__": "R$ 760,00" },
-        "mensalidade_raw":         { "type": "string", "__example__": "189.90" },
-        "participacao_raw":        { "type": "string", "__example__": "0" },
-        "adesao_raw":              { "type": "string", "__example__": "950.00" },
-        "adesao_desconto_raw":     { "type": "string", "__example__": "760.00" }
+        "adesao_desconto_display": { "type": "string", "__example__": "R$ 400,00" },
+        "participacao_display":    { "type": "string", "__example__": "2% da FIPE (≈ R$ 1.360,00)" }
       },
       "layout": {
         "type": "SingleColumnLayout",
@@ -277,7 +269,8 @@
           { "type": "TextBody", "text": "Veículo: ${data.marca} ${data.modelo} ${data.ano}" },
           { "type": "TextBody", "text": "Placa: ${data.placa}  |  FIPE: ${data.fipe_valor_display}" },
           { "type": "TextBody", "text": "Mensalidade: ${data.mensalidade_display}" },
-          { "type": "TextBody", "text": "Adesão com desconto: ${data.adesao_desconto_display}" },
+          { "type": "TextBody", "text": "Adesão: ${data.adesao_desconto_display}" },
+          { "type": "TextBody", "text": "Participação em caso de sinistro: ${data.participacao_display}" },
           { "type": "TextBody", "text": "E-mail: ${data.email}  |  Telefone: ${data.telefone}" },
           {
             "type": "Form",
@@ -300,11 +293,7 @@
                     "fipe_value":          "${data.fipe_value}",
                     "fipe_codigo":         "${data.fipe_codigo}",
                     "categoria":           "${data.categoria}",
-                    "tipo_uso":            "${data.tipo_uso}",
-                    "mensalidade_raw":     "${data.mensalidade_raw}",
-                    "participacao_raw":    "${data.participacao_raw}",
-                    "adesao_raw":          "${data.adesao_raw}",
-                    "adesao_desconto_raw": "${data.adesao_desconto_raw}"
+                    "tipo_uso":            "${data.tipo_uso}"
                   }
                 }
               }

@@ -220,8 +220,8 @@ class FinancialAggregationIntegrationTest {
         Quotation quotation = quotationRepository.save(Quotation.builder()
                 .tenant(tenant).unit(unit).customer(customer).vehicle(vehicle).seller(seller)
                 .status(QuotationStatus.CONVERTED)
-                .monthlyFee(new BigDecimal("189.90")).adesao(new BigDecimal("200.00"))
-                .adesaoComDesconto(new BigDecimal("160.00")).fipeValue(new BigDecimal("50000.00"))
+                .monthlyFee(new BigDecimal("189.90")).participationAmount(new BigDecimal("200.00"))
+                .adhesionFeeDiscounted(new BigDecimal("160.00")).fipeValue(new BigDecimal("50000.00"))
                 .expiresAt(OffsetDateTime.now().plusDays(7)).build());
         return contractRepository.save(Contract.builder()
                 .tenant(tenant).unit(unit).quotation(quotation).customer(customer)

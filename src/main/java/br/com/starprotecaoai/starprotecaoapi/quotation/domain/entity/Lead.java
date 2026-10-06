@@ -16,7 +16,7 @@ import java.math.BigDecimal;
  * Contato capturado na landing quando o veículo <b>não pôde ser cotado</b>.
  *
  * <h2>Por que uma entidade nova e não uma {@code Quotation}</h2>
- * Em {@link Quotation}, {@code monthlyFee}, {@code adesao}, {@code adesaoComDesconto} e
+ * Em {@link Quotation}, {@code monthlyFee}, {@code participationAmount} e
  * {@code fipeValue} são todos {@code nullable = false} — <b>um lead sem preço não cabe numa cotação</b>.
  * As alternativas foram descartadas no design: tornar o pricing nulável mexe numa entidade que
  * contrato, financeiro e dashboard consomem; gravar zeros envenena dashboard e financeiro.

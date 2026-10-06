@@ -60,7 +60,7 @@ class TenantPricingSettingsControllerTest {
 
     private static String corpo(String rate, String discount) {
         return """
-                {"adhesionRate":%s,"adhesionDiscount":%s}
+                {"participationRate":%s,"adhesionDiscount":%s}
                 """.formatted(rate, discount);
     }
 
@@ -70,8 +70,8 @@ class TenantPricingSettingsControllerTest {
 
         mockMvc.perform(get(basePath))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.adhesionRate").value(2.00))
-                .andExpect(jsonPath("$.adhesionDiscount").value(20.00))
+                .andExpect(jsonPath("$.participationRate").value(2.00))
+                .andExpect(jsonPath("$.adhesionDiscount").value(0.00))
                 .andExpect(jsonPath("$.customized").value(false));
     }
 
@@ -94,13 +94,13 @@ class TenantPricingSettingsControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"adhesionRate\":-1,\"adhesionDiscount\":20}",
-            "{\"adhesionRate\":100.01,\"adhesionDiscount\":20}",
-            "{\"adhesionRate\":2.005,\"adhesionDiscount\":20}",
-            "{\"adhesionRate\":2,\"adhesionDiscount\":-0.01}",
-            "{\"adhesionRate\":2,\"adhesionDiscount\":101}",
+            "{\"participationRate\":-1,\"adhesionDiscount\":20}",
+            "{\"participationRate\":100.01,\"adhesionDiscount\":20}",
+            "{\"participationRate\":2.005,\"adhesionDiscount\":20}",
+            "{\"participationRate\":2,\"adhesionDiscount\":-0.01}",
+            "{\"participationRate\":2,\"adhesionDiscount\":101}",
             "{\"adhesionDiscount\":20}",
-            "{\"adhesionRate\":2}"
+            "{\"participationRate\":2}"
     })
     void corpoInvalidoRetorna400ENaoChegaAoService(String corpo) throws Exception {
         mockMvc.perform(put(basePath).contentType(MediaType.APPLICATION_JSON).content(corpo))

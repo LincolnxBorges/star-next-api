@@ -4,7 +4,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Tenant;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.entity.Unit;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.TenantRepository;
 import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepository;
-import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.AdhesionRates;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.TenantPricingRates;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.CreatePricingRuleRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
@@ -29,8 +29,8 @@ import static org.mockito.Mockito.*;
 /**
  * Faixas de pricing: sobreposição é rejeitada com 400 no create/update, e findMatchingRule é resiliente
  * a faixas ativas ambíguas (dado legado) — pega a primeira em vez de estourar 500 na cotação.
- * calculatePricing: mensalidade e participação saem da regra; adesão = FIPE × taxa, com desconto por
- * cima, ambas arredondadas em 2 casas HALF_UP.
+ * calculatePricing: mensalidade e adesão saem da regra, com o desconto do tenant sobre a adesão;
+ * participação = FIPE × taxa, sem desconto; arredondamento em 2 casas HALF_UP.
  */
 @ExtendWith(MockitoExtension.class)
 class PricingRuleServiceTest {
@@ -93,89 +93,103 @@ class PricingRuleServiceTest {
         assertThat(match).contains(first);
     }
 
-    private PricingRule rule(String monthlyFee, String participationQuota) {
+    private PricingRule rule(String monthlyFee, String adhesionFee) {
         return PricingRule.builder()
                 .category(VehicleCategory.NORMAL)
                 .rangeMin(BigDecimal.ZERO)
                 .rangeMax(new BigDecimal("50000"))
                 .monthlyFee(new BigDecimal(monthlyFee))
-                .participationQuota(participationQuota == null ? null : new BigDecimal(participationQuota))
+                .adhesionFee(adhesionFee == null ? null : new BigDecimal(adhesionFee))
                 .build();
     }
 
-    private void stubDefaultRates() {
-        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
-                PricingDefaults.ADHESION_RATE, PricingDefaults.ADHESION_DISCOUNT, false));
+    private void stubRates(String participationRate, String adhesionDiscount) {
+        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new TenantPricingRates(
+                new BigDecimal(participationRate), new BigDecimal(adhesionDiscount), true));
     }
 
     @Test
-    void calculatePricing_adesaoIsFipeTimesRate_andDiscountAppliesOnTop() {
-        stubDefaultRates();
+    void calculatePricing_discountAppliesOnFixedAdhesion_participationIsFipeTimesRate() {
+        stubRates("2.00", "20.00");
 
         PricingCalculationResult result = service.calculatePricing(
-                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+                tenantId, rule("190.00", "500.00"), new BigDecimal("40109.00"));
 
         assertThat(result.monthlyFee()).isEqualByComparingTo("190.00");
-        assertThat(result.participationQuota()).isEqualByComparingTo("10.00");
-        assertThat(result.adesao()).isEqualByComparingTo("802.18");
-        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("641.74");
+        assertThat(result.adhesionFee()).isEqualByComparingTo("500.00");
+        // 500 × 0.8 — o desconto incide sobre a adesão fixa, não sobre a FIPE
+        assertThat(result.adhesionFeeDiscounted()).isEqualByComparingTo("400.00");
+        // 40109 × 2% = 802.18 — sem desconto
+        assertThat(result.participationAmount()).isEqualByComparingTo("802.18");
     }
 
     @Test
-    void calculatePricing_roundsAdesaoHalfUp() {
-        stubDefaultRates();
+    void calculatePricing_roundsHalfUp() {
+        stubRates("2.00", "15.00");
 
-        // 40109.25 × 2% = 802.185 → 802.19; × 0.8 = 641.752 → 641.75
+        // participação: 40109.25 × 2% = 802.185 → 802.19; adesão: 333.33 × 0.85 = 283.3305 → 283.33
         PricingCalculationResult result = service.calculatePricing(
-                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.25"));
+                tenantId, rule("190.00", "333.33"), new BigDecimal("40109.25"));
 
-        assertThat(result.adesao()).isEqualByComparingTo("802.19");
-        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("641.75");
-        assertThat(result.adesao().scale()).isEqualTo(2);
-        assertThat(result.adesaoComDesconto().scale()).isEqualTo(2);
+        assertThat(result.participationAmount()).isEqualByComparingTo("802.19");
+        assertThat(result.adhesionFeeDiscounted()).isEqualByComparingTo("283.33");
+        assertThat(result.participationAmount().scale()).isEqualTo(2);
+        assertThat(result.adhesionFeeDiscounted().scale()).isEqualTo(2);
     }
 
     @Test
-    void calculatePricing_nullParticipationQuotaPropagatesNull() {
-        stubDefaultRates();
+    void calculatePricing_ruleWithoutAdhesion_hasNoDiscountedAdhesionButStillHasParticipation() {
+        stubRates("2.00", "20.00");
 
         PricingCalculationResult result = service.calculatePricing(
                 tenantId, rule("190.00", null), new BigDecimal("40109.00"));
 
-        assertThat(result.participationQuota()).isNull();
+        assertThat(result.adhesionFee()).isNull();
+        assertThat(result.adhesionFeeDiscounted()).isNull();
+        assertThat(result.participationAmount()).isEqualByComparingTo("802.18");
     }
 
     @Test
     void calculatePricing_usesTheTenantRates() {
-        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
-                new BigDecimal("3.50"), new BigDecimal("10.00"), true));
+        stubRates("3.50", "10.00");
 
-        // 40109.00 × 3.5% = 1403.815 → 1403.82; × 0.9 = 1263.438 → 1263.44
+        // participação: 40109.00 × 3.5% = 1403.815 → 1403.82; adesão: 500 × 0.9 = 450.00
         PricingCalculationResult result = service.calculatePricing(
-                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+                tenantId, rule("190.00", "500.00"), new BigDecimal("40109.00"));
 
-        assertThat(result.adesao()).isEqualByComparingTo("1403.82");
-        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("1263.44");
+        assertThat(result.participationAmount()).isEqualByComparingTo("1403.82");
+        assertThat(result.adhesionFeeDiscounted()).isEqualByComparingTo("450.00");
         // as taxas usadas vão junto, para o snapshot na cotação (V58)
-        assertThat(result.adhesionRate()).isEqualByComparingTo("3.50");
+        assertThat(result.participationRate()).isEqualByComparingTo("3.50");
         assertThat(result.adhesionDiscount()).isEqualByComparingTo("10.00");
     }
 
     @Test
-    void calculatePricing_fullDiscountZeroesAdesaoComDesconto() {
-        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new AdhesionRates(
-                new BigDecimal("2.00"), new BigDecimal("100.00"), true));
+    void calculatePricing_fullDiscountZeroesTheAdhesion_notTheParticipation() {
+        stubRates("2.00", "100.00");
 
         PricingCalculationResult result = service.calculatePricing(
-                tenantId, rule("190.00", "10.00"), new BigDecimal("40109.00"));
+                tenantId, rule("190.00", "500.00"), new BigDecimal("40109.00"));
 
-        assertThat(result.adesao()).isEqualByComparingTo("802.18");
-        assertThat(result.adesaoComDesconto()).isEqualByComparingTo("0.00");
+        assertThat(result.adhesionFeeDiscounted()).isEqualByComparingTo("0.00");
+        assertThat(result.participationAmount()).isEqualByComparingTo("802.18");
     }
 
     @Test
-    void pricingDefaults_areTwoPercentAdesaoAndTwentyPercentDiscount() {
-        assertThat(PricingDefaults.ADHESION_RATE).isEqualByComparingTo("2");
-        assertThat(PricingDefaults.ADHESION_DISCOUNT).isEqualByComparingTo("20");
+    void calculatePricing_withDefaults_adhesionHasNoDiscount() {
+        when(tenantPricingSettingsService.ratesFor(tenantId)).thenReturn(new TenantPricingRates(
+                PricingDefaults.PARTICIPATION_RATE, PricingDefaults.ADHESION_DISCOUNT, false));
+
+        PricingCalculationResult result = service.calculatePricing(
+                tenantId, rule("190.00", "500.00"), new BigDecimal("40109.00"));
+
+        assertThat(result.adhesionFeeDiscounted()).isEqualByComparingTo("500.00");
+        assertThat(result.participationAmount()).isEqualByComparingTo("802.18");
+    }
+
+    @Test
+    void pricingDefaults_areTwoPercentParticipationAndNoAdhesionDiscount() {
+        assertThat(PricingDefaults.PARTICIPATION_RATE).isEqualByComparingTo("2");
+        assertThat(PricingDefaults.ADHESION_DISCOUNT).isEqualByComparingTo("0");
     }
 }

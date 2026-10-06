@@ -34,8 +34,8 @@ class QuotationNotificationListenerTest {
         return new QuotationStatusChangedEvent(quotationId, "ABC1D23", UUID.randomUUID(),
                 "Maria Cliente", "maria@example.com", "11999998888",
                 QuotationStatus.PENDING, newStatus, tenantId, unitId,
-                "Honda Civic EXL 2021", new BigDecimal("189.90"), new BigDecimal("612.50"),
-                new BigDecimal("490.00"), new BigDecimal("250.00"),
+                "Honda Civic EXL 2021", new BigDecimal("189.90"), new BigDecimal("490.00"),
+                new BigDecimal("802.18"), new BigDecimal("2.00"),
                 OffsetDateTime.now().plusDays(7), "Camila Andrade");
     }
 

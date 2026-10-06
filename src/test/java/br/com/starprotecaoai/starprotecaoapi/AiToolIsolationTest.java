@@ -609,8 +609,8 @@ class AiToolIsolationTest {
                 .seller(seller)
                 .status(status)
                 .monthlyFee(new BigDecimal("100.00"))
-                .adesao(new BigDecimal("200.00"))
-                .adesaoComDesconto(new BigDecimal("160.00"))
+                .participationAmount(new BigDecimal("200.00"))
+                .adhesionFeeDiscounted(new BigDecimal("160.00"))
                 .fipeValue(new BigDecimal("50000.00"))
                 .expiresAt(expiresAt)
                 .build());

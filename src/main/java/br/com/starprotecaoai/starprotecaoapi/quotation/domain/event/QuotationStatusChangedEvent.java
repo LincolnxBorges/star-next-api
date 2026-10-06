@@ -13,12 +13,15 @@ import java.util.UUID;
  * (assíncrona, fora de transação com {@code open-in-view=false}, onde LAZY estoura).
  *
  * <p>Os valores e o descritivo do veículo entraram porque o e-mail ao associado <b>mostra a proposta
- * inteira</b> — adesão, mensalidade e participação de quota. Sem eles o aviso seria "sua cotação foi
+ * inteira</b> — adesão, mensalidade e participação. Sem eles o aviso seria "sua cotação foi
  * aprovada" e nada mais, obrigando o associado a ligar para saber quanto vai pagar.
  *
  * @param vehicleDescription "Honda Civic EXL 2021", já montado. Marca/modelo/ano são três campos
  *                           nuláveis em {@code Vehicle}; compor aqui evita repetir a lógica de
  *                           formatação em cada consumidor.
+ * @param adhesionFeeDiscounted adesão a pagar na entrada; {@code null} quando a cotação não tem adesão.
+ * @param participationAmount   participação estimada (FIPE da cotação x {@code participationRate}).
+ * @param participationRate     % da FIPE; {@code null} em cotações anteriores à V58.
  * @param sellerName         o consultor que o associado procura em caso de dúvida. Nulável: cotação
  *                           pode existir sem vendedor atribuído.
  */
@@ -36,9 +39,9 @@ public record QuotationStatusChangedEvent(
         UUID unitId,
         String vehicleDescription,
         BigDecimal monthlyFee,
-        BigDecimal adesao,
-        BigDecimal adesaoComDesconto,
-        BigDecimal participationQuota,
+        BigDecimal adhesionFeeDiscounted,
+        BigDecimal participationAmount,
+        BigDecimal participationRate,
         OffsetDateTime expiresAt,
         String sellerName
 ) {}

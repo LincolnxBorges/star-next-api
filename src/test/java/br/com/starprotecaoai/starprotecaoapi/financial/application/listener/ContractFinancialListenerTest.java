@@ -43,10 +43,10 @@ class ContractFinancialListenerTest {
     private final UUID tenantId = UUID.randomUUID();
     private final UUID unitId = UUID.randomUUID();
 
-    private Contract contractWith(BigDecimal monthlyFee, BigDecimal adesaoComDesconto, OffsetDateTime startedAt) {
+    private Contract contractWith(BigDecimal monthlyFee, BigDecimal adhesionFeeDiscounted, OffsetDateTime startedAt) {
         Quotation quotation = mock(Quotation.class);
         when(quotation.getMonthlyFee()).thenReturn(monthlyFee);
-        when(quotation.getAdesaoComDesconto()).thenReturn(adesaoComDesconto);
+        when(quotation.getAdhesionFeeDiscounted()).thenReturn(adhesionFeeDiscounted);
         return Contract.builder()
                 .tenant(mock(Tenant.class))
                 .unit(mock(Unit.class))
@@ -84,7 +84,7 @@ class ContractFinancialListenerTest {
                 .filter(e -> e.getType() == FinancialEntryType.ADESAO).findFirst().orElseThrow();
         assertThat(adesao.getDirection()).isEqualTo(FinancialDirection.RECEITA);
         assertThat(adesao.getStatus()).isEqualTo(FinancialEntryStatus.PENDENTE);
-        assertThat(adesao.getAmount()).isEqualByComparingTo("272.00");   // adesaoComDesconto
+        assertThat(adesao.getAmount()).isEqualByComparingTo("272.00");   // adhesionFeeDiscounted
         assertThat(adesao.getDueDate()).isEqualTo(startedAt);
         assertThat(adesao.getContract()).isSameAs(contract);
 
@@ -95,6 +95,36 @@ class ContractFinancialListenerTest {
         assertThat(mensalidade.getAmount()).isEqualByComparingTo("189.90"); // monthlyFee
         assertThat(mensalidade.getDueDate()).isEqualTo(startedAt.plusMonths(1));
         assertThat(mensalidade.getContract()).isSameAs(contract);
+    }
+
+    /** Regra sem adesão: não há o que receber na entrada — só a 1ª mensalidade é lançada. */
+    @Test
+    void quotationWithoutAdhesionGeneratesOnlyTheFirstMensalidade() {
+        Contract contract = contractWith(new BigDecimal("189.90"), null, OffsetDateTime.now());
+        when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.of(contract));
+
+        listener.onContractCreated(contractCreatedEvent());
+
+        ArgumentCaptor<FinancialEntry> captor = ArgumentCaptor.forClass(FinancialEntry.class);
+        verify(financialEntryRepository).save(captor.capture());
+        assertThat(captor.getValue().getType()).isEqualTo(FinancialEntryType.MENSALIDADE);
+    }
+
+    /** Desconto 100% zera a adesão, mas ela existe: o lançamento de R$ 0,00 é gerado (D5 de 2026-10-05). */
+    @Test
+    void fullDiscountStillGeneratesAZeroAdesao() {
+        Contract contract = contractWith(new BigDecimal("189.90"), new BigDecimal("0.00"), OffsetDateTime.now());
+        when(contractRepository.findByIdAndUnitId(contractId, unitId)).thenReturn(Optional.of(contract));
+
+        listener.onContractCreated(contractCreatedEvent());
+
+        ArgumentCaptor<FinancialEntry> captor = ArgumentCaptor.forClass(FinancialEntry.class);
+        verify(financialEntryRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertThat(captor.getAllValues())
+                .anySatisfy(e -> {
+                    assertThat(e.getType()).isEqualTo(FinancialEntryType.ADESAO);
+                    assertThat(e.getAmount()).isEqualByComparingTo("0.00");
+                });
     }
 
     @Test

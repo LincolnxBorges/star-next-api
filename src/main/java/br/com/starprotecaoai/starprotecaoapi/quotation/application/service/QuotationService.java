@@ -137,10 +137,10 @@ public class QuotationService {
                 .vehicle(vehicle)
                 .seller(seller)
                 .monthlyFee(pricing.monthlyFee())
-                .participationQuota(pricing.participationQuota())
-                .adesao(pricing.adesao())
-                .adesaoComDesconto(pricing.adesaoComDesconto())
-                .adhesionRate(pricing.adhesionRate())
+                .adhesionFee(pricing.adhesionFee())
+                .adhesionFeeDiscounted(pricing.adhesionFeeDiscounted())
+                .participationAmount(pricing.participationAmount())
+                .participationRate(pricing.participationRate())
                 .adhesionDiscount(pricing.adhesionDiscount())
                 .fipeValue(request.fipeValue())
                 .notes(request.notes())
@@ -253,9 +253,9 @@ public class QuotationService {
                 // open-in-view=false, tocar vehicle/seller do outro lado estouraria.
                 VehicleDescriptions.describe(quotation.getVehicle()),
                 quotation.getMonthlyFee(),
-                quotation.getAdesao(),
-                quotation.getAdesaoComDesconto(),
-                quotation.getParticipationQuota(),
+                quotation.getAdhesionFeeDiscounted(),
+                quotation.getParticipationAmount(),
+                quotation.getParticipationRate(),
                 quotation.getExpiresAt(),
                 quotation.getSeller() != null ? quotation.getSeller().getUser().getFullName() : null));
 
@@ -269,11 +269,12 @@ public class QuotationService {
      * O preço da cotação é decidido aqui, para os três canais (painel, landing, WhatsApp Flows).
      *
      * <ul>
-     *   <li><b>Adesão:</b> sempre FIPE × taxa do tenant, nunca do corpo. Antes, o painel gravava a
-     *       adesão que o front mandasse — um SELLER conseguia zerá-la, e o financeiro cobrava isso.</li>
-     *   <li><b>Com regra</b> para unidade + categoria + FIPE: mensalidade e participação da regra; o que
+     *   <li><b>Participação:</b> sempre FIPE × taxa do tenant, e o desconto do tenant sempre aplicado
+     *       sobre a adesão — nunca do corpo. Antes, o painel gravava o preço que o front mandasse — um
+     *       SELLER conseguia zerar a adesão, e o financeiro cobrava isso.</li>
+     *   <li><b>Com regra</b> para unidade + categoria + FIPE: mensalidade e adesão da regra; o que
      *       vier no corpo é ignorado.</li>
-     *   <li><b>Sem regra:</b> só gestão ({@code manualPricingAllowed}) informa a mensalidade — é o
+     *   <li><b>Sem regra:</b> só gestão ({@code manualPricingAllowed}) informa mensalidade e adesão — é o
      *       fallback do painel quando o lookup de placa falha. Landing e WhatsApp sempre têm regra (o
      *       lookup já exigiu), então para eles a falta de regra é erro.</li>
      * </ul>
@@ -298,7 +299,7 @@ public class QuotationService {
                     "Sem regra de preço para esta categoria e valor FIPE: informe a mensalidade");
         }
         return pricingRuleService.calculatePricing(
-                tenantId, request.monthlyFee(), request.participationQuota(), request.fipeValue());
+                tenantId, request.monthlyFee(), request.adhesionFee(), request.fipeValue());
     }
 
     private boolean isSellerEligibleForUnit(Seller seller, UUID unitId) {
@@ -380,10 +381,10 @@ public class QuotationService {
                 ),
                 new PricingSummary(
                         q.getMonthlyFee(),
-                        q.getParticipationQuota(),
-                        q.getAdesao(),
-                        q.getAdesaoComDesconto(),
-                        q.getAdhesionRate(),
+                        q.getAdhesionFee(),
+                        q.getAdhesionFeeDiscounted(),
+                        q.getParticipationAmount(),
+                        q.getParticipationRate(),
                         q.getAdhesionDiscount()
                 ),
                 new SellerSummary(
