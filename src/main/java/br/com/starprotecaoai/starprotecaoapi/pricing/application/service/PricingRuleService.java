@@ -68,11 +68,12 @@ public class PricingRuleService {
         PricingRule rule = pricingRuleRepository.findByIdAndUnitId(ruleId, unitId)
                 .orElseThrow(() -> new EntityNotFoundException("Pricing rule not found"));
 
-        if (request.category() != null) rule.setCategory(request.category());
-        if (request.rangeMin() != null) rule.setRangeMin(request.rangeMin());
-        if (request.rangeMax() != null) rule.setRangeMax(request.rangeMax());
-        if (request.monthlyFee() != null) rule.setMonthlyFee(request.monthlyFee());
-        if (request.adhesionFee() != null) rule.setAdhesionFee(request.adhesionFee());
+        // Substituição completa: adhesionFee nulo remove a adesão da regra.
+        rule.setCategory(request.category());
+        rule.setRangeMin(request.rangeMin());
+        rule.setRangeMax(request.rangeMax());
+        rule.setMonthlyFee(request.monthlyFee());
+        rule.setAdhesionFee(request.adhesionFee());
 
         if (rule.getRangeMin().compareTo(rule.getRangeMax()) >= 0) {
             throw new IllegalArgumentException("Valor mínimo deve ser menor que o máximo");

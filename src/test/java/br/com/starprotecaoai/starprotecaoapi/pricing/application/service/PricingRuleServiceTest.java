@@ -7,6 +7,7 @@ import br.com.starprotecaoai.starprotecaoapi.account.domain.repository.UnitRepos
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.TenantPricingRates;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.CreatePricingRuleRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.PricingCalculationResult;
+import br.com.starprotecaoai.starprotecaoapi.pricing.application.dto.UpdatePricingRuleRequest;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.entity.PricingRule;
 import br.com.starprotecaoai.starprotecaoapi.pricing.domain.repository.PricingRuleRepository;
 import br.com.starprotecaoai.starprotecaoapi.vehicle.domain.enums.VehicleCategory;
@@ -80,6 +81,23 @@ class PricingRuleServiceTest {
 
         assertThat(res.category()).isEqualTo(VehicleCategory.NORMAL);
         verify(pricingRuleRepository).save(any(PricingRule.class));
+    }
+
+    /** PUT é substituição completa: adesão nula remove a adesão que a regra tinha. */
+    @Test
+    void update_nullAdhesionFee_removesTheAdhesion() {
+        UUID ruleId = UUID.randomUUID();
+        PricingRule existing = rule("190.00", "500.00");
+        when(pricingRuleRepository.findByIdAndUnitId(ruleId, unitId)).thenReturn(Optional.of(existing));
+        when(pricingRuleRepository.findOverlapping(any(), any(), any(), any(), any())).thenReturn(List.of());
+        when(pricingRuleRepository.save(existing)).thenReturn(existing);
+
+        var res = service.update(unitId, ruleId, new UpdatePricingRuleRequest(
+                VehicleCategory.NORMAL, BigDecimal.ZERO, new BigDecimal("50000"), new BigDecimal("210.00"), null));
+
+        assertThat(existing.getAdhesionFee()).isNull();
+        assertThat(existing.getMonthlyFee()).isEqualByComparingTo("210.00");
+        assertThat(res.adhesionFee()).isNull();
     }
 
     @Test

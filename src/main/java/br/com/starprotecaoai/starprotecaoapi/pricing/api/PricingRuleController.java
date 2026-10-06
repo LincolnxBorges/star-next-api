@@ -50,7 +50,9 @@ public class PricingRuleController {
 
     @PutMapping("/{ruleId}")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
-    @Operation(summary = "Atualizar regra de preço")
+    @Operation(summary = "Substituir regra de preço",
+            description = "Substituição completa: os campos obrigatórios são os do create; adhesionFee "
+                    + "ausente ou nulo remove a adesão da regra.")
     public ResponseEntity<PricingRuleResponse> update(
             @PathVariable UUID tenantId,
             @PathVariable UUID unitId,

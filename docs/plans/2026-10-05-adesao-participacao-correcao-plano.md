@@ -91,9 +91,9 @@ janela de minutos com tela quebrada é aceita.
 - Verificação: `./gradlew test` 706 testes, 0 falhas; E2E completo contra API local com Postgres efêmero
   (mesmo setup do CI): 35 passaram, 7 pulados (dependem de FIPE/S3 externos).
 
-**Pendência nova:** o `PUT` parcial da regra de preço ignora campo nulo — não dá para *remover* a adesão
-de uma regra existente. Resolver junto da Fase 2 (o front precisa de "sem adesão" na edição): ou um
-campo explícito de limpeza, ou o `PUT` passar a ser substituição completa.
+**D9 (2026-10-05):** o `PUT` da regra de preço era parcial e ignorava nulo — não havia como *remover* a
+adesão de uma regra. Passou a ser **substituição completa** (categoria, faixa e mensalidade obrigatórias;
+`adhesionFee` nulo = sem adesão). A tela de preços já manda o formulário inteiro.
 
 Uma PR só porque `ddl-auto=validate` amarra migration e entidade, e a troca de nome sem a troca de
 fórmula deixaria o código com nomes certos e cálculo errado. Commits na ordem abaixo para a revisão ler
